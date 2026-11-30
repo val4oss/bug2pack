@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use b2p_domain::{Bug, BugId, Role};
+use serde::{Deserialize, Serialize};
 
 use crate::AppError;
 
@@ -17,7 +18,7 @@ pub enum TrackerQuery {
 }
 
 /// A Bug found by a search.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHit {
     /// The Bug, with list-level data (Comments and Activity may be empty).
     pub bug: Bug,

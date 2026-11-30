@@ -3,6 +3,8 @@
 //! `b2p-domain` is re-exported as [`domain`] because `b2p-tui` may depend
 //! on this crate alone (ADR 0002) yet needs the domain types.
 
+#[cfg(feature = "test-support")]
+pub mod contract;
 mod error;
 mod handle;
 mod ports;

@@ -1,11 +1,12 @@
 use async_trait::async_trait;
 use b2p_domain::{Codestream, Package};
 use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 
 use crate::AppError;
 
 /// One entry of a Package's changelog.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangelogEntry {
     /// When the entry was written.
     pub date: Timestamp,
@@ -16,7 +17,7 @@ pub struct ChangelogEntry {
 }
 
 /// Build state of a Package in one repository and architecture.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildStatus {
     /// Repository name.
     pub repository: String,
@@ -30,7 +31,7 @@ pub struct BuildStatus {
 ///
 /// Provisional: the Slice 7 spike on the real `osc api` output may adjust
 /// the fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
     /// The Package.
     pub package: Package,
