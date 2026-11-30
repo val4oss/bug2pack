@@ -1,0 +1,8 @@
+---
+source: crates/b2p-tui/src/testing.rs
+expression: screen
+---
+"┌Example───────────────┐"
+"│Hello, b2p            │"
+"│                      │"
+"└──────────────────────┘"
