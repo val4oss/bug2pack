@@ -24,3 +24,11 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
+
+[bans]
+multiple-versions = "warn"
+skip = [
+    # ratatui's derive_more and strum_macros still use syn 2 while most
+    # proc-macro crates moved to syn 3. Remove when ratatui catches up.
+    { crate = "syn@2", reason = "transitive, upstream split of syn majors" },
+]
