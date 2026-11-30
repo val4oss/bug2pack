@@ -450,6 +450,9 @@ or not it is cached or still fetchable.
 
 ## Testing Strategy
 
+The practical guide (where tests live, fixtures, snapshots) is
+[TESTING.md](./TESTING.md).
+
 - **Fake adapters**: in-memory implementations of every port, loaded from
   fixture files. Used by use-case tests and by `b2p --mock` to run the TUI
   without network.
