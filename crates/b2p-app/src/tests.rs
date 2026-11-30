@@ -259,11 +259,7 @@ async fn blank_input_and_empty_registry_are_typed_errors() {
 }
 
 fn app(stub: Stub) -> App {
-    let registry = bugzilla(stub);
-    App {
-        get_bug: GetBug::new(Arc::clone(&registry)),
-        search: search(registry),
-    }
+    App::new(bugzilla(stub), Tracker::Bugzilla)
 }
 
 #[tokio::test]

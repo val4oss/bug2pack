@@ -3,11 +3,13 @@
 //! The TUI sends [`Command`]s and receives [`Event`]s over channels, so it
 //! never awaits I/O and its event loop never blocks.
 
-use b2p_domain::{Bug, BugId};
+use std::sync::Arc;
+
+use b2p_domain::{Bug, BugId, Tracker};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
-use crate::{AppError, GetBug, SearchBugs, SearchOutcome};
+use crate::{AppError, GetBug, SearchBugs, SearchOutcome, TrackerRegistry};
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
 /// answer to a request it has since replaced.
@@ -62,6 +64,19 @@ pub struct App {
 }
 
 impl App {
+    /// Build the use cases over one registry of Bug Trackers.
+    /// `default_tracker` gives a meaning to a bare number in the search box.
+    #[must_use]
+    pub fn new(
+        registry: Arc<TrackerRegistry>,
+        default_tracker: Tracker,
+    ) -> Self {
+        Self {
+            get_bug: GetBug::new(Arc::clone(&registry)),
+            search: SearchBugs::new(registry, default_tracker),
+        }
+    }
+
     /// Run one command to completion and describe the result as an event.
     pub async fn handle(&self, command: Command) -> Event {
         match command {
