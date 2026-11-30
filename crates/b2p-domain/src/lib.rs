@@ -4,7 +4,9 @@ pub mod annotation;
 pub mod bug;
 pub mod bug_id;
 pub mod cve;
+pub mod group;
 pub mod package;
+pub mod rule;
 pub mod search;
 pub mod status;
 pub mod thread;
@@ -13,10 +15,12 @@ pub use annotation::{Annotation, AnnotationError, Note, PackageLink, Tag};
 pub use bug::{ActivityEntry, Bug, Comment, NeedinfoRequest};
 pub use bug_id::{BugId, ParseBugIdError, Tracker};
 pub use cve::{Cve, ParseCveError};
+pub use group::Group;
 pub use package::{
     ChangelogReference, Codestream, Package, ParsePackageError,
     ReferenceTarget, extract_cves, extract_references,
 };
+pub use rule::{Candidate, Rule, RuleError};
 pub use search::{SavedSearch, SearchQuery};
 pub use status::{Openness, Status};
 pub use thread::{Thread, ThreadEntry, build_threads};

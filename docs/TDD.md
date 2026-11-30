@@ -292,7 +292,8 @@ their structure.
   - Fields a tracker does not have are absent (`Option`).
 - **Status**: the tracker's native value plus a derived `Open | Closed`.
   Rules, Groups and sorting rely on `Open | Closed`.
-- **Comment**: author, date, text, `private: bool`, optional `replies_to`.
+- **Comment**: `number` (position in the Bug, Bugzilla's `comment #N`),
+  author, date, text, `private: bool`, optional `replies_to` (a `number`).
   Bugzilla derives `replies_to` from the `(In reply to ... comment #N)`
   marker; other adapters fill it in their own way.
 - **Thread**: a root Comment and all its direct and indirect Replies (computed,
@@ -312,6 +313,34 @@ their structure.
 - **Group**: name, Rule, optional list of source Saved Searches.
 - **Rule**: parsed expression tree of the grammar in
   [ADR 0003](./adr/0003-rule-expression-language.md).
+
+#### Rule grammar
+
+```
+rule  := or
+or    := and { "or" and }
+and   := not { "and" not }
+not   := "not" not | atom
+atom  := "(" rule ")" | "open" | "closed"
+       | field ("=" | "!=" | "~") STRING
+       | setfield "has" STRING
+field    := id | summary | status | priority | severity | assignee
+          | reporter
+setfield := tag | package | cve | needinfo
+```
+
+- Keywords and field names are case-insensitive. Values are double-quoted
+  strings; a backslash escapes only `"` and `\`, so `"\d+"` is a regex.
+- `=`, `!=` and `has` ignore case; `~` is a regular expression (use `(?i)`
+  for case-insensitive). `id` values are normalised (`boo#1` is `bsc#1`).
+- `status` compares the tracker's native value; `open` and `closed` test
+  its Openness.
+- A missing field makes `=` and `~` false and `!=` true.
+- `tag` looks at the Maintainer's Tags (stored lower case), `package` at
+  Package Links, `cve` at the CVEs of the Bug, `needinfo` at the people
+  asked in Needinfo Requests.
+- Errors carry the 1-based column and the expected token. Nesting deeper
+  than 32 levels is an error.
 
 ### Ports (`b2p-app`)
 
