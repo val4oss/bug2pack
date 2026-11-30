@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/val4oss/bug2pack"
+
+# Shared dependency versions go here, one entry per approved dependency
+# (see "Dependencies" in docs/TDD.md). Each is added in the phase that first
+# uses it, so that nothing unused is compiled or vendored.
+[workspace.dependencies]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

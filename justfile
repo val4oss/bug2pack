@@ -15,7 +15,7 @@ default:
 # --- Quality gate ----------------------------------------------------------
 
 # Full quality gate: must pass before every commit
-check: fmt lint test deny lines
+check: fmt lint test arch deny lines
 
 # Check formatting (does not modify files)
 fmt:
@@ -32,6 +32,10 @@ lint:
 # Run the whole test suite (never needs network or credentials)
 test:
     cargo test --workspace
+
+# Check the crate dependency rules (ADR 0002, AGENTS.md)
+arch:
+    scripts/arch.sh
 
 # Check licenses (AGPL-compatible), bans, sources and RustSec advisories
 deny:

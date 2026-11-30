@@ -1,0 +1,3 @@
+# The workspace warns on unwrap()/expect(); tests may use them freely.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
