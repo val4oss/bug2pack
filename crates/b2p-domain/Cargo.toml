@@ -10,6 +10,10 @@ repository.workspace = true
 thiserror.workspace = true
 regex.workspace = true
 jiff.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

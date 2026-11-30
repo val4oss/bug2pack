@@ -6,12 +6,16 @@ use std::sync::LazyLock;
 
 use jiff::Timestamp;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{BugId, Cve};
 
 /// A source package, identified by its name alone (e.g. `curl`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub struct Package(String);
 
 /// Why a string is not a valid [`Package`] name.
@@ -47,6 +51,20 @@ impl FromStr for Package {
     }
 }
 
+impl TryFrom<String> for Package {
+    type Error = ParsePackageError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl From<Package> for String {
+    fn from(package: Package) -> Self {
+        package.0
+    }
+}
+
 impl fmt::Display for Package {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -55,7 +73,9 @@ impl fmt::Display for Package {
 
 /// A product line in which a Package is maintained: a Build Service
 /// instance plus a project name (`openSUSE:Factory`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 pub struct Codestream {
     /// Name of the Build Service instance (`obs`, `ibs`).
     pub instance: String,

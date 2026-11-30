@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 
 use crate::{BugId, Cve, Status};
 
 /// A message posted on a Bug, optionally replying to an earlier Comment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comment {
     /// Position of the Comment in the Bug (Bugzilla's `comment #N`).
     pub number: u32,
@@ -24,7 +25,7 @@ pub struct Comment {
 }
 
 /// A request, recorded on a Bug, asking a specific person for information.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NeedinfoRequest {
     /// The person asked.
     pub requestee: String,
@@ -35,7 +36,7 @@ pub struct NeedinfoRequest {
 }
 
 /// One field change in the Activity of a Bug.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityEntry {
     /// Who made the change.
     pub who: String,
@@ -54,7 +55,7 @@ pub struct ActivityEntry {
 /// Fields a tracker does not have are `None` or empty. Tracker-specific
 /// fields go in [`extra`](Self::extra): views show them, use cases do not
 /// interpret them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bug {
     /// Identity, and the key of every Annotation.
     pub id: BugId,
@@ -77,16 +78,22 @@ pub struct Bug {
     /// Last change time.
     pub updated: Option<Timestamp>,
     /// People following the Bug.
+    #[serde(default)]
     pub cc: Vec<String>,
     /// CVEs tracked by the Bug.
+    #[serde(default)]
     pub cves: Vec<Cve>,
     /// Open requests for information.
+    #[serde(default)]
     pub needinfo: Vec<NeedinfoRequest>,
     /// All Comments, oldest first.
+    #[serde(default)]
     pub comments: Vec<Comment>,
     /// Field changes, oldest first.
+    #[serde(default)]
     pub activity: Vec<ActivityEntry>,
     /// Tracker-specific fields (Bugzilla product, GitHub labels, ...).
+    #[serde(default)]
     pub extra: BTreeMap<String, String>,
 }
 
@@ -112,5 +119,45 @@ impl Bug {
             activity: Vec::new(),
             extra: BTreeMap::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Openness;
+
+    #[test]
+    fn a_minimal_json_bug_loads_with_defaults() {
+        let json = r#"{
+            "id": "boo#7",
+            "summary": "crash",
+            "status": {"native": "NEW", "openness": "open"}
+        }"#;
+        let bug: Bug = serde_json::from_str(json).unwrap();
+        assert_eq!(bug.id, BugId::Bugzilla(7));
+        assert_eq!(bug.status, Status::new("NEW", Openness::Open));
+        assert!(bug.comments.is_empty() && bug.assignee.is_none());
+    }
+
+    #[test]
+    fn a_bug_survives_a_json_round_trip() {
+        let mut bug = Bug::new(
+            BugId::Bugzilla(1),
+            "Zażółć gęślą jaźń",
+            Status::new("RESOLVED", Openness::Closed),
+        );
+        bug.cves = vec!["CVE-2024-1234".parse().unwrap()];
+        bug.created = Some(Timestamp::UNIX_EPOCH);
+        let json = serde_json::to_string(&bug).unwrap();
+        assert_eq!(serde_json::from_str::<Bug>(&json).unwrap(), bug);
+    }
+
+    #[test]
+    fn invalid_ids_are_rejected_when_loading() {
+        let json = r#"{"id": "nope", "summary": "x",
+            "status": {"native": "NEW", "openness": "open"}}"#;
+        let err = serde_json::from_str::<Bug>(json).unwrap_err();
+        assert!(err.to_string().contains("missing `#`"), "{err}");
     }
 }

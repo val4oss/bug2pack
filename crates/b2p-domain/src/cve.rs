@@ -3,12 +3,16 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// A validated CVE identifier, stored in canonical (upper case) form.
 ///
 /// The only way to build one is [`FromStr`], so a `Cve` is always valid.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub struct Cve {
     year: u16,
     number: u64,
@@ -55,6 +59,20 @@ impl FromStr for Cve {
             year: year.parse().map_err(|_| err())?,
             number: number.parse().map_err(|_| err())?,
         })
+    }
+}
+
+impl TryFrom<String> for Cve {
+    type Error = ParseCveError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl From<Cve> for String {
+    fn from(cve: Cve) -> Self {
+        cve.to_string()
     }
 }
 

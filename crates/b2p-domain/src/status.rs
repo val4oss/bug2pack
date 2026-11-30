@@ -1,7 +1,10 @@
 //! [`Status`] and [`Openness`].
 
+use serde::{Deserialize, Serialize};
+
 /// The tracker-independent meaning of a Status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Openness {
     /// Work on the Bug is still expected.
     Open,
@@ -14,7 +17,7 @@ pub enum Openness {
 /// Keeps the tracker's own word (`IN_PROGRESS`) next to the derived
 /// [`Openness`]. Rules, Groups and sorting rely on the latter. Each tracker
 /// adapter decides the mapping, because only it knows its workflow.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Status {
     native: String,
     openness: Openness,

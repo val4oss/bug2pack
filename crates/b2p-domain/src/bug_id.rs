@@ -6,6 +6,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// A Bug Tracker kind, identified by its Bug ID prefix.
@@ -52,7 +53,10 @@ impl fmt::Display for Tracker {
 ///
 /// `boo#` and `bnc#` are normalised to `bsc#` at parse time, so two spellings
 /// of the same Bug are always equal and share their Annotations.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
 pub enum BugId {
     /// `bsc#123456`
     Bugzilla(u64),
@@ -149,6 +153,20 @@ impl FromStr for BugId {
             Tracker::Jira => parse_jira(rest),
             Tracker::GitHub => parse_github(rest),
         }
+    }
+}
+
+impl TryFrom<String> for BugId {
+    type Error = ParseBugIdError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl From<BugId> for String {
+    fn from(id: BugId) -> Self {
+        id.to_string()
     }
 }
 
