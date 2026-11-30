@@ -8,5 +8,11 @@ repository.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+wiremock.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
 [lints]
 workspace = true

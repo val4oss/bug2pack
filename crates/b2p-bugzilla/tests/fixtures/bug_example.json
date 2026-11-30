@@ -1,0 +1,23 @@
+{
+  "bugs": [
+    {
+      "id": 1000001,
+      "alias": [],
+      "summary": "curl: crash on HTTP/2 upgrade with an empty Host header",
+      "status": "NEW",
+      "resolution": "",
+      "is_open": true,
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "product": "SUSE Linux Enterprise Server 15 SP6",
+      "component": "Network",
+      "assigned_to": "alice@example.com",
+      "creator": "bob@example.com",
+      "cc": ["carol@example.org"],
+      "creation_time": "2024-03-01T09:00:00Z",
+      "last_change_time": "2024-03-04T09:00:00Z",
+      "flags": []
+    }
+  ],
+  "faults": []
+}
