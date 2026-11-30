@@ -352,6 +352,25 @@ setfield := tag | package | cve | needinfo
   recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
 
+Application layer details:
+
+- A search is sent to a Bug Tracker as a `TrackerQuery` (email or keywords);
+  a Bug ID is never searched, it is fetched with `get_bug`. A search returns
+  `SearchHit`s: a Bug plus the Roles that matched (empty for keywords).
+- `SearchBugs` asks every registered Bug Tracker. If some fail, the others'
+  hits are returned with the list of unavailable Bug Trackers; if all fail,
+  the first error is returned.
+- `AppHandle` is the TUI's only door to the use cases: `send` queues a
+  `Command` without waiting (it fails with `Busy` when the queue is full),
+  and `Event`s come back over a channel. Each command carries a
+  `RequestId` echoed in its event, so the TUI can drop answers to requests
+  it has replaced.
+- `b2p-app` re-exports `b2p-domain` as `b2p_app::domain`, so `b2p-tui` needs
+  no direct dependency on the domain crate.
+- A Note is identified by its Bug and creation time in `AnnotationStore`.
+  The `BuildService` data (`PackageInfo`) is provisional until the Slice 7
+  spike.
+
 ### SQLite schemas (`b2p-store`)
 
 `annotations.db` (precious, migrated):

@@ -1,0 +1,157 @@
+//! [`AppHandle`]: the boundary between the TUI and the use cases.
+//!
+//! The TUI sends [`Command`]s and receives [`Event`]s over channels, so it
+//! never awaits I/O and its event loop never blocks.
+
+use b2p_domain::{Bug, BugId};
+use thiserror::Error;
+use tokio::sync::mpsc;
+
+use crate::{AppError, GetBug, SearchBugs, SearchOutcome};
+
+/// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
+/// answer to a request it has since replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequestId(pub u64);
+
+/// What the TUI asks the application to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Run the search box input.
+    Search {
+        /// Request identifier.
+        id: RequestId,
+        /// The text typed by the Maintainer.
+        input: String,
+    },
+    /// Fetch one Bug (for example to open it from the list).
+    OpenBug {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug to fetch.
+        bug_id: BugId,
+    },
+}
+
+/// What the application tells the TUI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// A [`Command::Search`] finished.
+    SearchDone {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Its outcome.
+        result: Result<SearchOutcome, AppError>,
+    },
+    /// A [`Command::OpenBug`] finished.
+    BugLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Bug, or why it could not be fetched.
+        result: Result<Box<Bug>, AppError>,
+    },
+}
+
+/// The use cases the application runs.
+#[derive(Clone)]
+pub struct App {
+    /// Fetch a Bug.
+    pub get_bug: GetBug,
+    /// Search by Bug ID, email or keywords.
+    pub search: SearchBugs,
+}
+
+impl App {
+    /// Run one command to completion and describe the result as an event.
+    pub async fn handle(&self, command: Command) -> Event {
+        match command {
+            Command::Search { id, input } => Event::SearchDone {
+                id,
+                result: self.search.execute(&input).await,
+            },
+            Command::OpenBug { id, bug_id } => Event::BugLoaded {
+                id,
+                result: self.get_bug.execute(&bug_id).await.map(Box::new),
+            },
+        }
+    }
+}
+
+/// Why a command could not be queued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SendError {
+    /// Too many commands are waiting; try again shortly.
+    #[error("the application is busy")]
+    Busy,
+    /// The application task has stopped.
+    #[error("the application has stopped")]
+    Stopped,
+}
+
+const COMMAND_CAPACITY: usize = 32;
+const EVENT_CAPACITY: usize = 64;
+
+/// The TUI's side of the channels.
+pub struct AppHandle {
+    commands: mpsc::Sender<Command>,
+    events: mpsc::Receiver<Event>,
+}
+
+impl AppHandle {
+    /// Start the application task and return the handle to talk to it.
+    ///
+    /// Must be called inside a Tokio runtime. Every command runs in its own
+    /// task, so a slow request never delays another.
+    #[must_use]
+    pub fn spawn(app: App) -> Self {
+        Self::spawn_with_capacity(app, COMMAND_CAPACITY)
+    }
+
+    pub(crate) fn spawn_with_capacity(
+        app: App,
+        command_capacity: usize,
+    ) -> Self {
+        let (command_tx, mut command_rx) = mpsc::channel(command_capacity);
+        let (event_tx, event_rx) = mpsc::channel(EVENT_CAPACITY);
+        tokio::spawn(async move {
+            // Ends when the handle (the only command sender) is dropped.
+            while let Some(command) = command_rx.recv().await {
+                let app = app.clone();
+                let event_tx = event_tx.clone();
+                tokio::spawn(async move {
+                    let event = app.handle(command).await;
+                    // An error means the TUI is gone: nobody to tell.
+                    let _ = event_tx.send(event).await;
+                });
+            }
+        });
+        Self {
+            commands: command_tx,
+            events: event_rx,
+        }
+    }
+
+    /// Queue a command without waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::Busy`] when the queue is full, [`SendError::Stopped`]
+    /// when the application task is gone.
+    pub fn send(&self, command: Command) -> Result<(), SendError> {
+        self.commands.try_send(command).map_err(|e| match e {
+            mpsc::error::TrySendError::Full(_) => SendError::Busy,
+            mpsc::error::TrySendError::Closed(_) => SendError::Stopped,
+        })
+    }
+
+    /// Wait for the next event; `None` when the application has stopped.
+    /// Cancel-safe, so it can sit in a `tokio::select!`.
+    pub async fn next_event(&mut self) -> Option<Event> {
+        self.events.recv().await
+    }
+
+    /// The next event if one is already waiting, without blocking.
+    pub fn try_next_event(&mut self) -> Option<Event> {
+        self.events.try_recv().ok()
+    }
+}

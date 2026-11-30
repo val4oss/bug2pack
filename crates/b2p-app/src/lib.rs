@@ -1,1 +1,23 @@
-//! Use cases and port traits; depends on b2p-domain only.
+//! Use cases and port traits; depends on `b2p-domain` only.
+//!
+//! `b2p-domain` is re-exported as [`domain`] because `b2p-tui` may depend
+//! on this crate alone (ADR 0002) yet needs the domain types.
+
+mod error;
+mod handle;
+mod ports;
+mod registry;
+mod use_cases;
+
+pub use b2p_domain as domain;
+pub use error::AppError;
+pub use handle::{App, AppHandle, Command, Event, RequestId, SendError};
+pub use ports::{
+    AnnotationStore, BugTracker, BuildService, BuildStatus, Cache, CacheEntry,
+    CacheKind, ChangelogEntry, PackageInfo, SearchHit, TrackerQuery,
+};
+pub use registry::TrackerRegistry;
+pub use use_cases::{GetBug, SearchBugs, SearchHits, SearchOutcome};
+
+#[cfg(test)]
+mod tests;

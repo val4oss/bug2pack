@@ -1,0 +1,34 @@
+//! Port traits: what the application needs from the outside world.
+//!
+//! Adapters (`b2p-bugzilla`, `b2p-store`, `b2p-fake`, ...) implement them.
+//! They are async and object-safe so the application can hold several
+//! implementations behind `dyn`.
+
+mod annotation_store;
+mod bug_tracker;
+mod build_service;
+mod cache;
+
+pub use annotation_store::AnnotationStore;
+pub use bug_tracker::{BugTracker, SearchHit, TrackerQuery};
+pub use build_service::{
+    BuildService, BuildStatus, ChangelogEntry, PackageInfo,
+};
+pub use cache::{Cache, CacheEntry, CacheKind};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Compile-time check: every port can be used as `dyn Trait`.
+    #[test]
+    fn ports_are_object_safe() {
+        fn _check(
+            _: Option<&dyn BugTracker>,
+            _: Option<&dyn BuildService>,
+            _: Option<&dyn AnnotationStore>,
+            _: Option<&dyn Cache>,
+        ) {
+        }
+    }
+}
