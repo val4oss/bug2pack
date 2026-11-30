@@ -11,6 +11,15 @@ name = "b2p"
 path = "src/main.rs"
 
 [dependencies]
+b2p-app = { path = "../b2p-app" }
+b2p-fake = { path = "../b2p-fake" }
+b2p-tui = { path = "../b2p-tui" }
+clap.workspace = true
+color-eyre.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
 
 [lints]
 workspace = true
