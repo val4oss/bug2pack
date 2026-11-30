@@ -1,0 +1,435 @@
+# Technical Design Document (TDD)
+
+This document outlines the technical design for the project, including
+architecture, components, data flow, and implementation details. It serves as a
+blueprint for developers and stakeholders to understand the system's structure
+and functionality.
+
+Domain vocabulary (Bug, Bug ID, Package, Codestream, Annotation, Group, Rule,
+...) is defined in [GLOSSARY.md](../GLOSSARY.md) and is used here with exactly
+that meaning. Architectural decisions and their reasons are recorded in
+[docs/adr/](./adr/).
+
+## Introduction & Objectives
+
+- Project Name: bug2pack (Bug to Package). The command users type is `b2p`.
+- License: AGPL-3.0-or-later (see [LICENSE](../LICENSE)).
+- Purpose: A fast, keyboard-driven Terminal User Interface (TUI) written in Rust
+  to streamline the daily workflow of a **Maintainer**: the person responsible
+  for one or more Packages, who works through their Bugs and CVEs across
+  Codestreams. Developers and debuggers benefit from search and the bug detail
+  view, but the Maintainer drives the design.
+- Bug Trackers: SUSE Bugzilla (`bsc#`, also `boo#`, `bnc#`) first; SUSE Jira
+  (`jsc#`) and GitHub (`gh#`) later.
+- Objectives:
+  - Provide a seamless TUI experience for bug tracking and package management.
+  - Search Bugs by Bug ID, email, or keywords.
+    - Get Bug details, Comments (as Threads), Activity, and Needinfo Requests.
+    - Update Bug fields such as Status, assignee, priority, severity.
+    - Add Comments and Replies, optionally together with field changes.
+    - Set and clear Needinfo Requests.
+  - Attach Annotations to Bugs: Tags, Notes and Package Links. Annotations are
+    kept only on the Maintainer's machine
+    ([ADR 0001](./adr/0001-annotations-are-local-only.md)).
+  - Provide Package information from the Build Services (OBS/IBS).
+    - Versions per Codestream
+    - Last changelog entries
+    - Build status
+    - Changelog References (Bug IDs and CVEs mentioned in changelogs)
+
+## System Architecture
+
+### Programming Language
+
+- Rust, edition 2024, MSRV 1.89 (required by `ratatui` 0.30 and `rusqlite`
+  0.43; SUSE ships current Rust in every Codestream). The stable toolchain
+  is pinned for development in `rust-toolchain.toml`. Rust was chosen for
+  its performance, memory safety, and strong ecosystem for CLI/TUI tooling.
+  Link: https://rust-lang.org/
+- bug2pack is meant to be packaged in OBS (Tumbleweed, Leap 16 / SLE 16):
+  dependencies must be vendorable (`cargo vendor` / `obs-service-cargo`).
+
+### Dependencies
+
+Approved dependencies; any other one needs the user's approval first. All
+are licensed compatibly with AGPL-3.0-or-later (checked by `cargo deny`).
+
+- Runtime and I/O: `tokio`, `reqwest` (rustls), `async-trait`
+- Data: `serde`, `serde_json`, `toml`, `quick-xml`, `regex`, `jiff`
+- Storage: `rusqlite` (bundled SQLite), `rusqlite_migration`
+- UI: `ratatui`, `crossterm`, `ratatui-textarea`
+- CLI, errors, logs: `clap`, `thiserror`, `color-eyre`, `tracing`,
+  `tracing-subscriber`, `tracing-appender`
+- Tests only: `insta`, `wiremock`
+
+### UI framework
+
+- Ratatui: a modern Rust library for cooking up rich terminal user interfaces.
+  Link: https://ratatui.rs/
+
+### Clean Architecture
+
+The code follows Clean Architecture: dependencies point inwards only.
+Reference:
+<https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html>
+
+The rule is enforced by the compiler through a Cargo workspace with one crate
+per layer and per adapter
+([ADR 0002](./adr/0002-workspace-crate-per-layer.md)):
+
+```
+bug2pack/
+├── Cargo.toml              workspace
+├── rust-toolchain.toml
+├── crates/
+│   ├── b2p-domain/         entities and value objects (Bug, BugId, Comment,
+│   │                       Package, Codestream, CVE, Annotation, Rule...);
+│   │                       pure: no I/O, no async
+│   ├── b2p-app/            use cases + port traits
+│   │                       (BugTracker, BuildService, AnnotationStore, Cache)
+│   ├── b2p-bugzilla/       BugTracker adapter for Bugzilla (REST)
+│   ├── b2p-obs/            BuildService adapter for OBS and IBS
+│   ├── b2p-store/          SQLite: AnnotationStore + Cache
+│   ├── b2p-fake/           in-memory adapters of every port + fixtures,
+│   │                       for tests and `--mock`
+│   ├── b2p-tui/            Ratatui views; depends on b2p-app only
+│   └── bug2pack/           binary `b2p`: config, wiring, `--mock`
+└── docs/
+```
+
+Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
+`b2p-github`) and do not touch the core.
+
+### Ports and runtime
+
+- Port traits live in `b2p-app`, the layer that uses them.
+- Async runtime: `tokio`; HTTP: `reqwest`.
+- Ports are async and object-safe (`async-trait`), so the app
+  can hold several Bug Trackers at once in a **registry keyed by Bug ID
+  prefix** (`bsc`, `jsc`, `gh`).
+- The TUI event loop never blocks: it talks to the use cases over channels.
+
+### Storage
+
+- `$XDG_CONFIG_HOME/b2p/config.toml`: preferences, keymap, theme, tracker
+  settings, Saved Searches, Groups and Rules. Hand-edited, dotfile-friendly.
+- `$XDG_DATA_HOME/b2p/annotations.db`: Annotations (Tags, Notes, Package
+  Links) and recent searches. **Precious**: migrated carefully, never
+  auto-deleted.
+- `$XDG_CACHE_HOME/b2p/cache.db`: cached Bug Tracker and Build Service data.
+  **Disposable**: can be deleted any time; recreated, not migrated, if its
+  schema changes.
+- `$XDG_STATE_HOME/b2p/b2p.log`: logs.
+- `$XDG_STATE_HOME/b2p/drafts/`: one draft file per Bug being updated;
+  deleted after a successful submit or an explicit discard.
+
+- SQLite through `rusqlite` (bundled SQLite), called via `spawn_blocking`;
+  schema versions with `rusqlite_migration`.
+- Annotations and Cache are separate files so that clearing or rebuilding the
+  cache can never destroy Annotations.
+
+### Cache policy
+
+- Read-through cache with a TTL per kind of data (configurable defaults):
+  - Bug details and Comments: 5 min
+  - Search results: 2 min
+  - Build status: 10 min
+  - Package versions per Codestream, changelogs: 1 h
+- A refresh key forces a re-fetch of the current view.
+- When the TTL has expired and the source cannot be reached, stale data is
+  shown, clearly marked as stale.
+- Every Bug Tracker and Build Service instance is available or unavailable on
+  its own (e.g. IBS without VPN does not block OBS). The status bar shows the
+  reachability of each instance.
+
+## Detailed Components Design
+
+### Search view
+
+![01-search-view](./img/01-search.png)
+
+- Title + introduction
+- A single search box; the kind of input is detected automatically:
+  - **Bug ID**: `bsc#123456`, `boo#123456` or `bnc#123456` (normalised to
+    `bsc#`),
+    `jsc#PED-1`, or a bare number using the configurable default prefix
+    (`bsc`). Opens the Bug directly.
+  - **Email**: any input containing `@`. Finds Bugs where that person is
+    assignee, reporter, in CC, or has a Needinfo Request; the list shows which
+    role matched.
+  - **Keywords**: anything else. Full-text search on the summary.
+  - Field qualifiers (`status:open tag:cve pkg:curl`) are for later; they will
+    reuse the Rule grammar
+    ([ADR 0003](./adr/0003-rule-expression-language.md)).
+- Syntax examples
+- Recent searches
+- Saved Searches, including the built-ins *Assigned to me*, *Needinfo on me*,
+  *Reported by me*, *CC'd* (shown only when the Maintainer's email is known).
+
+### List preview
+
+![02-list-preview](./img/02-list-preview.png)
+
+- Left panel with the list of Bugs: Bug ID, priority, severity, Status,
+  truncated summary, last update date, Tags.
+  - **Split by** a field (Status, Package, Tag, ...): a display operation,
+    not to be confused with a Group.
+  - **Filter** (`/`): narrows the Bugs already displayed, locally and
+    instantly; it never queries the Bug Tracker.
+  - Sort by any column; default: last updated, most recent first.
+- Right panel: preview of the selected Bug with details, summary, Comments as
+  Threads (author, date; Private Comments clearly marked), Package Links,
+  Tags.
+- Either panel can be hidden to show the other full screen.
+
+### Bug details view
+
+![03-bug-details-view](./img/03-bug-detail.png)
+
+- Full details of the Bug, full screen, from the preview.
+- All fields missing from the preview, including tracker-specific ones.
+- All Comments as Threads.
+- Package Links with Package information (versions per Codestream) and the
+  Changelog References showing which Codestreams already mention the Bug.
+- CVEs tracked by the Bug.
+- Needinfo Requests.
+- Activity.
+- Bugs that can no longer be fetched (private, deleted, tracker unreachable)
+  still show their Annotations and the last known data, marked *unavailable*.
+
+### Update bug view
+
+![04-update-bug-view](./img/04-update.png)
+
+- Update fields of a Bug: Status, assignee, priority, severity.
+- Set and clear Needinfo Requests.
+- Add or update Tags, Package Links, Notes (Annotations: stored locally only).
+- Notes and Comments are written in an inline editor (`ratatui-textarea`);
+  a key opens the text in `$EDITOR` for long texts.
+- Add a Comment or a Reply, with or without field changes. Reply writes the
+  tracker's reply marker for you (on Bugzilla:
+  `(In reply to X from comment #N)`).
+- A Reply to a Private Comment is private by default; making it public needs
+  an explicit toggle.
+- **Concurrent edits**: when editing starts, the Bug's last-changed time is
+  recorded. On submit, the Bug is re-fetched; if it changed in the meantime,
+  the changes (new Comments, Activity) are shown and the Maintainer chooses
+  *submit anyway / rework / cancel*. The draft is never lost: it is saved
+  to `$XDG_STATE_HOME/b2p/drafts/` and survives a crash or a closed
+  terminal.
+- **Confirmation**: every submit shows a summary (fields old → new, Comment
+  preview, Needinfo changes, private/public) and requires a confirmation key.
+  This cannot be skipped: Comments cannot be deleted from Bugzilla.
+
+### Group view
+
+![05-group-view](./img/05-sections-tags.png)
+
+- Shows Groups: named sets of Bugs filled automatically by a Rule.
+- A Group's candidates are the Bugs returned by Saved Searches plus every Bug
+  carrying an Annotation; a Group may restrict itself to some Saved Searches.
+  One-off searches never feed Groups.
+- Groups may overlap: a Bug can belong to several.
+- Groups and Rules are defined in `config.toml`, e.g.:
+
+  ```toml
+  [[group]]
+  name = "CVE"
+  rule = 'summary ~ "^VUL-0: CVE" and open'
+  from = ["Assigned to me"]   # optional
+  ```
+
+- Select a Bug to open its details view.
+
+### Packages view
+
+![06-package-view](./img/06-OBS-IBS-package.png)
+
+- Versions per Codestream (OBS and IBS). The Codestreams shown are a list
+  configured per Build Service; the OBS default is `openSUSE:Factory`.
+- CVEs and Bug IDs from Changelog References
+- Last changelog entries
+- Packaging details: source links, devel project, open requests, build status,
+  Package Links pointing to this Package.
+- Package Link suggestions: SUSE security Bug summaries
+  (`VUL-0: CVE-2024-1234: curl: ...`) and Changelog References suggest Package
+  Links; the Maintainer accepts them with one key. Suggestions are never
+  stored as Annotations until accepted.
+
+### Command Palette [FOR LATER]
+
+![07-command-palette](./img/07-command-palette.png)
+
+- A command palette to quickly access commands and actions within the TUI.
+- `:` is reserved for it from the start.
+
+### Tokens Keymap
+
+![08-tokens-keymap](./img/08-tokens-keymap.png)
+
+- Settings to define colors, keymaps, information about glyphs, etc.
+- Default navigation: vim-style **and** arrow keys (`j/k` or `↓/↑`, `g/G`,
+  `/` Filter, `?` help, `Enter` open, `Esc`/`q` back, `r` refresh).
+- Every binding can be remapped in `config.toml`.
+
+## Data Model
+
+Terms are defined in [GLOSSARY.md](../GLOSSARY.md); this section describes
+their structure.
+
+### Domain (`b2p-domain`)
+
+- **BugId**: tracker prefix + native identifier (`bsc#123456`,
+  `jsc#PED-123`, `gh#owner/repo#12`). `boo#` and `bnc#` are parsed and
+  normalised to `bsc#`. It is the key for all Annotations and cached Bug data.
+- **Bug**: a common core shared by all Bug Trackers:
+  - `id: BugId`, `summary`, `status: Status`, `resolution`, `priority`,
+    `severity`, `assignee`, `reporter`, `created`, `updated`, `cc`,
+    `cves: Vec<Cve>`, `needinfo: Vec<NeedinfoRequest>`,
+    `comments: Vec<Comment>`, `activity: Vec<ActivityEntry>`
+  - `extra`: tracker-specific fields (Bugzilla product/component, Jira epic,
+    GitHub labels) that views can show but use cases do not interpret.
+  - Fields a tracker does not have are absent (`Option`).
+- **Status**: the tracker's native value plus a derived `Open | Closed`.
+  Rules, Groups and sorting rely on `Open | Closed`.
+- **Comment**: author, date, text, `private: bool`, optional `replies_to`.
+  Bugzilla derives `replies_to` from the `(In reply to ... comment #N)`
+  marker; other adapters fill it in their own way.
+- **Thread**: a root Comment and all its direct and indirect Replies (computed,
+  not stored).
+- **NeedinfoRequest**: the person asked, who asked, when.
+- **ActivityEntry**: who, when, field, old value, new value.
+- **Cve**: `CVE-YYYY-NNNN...` identifier.
+- **Package**: source package name.
+- **Codestream**: Build Service instance + project name.
+- **ChangelogReference**: Package, Codestream, referenced BugId or Cve,
+  changelog entry date.
+- **Annotation**: one of
+  - **Tag**: `(BugId, name)`
+  - **Note**: `(BugId, text, created, updated)`
+  - **PackageLink**: `(BugId, Package)`
+- **SavedSearch**: name + query (Bug ID / email / keywords for now).
+- **Group**: name, Rule, optional list of source Saved Searches.
+- **Rule**: parsed expression tree of the grammar in
+  [ADR 0003](./adr/0003-rule-expression-language.md).
+
+### Ports (`b2p-app`)
+
+- `BugTracker`: search, get Bug (with Comments, Activity), update fields,
+  add Comment, set/clear Needinfo. One instance per prefix.
+- `BuildService`: Package versions per Codestream, changelog, build status,
+  open requests. One instance per Build Service (OBS, IBS).
+- `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
+  recent searches.
+- `Cache`: get/put with timestamps per kind of data; reports staleness.
+
+### SQLite schemas (`b2p-store`)
+
+`annotations.db` (precious, migrated):
+
+```sql
+tag          (bug_id TEXT, name TEXT, PRIMARY KEY (bug_id, name))
+note         (id INTEGER PRIMARY KEY, bug_id TEXT, text TEXT,
+              created TEXT, updated TEXT)
+package_link (bug_id TEXT, package TEXT, created TEXT,
+              PRIMARY KEY (bug_id, package))
+recent_search(id INTEGER PRIMARY KEY, query TEXT, used_at TEXT)
+```
+
+`cache.db` (disposable, recreated on schema change):
+
+```sql
+entry (kind TEXT, key TEXT, payload BLOB, fetched_at TEXT,
+       PRIMARY KEY (kind, key))
+```
+
+Annotations never reference cache rows: a Bug can carry Annotations whether
+or not it is cached or still fetchable.
+
+## APIs & Integrations
+
+- SUSE Bugzilla: REST API at `https://apibugzilla.suse.com/rest/`
+  (configurable). `bugzilla.suse.com` is used for "open in browser" links.
+- OBS/IBS: through `osc api ...` run as a subprocess. osc already handles all
+  authentication schemes (including IBS SSH signatures), and the cache absorbs
+  the subprocess overhead. The adapter sits behind the `BuildService` port, so
+  a native HTTP client can replace it later without touching other crates.
+- Public API: not for now.
+- CLI: FOR LATER, to provide a CLI interface for automation, AI usage/MCP.
+
+## Security & Infrastructure
+
+### Credentials and identity
+
+- Bugzilla access uses an **API key** only:
+  - environment variable `B2P_BZ_KEY`, or
+  - `api_key` in `~/.config/b2p/config.toml`.
+- The Maintainer's identity is an email:
+  - environment variable `B2P_EMAIL`, or
+  - `email` in `config.toml`.
+  It is the default identity for every Bug Tracker that identifies people by
+  email; a tracker section can override it (e.g. `[tracker.gh] user = "..."`).
+- Environment variables take precedence over the config file.
+- Later trackers get their own keys (`B2P_JIRA_KEY`, `B2P_GH_TOKEN`, ...).
+- If `config.toml` contains a key and can be read by group or others, b2p
+  warns at startup.
+- OBS/IBS credentials are never handled by b2p: they stay in osc.
+
+### Degraded modes
+
+- No `B2P_BZ_KEY`: anonymous read-only mode with a visible banner. Public
+  Bugs work; private Bugs and all writes are disabled.
+- No `B2P_EMAIL`: the built-in *...me* Saved Searches are hidden.
+- `osc` missing or a Build Service unreachable: the Packages view shows that
+  instance as unavailable; everything else keeps working.
+
+### Secrets handling
+
+- The Bugzilla API key is sent in the `X-BUGZILLA-API-KEY` header, never in
+  the query string.
+- Secrets are never logged: API keys are redacted from URLs and headers in
+  all `tracing` output.
+
+### Errors and logging
+
+- Library crates: typed errors (`thiserror`). Binary: `color-eyre` for
+  startup failures.
+- In the TUI, network and tracker errors appear in the status line. There is
+  never a panic, and a modal only when an action the Maintainer started has
+  failed.
+- Logs: `tracing` to `$XDG_STATE_HOME/b2p/b2p.log` (stdout belongs to the
+  TUI); level via `RUST_LOG` or config.
+
+## Testing Strategy
+
+- **Fake adapters**: in-memory implementations of every port, loaded from
+  fixture files. Used by use-case tests and by `b2p --mock` to run the TUI
+  without network.
+- **Adapter tests**: the real HTTP adapters against recorded, anonymised JSON
+  responses served by `wiremock`.
+- **TUI tests**: views rendered into Ratatui's `TestBackend` and snapshotted
+  with `insta`.
+- **CI**: GitHub Actions runs `just check` and `just msrv` on every push and
+  pull request.
+
+## Implementation Plan
+
+The detailed, ordered plan with tasks and completion criteria is in
+[PLAN.md](./PLAN.md). Summary:
+
+1. ~~Defining plan: grilling the idea~~ (this document, the glossary, ADRs)
+2. Write the workspace tree following Clean Architecture (see above)
+3. Implement the Data Model in `b2p-domain`, ports in `b2p-app`
+4. Implement fake adapters and fixtures for development and tests
+5. Set up the test suite (unit, wiremock, insta); every feature adds tests
+6. Deliver vertical slices, each going through all layers end to end:
+   1. **Read-only with mocks**: search (Bug ID / email / keywords) → list +
+      preview → detail, via `b2p --mock`
+   2. **Real SUSE Bugzilla adapter** (read-only) + credentials
+   3. **Cache**: TTL, stale marking, refresh
+   4. **Saved Searches** + built-ins
+   5. **Annotations** (Tags, Notes, Package Links) + **Groups/Rules**
+   6. **Updates**: fields, Comments/Replies, Needinfo, collision detection,
+      confirmation
+   7. **Build Service** (OBS/IBS): Packages view, Changelog References,
+      Package Link suggestions
