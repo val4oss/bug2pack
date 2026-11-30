@@ -7,6 +7,18 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+b2p-domain = { path = "../b2p-domain" }
+b2p-app = { path = "../b2p-app" }
+async-trait.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+b2p-app = { path = "../b2p-app", features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt", "time", "test-util"] }
 
 [lints]
 workspace = true

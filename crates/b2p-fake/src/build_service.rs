@@ -1,0 +1,84 @@
+use async_trait::async_trait;
+use b2p_app::{AppError, BuildService, PackageInfo};
+use b2p_domain::{Codestream, Package};
+
+use crate::Faults;
+use crate::fixtures::{self, BuildFixtures, FixtureError};
+
+/// A Build Service holding Package data in memory.
+#[derive(Debug, Clone)]
+pub struct FakeBuildService {
+    name: String,
+    packages: Vec<PackageInfo>,
+    faults: Faults,
+}
+
+impl FakeBuildService {
+    /// A Build Service called `name` (`obs`, `ibs`) that serves the
+    /// `packages` whose Codestream belongs to that instance.
+    #[must_use]
+    pub fn new(name: impl Into<String>, packages: Vec<PackageInfo>) -> Self {
+        let name = name.into();
+        let packages = packages
+            .into_iter()
+            .filter(|p| p.codestream.instance == name)
+            .collect();
+        Self {
+            name,
+            packages,
+            faults: Faults::default(),
+        }
+    }
+
+    /// A Build Service loaded from a JSON fixture (`fixtures/build.json`).
+    ///
+    /// # Errors
+    ///
+    /// [`FixtureError`] when the JSON is not valid.
+    pub fn from_json(
+        name: impl Into<String>,
+        json: &str,
+    ) -> Result<Self, FixtureError> {
+        let f: BuildFixtures = fixtures::parse(json)?;
+        Ok(Self::new(name, f.packages))
+    }
+
+    /// The bundled fixtures for the instance `name`: `obs` or `ibs`.
+    #[must_use]
+    #[allow(clippy::expect_used, reason = "embedded data, covered by a test")]
+    pub fn bundled(name: &str) -> Self {
+        Self::from_json(name, fixtures::BUILD_JSON)
+            .expect("bundled build.json is valid")
+    }
+
+    /// Handle to inject latency or failures.
+    #[must_use]
+    pub const fn faults(&self) -> &Faults {
+        &self.faults
+    }
+}
+
+#[async_trait]
+impl BuildService for FakeBuildService {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn package_info(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageInfo, AppError> {
+        self.faults.gate().await?;
+        self.packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "{package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })
+    }
+}

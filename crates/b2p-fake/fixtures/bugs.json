@@ -1,0 +1,1384 @@
+{
+  "unavailable": [
+    "bsc#1000099"
+  ],
+  "bugs": [
+    {
+      "id": "bsc#1000001",
+      "summary": "curl: crash on HTTP/2 upgrade with an empty Host header",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "alice@example.com",
+      "reporter": "bob@example.com",
+      "created": "2024-03-01T09:00:00Z",
+      "updated": "2024-03-04T09:00:00Z",
+      "cc": [
+        "carol@example.org"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-03-01T09:00:00Z",
+          "text": "curl segfaults when the Host header is empty.\nSteps: curl -H 'Host:' --http2 http://localhost:8080/",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2024-03-02T09:00:00Z",
+          "text": "Thanks, I can reproduce. Looks like a NULL dereference in the upgrade path.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 2,
+          "author": "carol@example.org",
+          "date": "2024-03-03T09:00:00Z",
+          "text": "Same here on aarch64.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 3,
+          "author": "bob@example.com",
+          "date": "2024-03-04T09:00:00Z",
+          "text": "(In reply to Alice from comment #1)\nGreat, do you need a core file?",
+          "private": false,
+          "replies_to": 1
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Network"
+      }
+    },
+    {
+      "id": "bsc#1000002",
+      "summary": "VUL-0: CVE-2024-1001: curl: heap overflow in SOCKS5 proxy handshake",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "alice@example.com",
+      "reporter": "security@example.com",
+      "created": "2024-02-10T09:00:00Z",
+      "updated": "2024-03-08T09:00:00Z",
+      "cc": [
+        "bob@example.com",
+        "dave@example.org"
+      ],
+      "cves": [
+        "CVE-2024-1001"
+      ],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "security@example.com",
+          "date": "2024-02-10T09:00:00Z",
+          "text": "CVE-2024-1001\n\nA heap buffer overflow exists in the SOCKS5 handshake when the hostname is longer than 255 bytes.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2024-02-12T09:00:00Z",
+          "text": "Internal: upstream patch is small, backporting to all codestreams.",
+          "private": true,
+          "replies_to": 0
+        },
+        {
+          "number": 2,
+          "author": "dave@example.org",
+          "date": "2024-02-13T09:00:00Z",
+          "text": "Internal: SP5 needs a different patch, the code was refactored.",
+          "private": true,
+          "replies_to": 1
+        },
+        {
+          "number": 3,
+          "author": "alice@example.com",
+          "date": "2024-02-14T09:00:00Z",
+          "text": "Public update: fix submitted to Factory.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 4,
+          "author": "security@example.com",
+          "date": "2024-03-08T09:00:00Z",
+          "text": "Embargo lifted, please release.",
+          "private": false,
+          "replies_to": 3
+        }
+      ],
+      "activity": [
+        {
+          "who": "security@example.com",
+          "when": "2024-02-10T09:00:00Z",
+          "field": "status",
+          "old": "",
+          "new": "NEW"
+        },
+        {
+          "who": "alice@example.com",
+          "when": "2024-02-12T09:00:00Z",
+          "field": "status",
+          "old": "NEW",
+          "new": "IN_PROGRESS"
+        },
+        {
+          "who": "alice@example.com",
+          "when": "2024-02-12T09:00:00Z",
+          "field": "priority",
+          "old": "P3 - Medium",
+          "new": "P2 - High"
+        }
+      ],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Incidents"
+      }
+    },
+    {
+      "id": "bsc#1000003",
+      "summary": "VUL-0: CVE-2024-1002: openssl-3: timing side channel in RSA decryption",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "dave@example.org",
+      "reporter": "security@example.com",
+      "created": "2024-03-05T09:00:00Z",
+      "updated": "2024-03-06T09:00:00Z",
+      "cc": [
+        "alice@example.com"
+      ],
+      "cves": [
+        "CVE-2024-1002"
+      ],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "security@example.com",
+          "date": "2024-03-05T09:00:00Z",
+          "text": "Timing differences allow recovering plaintext in a Bleichenbacher-style attack.",
+          "private": false
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Incidents"
+      }
+    },
+    {
+      "id": "bsc#1000004",
+      "summary": "VUL-0: CVE-2023-9001: curl: cookie injection through redirect",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "alice@example.com",
+      "reporter": "security@example.com",
+      "created": "2023-11-02T09:00:00Z",
+      "updated": "2023-12-01T09:00:00Z",
+      "cc": [],
+      "cves": [
+        "CVE-2023-9001"
+      ],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "security@example.com",
+          "date": "2023-11-02T09:00:00Z",
+          "text": "Cookies can leak across redirects.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2023-12-01T09:00:00Z",
+          "text": "Fixed in all codestreams, closing.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [
+        {
+          "who": "alice@example.com",
+          "when": "2023-12-01T09:00:00Z",
+          "field": "status",
+          "old": "IN_PROGRESS",
+          "new": "RESOLVED"
+        },
+        {
+          "who": "alice@example.com",
+          "when": "2023-12-01T09:00:00Z",
+          "field": "resolution",
+          "old": "",
+          "new": "FIXED"
+        }
+      ],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Incidents"
+      }
+    },
+    {
+      "id": "bsc#1000005",
+      "summary": "VUL-0: CVE-2024-1003: openssl-3: two flaws in PKCS#12 parsing",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "alice@example.com",
+      "reporter": "security@example.com",
+      "created": "2024-03-07T09:00:00Z",
+      "updated": "2024-03-07T09:00:00Z",
+      "cc": [],
+      "cves": [
+        "CVE-2024-1003",
+        "CVE-2024-1004"
+      ],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "security@example.com",
+          "date": "2024-03-07T09:00:00Z",
+          "text": "CVE-2024-1003: NULL pointer dereference.\nCVE-2024-1004: out-of-bounds read.",
+          "private": false
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Incidents"
+      }
+    },
+    {
+      "id": "bsc#1000006",
+      "summary": "zypper: dup does not honour --no-recommends for patterns",
+      "status": {
+        "native": "NEEDINFO",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "carol@example.org",
+      "reporter": "alice@example.com",
+      "created": "2024-02-20T09:00:00Z",
+      "updated": "2024-03-02T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [
+        {
+          "requestee": "bob@example.com",
+          "requester": "alice@example.com",
+          "date": "2024-03-02T09:00:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "number": 0,
+          "author": "alice@example.com",
+          "date": "2024-02-20T09:00:00Z",
+          "text": "zypper dup --no-recommends still installs recommended packages for patterns.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-03-02T09:00:00Z",
+          "text": "Bob, can you attach the output of zypper -vvv?",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Zypper"
+      }
+    },
+    {
+      "id": "bsc#1000007",
+      "summary": "systemd: coredump of user services is not stored",
+      "status": {
+        "native": "NEEDINFO",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "dave@example.org",
+      "reporter": "erin@example.com",
+      "created": "2024-03-03T09:00:00Z",
+      "updated": "2024-03-09T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [
+        {
+          "requestee": "alice@example.com",
+          "requester": "dave@example.org",
+          "date": "2024-03-09T09:00:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-03-03T09:00:00Z",
+          "text": "Coredumps of user services never show in coredumpctl.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "dave@example.org",
+          "date": "2024-03-09T09:00:00Z",
+          "text": "Alice, you changed this area last year. Any idea?",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Systemd"
+      }
+    },
+    {
+      "id": "bsc#1000008",
+      "summary": "libzypp: refresh fails when the repository metalink is slow",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "alice@example.com",
+      "reporter": "alice@example.com",
+      "created": "2024-01-15T09:00:00Z",
+      "updated": "2024-03-10T09:00:00Z",
+      "cc": [
+        "alice@example.com",
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [
+        {
+          "requestee": "alice@example.com",
+          "requester": "carol@example.org",
+          "date": "2024-03-10T09:00:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "number": 0,
+          "author": "alice@example.com",
+          "date": "2024-01-15T09:00:00Z",
+          "text": "Tracking this one myself.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-03-10T09:00:00Z",
+          "text": "Alice, is the timeout configurable?",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Zypper"
+      }
+    },
+    {
+      "id": "bsc#1000009",
+      "summary": "bash: completion for scp is slow on large home directories",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "WONTFIX",
+      "priority": "P5 - None",
+      "severity": "Minor",
+      "assignee": "bob@example.com",
+      "reporter": "erin@example.com",
+      "created": "2024-01-05T09:00:00Z",
+      "updated": "2024-01-20T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-01-05T09:00:00Z",
+          "text": "Completion takes minutes.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-01-20T09:00:00Z",
+          "text": "Works as designed; use a smaller scope.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Basesystem"
+      }
+    },
+    {
+      "id": "bsc#1000010",
+      "summary": "glibc: getaddrinfo returns EAI_AGAIN under heavy load",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "DUPLICATE",
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "carol@example.org",
+      "reporter": "dave@example.org",
+      "created": "2024-01-08T09:00:00Z",
+      "updated": "2024-01-09T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "dave@example.org",
+          "date": "2024-01-08T09:00:00Z",
+          "text": "Intermittent failures.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-01-09T09:00:00Z",
+          "text": "*** This bug has been marked as a duplicate of bug 1000012 ***",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Basesystem"
+      }
+    },
+    {
+      "id": "bsc#1000011",
+      "summary": "python311: pip fails to install wheels with a long path on btrfs",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "erin@example.com",
+      "reporter": "bob@example.com",
+      "created": "2024-02-02T09:00:00Z",
+      "updated": "2024-03-01T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-02-02T09:00:00Z",
+          "text": "Error: [Errno 36] File name too long.",
+          "private": false
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Python"
+      }
+    },
+    {
+      "id": "bsc#1000012",
+      "summary": "openssh: sshd rejects keys after a package update",
+      "status": {
+        "native": "REOPENED",
+        "openness": "open"
+      },
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "bob@example.com",
+      "reporter": "carol@example.org",
+      "created": "2024-02-15T09:00:00Z",
+      "updated": "2024-03-11T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "carol@example.org",
+          "date": "2024-02-15T09:00:00Z",
+          "text": "After updating, key authentication fails.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-02-16T09:00:00Z",
+          "text": "Fixed in the update.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 2,
+          "author": "carol@example.org",
+          "date": "2024-03-11T09:00:00Z",
+          "text": "Happens again after the latest update.",
+          "private": false,
+          "replies_to": 1
+        }
+      ],
+      "activity": [
+        {
+          "who": "bob@example.com",
+          "when": "2024-03-11T09:00:00Z",
+          "field": "status",
+          "old": "RESOLVED",
+          "new": "REOPENED"
+        }
+      ],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Basesystem"
+      }
+    },
+    {
+      "id": "bsc#1000013",
+      "summary": "kernel-default: a very long summary that keeps going to test truncation in the list view a very long summary that keeps going to test truncation in the list view a very long summary that keeps going to test truncation in the list view ",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "dave@example.org",
+      "reporter": "erin@example.com",
+      "created": "2024-03-01T09:00:00Z",
+      "updated": "2024-03-02T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-03-01T09:00:00Z",
+          "text": "This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description. This is a long description.\n\nline 0: dmesg output, very verbose, with addresses 0xffff88800000\nline 1: dmesg output, very verbose, with addresses 0xffff88800001\nline 2: dmesg output, very verbose, with addresses 0xffff88800002\nline 3: dmesg output, very verbose, with addresses 0xffff88800003\nline 4: dmesg output, very verbose, with addresses 0xffff88800004\nline 5: dmesg output, very verbose, with addresses 0xffff88800005\nline 6: dmesg output, very verbose, with addresses 0xffff88800006\nline 7: dmesg output, very verbose, with addresses 0xffff88800007\nline 8: dmesg output, very verbose, with addresses 0xffff88800008\nline 9: dmesg output, very verbose, with addresses 0xffff88800009\nline 10: dmesg output, very verbose, with addresses 0xffff8880000a\nline 11: dmesg output, very verbose, with addresses 0xffff8880000b\nline 12: dmesg output, very verbose, with addresses 0xffff8880000c\nline 13: dmesg output, very verbose, with addresses 0xffff8880000d\nline 14: dmesg output, very verbose, with addresses 0xffff8880000e\nline 15: dmesg output, very verbose, with addresses 0xffff8880000f\nline 16: dmesg output, very verbose, with addresses 0xffff88800010\nline 17: dmesg output, very verbose, with addresses 0xffff88800011\nline 18: dmesg output, very verbose, with addresses 0xffff88800012\nline 19: dmesg output, very verbose, with addresses 0xffff88800013\nline 20: dmesg output, very verbose, with addresses 0xffff88800014\nline 21: dmesg output, very verbose, with addresses 0xffff88800015\nline 22: dmesg output, very verbose, with addresses 0xffff88800016\nline 23: dmesg output, very verbose, with addresses 0xffff88800017\nline 24: dmesg output, very verbose, with addresses 0xffff88800018\nline 25: dmesg output, very verbose, with addresses 0xffff88800019\nline 26: dmesg output, very verbose, with addresses 0xffff8880001a\nline 27: dmesg output, very verbose, with addresses 0xffff8880001b\nline 28: dmesg output, very verbose, with addresses 0xffff8880001c\nline 29: dmesg output, very verbose, with addresses 0xffff8880001d\nline 30: dmesg output, very verbose, with addresses 0xffff8880001e\nline 31: dmesg output, very verbose, with addresses 0xffff8880001f\nline 32: dmesg output, very verbose, with addresses 0xffff88800020\nline 33: dmesg output, very verbose, with addresses 0xffff88800021\nline 34: dmesg output, very verbose, with addresses 0xffff88800022\nline 35: dmesg output, very verbose, with addresses 0xffff88800023\nline 36: dmesg output, very verbose, with addresses 0xffff88800024\nline 37: dmesg output, very verbose, with addresses 0xffff88800025\nline 38: dmesg output, very verbose, with addresses 0xffff88800026\nline 39: dmesg output, very verbose, with addresses 0xffff88800027",
+          "private": false
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP5",
+        "component": "Kernel"
+      }
+    },
+    {
+      "id": "bsc#1000014",
+      "summary": "Ошибка при обработке имени файла «тест» — 日本語ファイル名 🐛",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "carol@example.org",
+      "reporter": "erin@example.com",
+      "created": "2024-02-28T09:00:00Z",
+      "updated": "2024-02-29T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-02-28T09:00:00Z",
+          "text": "Zażółć gęślą jaźń — ünïcödé, emoji 🚀, 中文, العربية.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-02-29T09:00:00Z",
+          "text": "Reproduced with LANG=ja_JP.UTF-8 ✔",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Locale"
+      }
+    },
+    {
+      "id": "bsc#1000015",
+      "summary": "gcc13: ICE in the vectoriser with -O3 -march=znver4",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "alice@example.com",
+      "reporter": "bob@example.com",
+      "created": "2024-01-02T09:00:00Z",
+      "updated": "2024-01-14T09:00:00Z",
+      "cc": [
+        "carol@example.org",
+        "dave@example.org"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-01-02T09:00:00Z",
+          "text": "Root: starts the long discussion.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-01-03T09:00:00Z",
+          "text": "Reply 1 to comment #0.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 2,
+          "author": "carol@example.org",
+          "date": "2024-01-04T09:00:00Z",
+          "text": "Reply 2 to comment #1.",
+          "private": false,
+          "replies_to": 1
+        },
+        {
+          "number": 3,
+          "author": "dave@example.org",
+          "date": "2024-01-05T09:00:00Z",
+          "text": "Reply 3 to comment #0.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 4,
+          "author": "alice@example.com",
+          "date": "2024-01-06T09:00:00Z",
+          "text": "Reply 4 to comment #3.",
+          "private": false,
+          "replies_to": 3
+        },
+        {
+          "number": 5,
+          "author": "bob@example.com",
+          "date": "2024-01-07T09:00:00Z",
+          "text": "Reply 5 to comment #4.",
+          "private": false,
+          "replies_to": 4
+        },
+        {
+          "number": 6,
+          "author": "carol@example.org",
+          "date": "2024-01-08T09:00:00Z",
+          "text": "Reply 6 to comment #0.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 7,
+          "author": "dave@example.org",
+          "date": "2024-01-09T09:00:00Z",
+          "text": "Reply 7 to comment #6.",
+          "private": false,
+          "replies_to": 6
+        },
+        {
+          "number": 8,
+          "author": "alice@example.com",
+          "date": "2024-01-10T09:00:00Z",
+          "text": "Reply 8 to comment #7.",
+          "private": false,
+          "replies_to": 7
+        },
+        {
+          "number": 9,
+          "author": "bob@example.com",
+          "date": "2024-01-11T09:00:00Z",
+          "text": "Reply 9 to comment #0.",
+          "private": false,
+          "replies_to": 0
+        },
+        {
+          "number": 10,
+          "author": "carol@example.org",
+          "date": "2024-01-12T09:00:00Z",
+          "text": "Reply 10 to comment #9.",
+          "private": false,
+          "replies_to": 9
+        },
+        {
+          "number": 11,
+          "author": "dave@example.org",
+          "date": "2024-01-13T09:00:00Z",
+          "text": "Reply 11 to comment #10.",
+          "private": false,
+          "replies_to": 10
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Toolchain"
+      }
+    },
+    {
+      "id": "bsc#1000016",
+      "summary": "firefox: crashes when dragging a tab to another window",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P1 - Urgent",
+      "severity": "Critical",
+      "assignee": "erin@example.com",
+      "reporter": "bob@example.com",
+      "created": "2024-02-01T09:00:00Z",
+      "updated": "2024-03-04T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-02-01T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "erin@example.com",
+          "date": "2024-02-02T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Mozilla"
+      }
+    },
+    {
+      "id": "bsc#1000017",
+      "summary": "mozilla-nss: certificate store ignores distrust-after",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "carol@example.org",
+      "reporter": "dave@example.org",
+      "created": "2024-02-02T09:00:00Z",
+      "updated": "2024-03-05T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "dave@example.org",
+          "date": "2024-02-02T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-02-03T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Mozilla"
+      }
+    },
+    {
+      "id": "bsc#1000018",
+      "summary": "vim: spell checking fails for en_GB after update",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "bob@example.com",
+      "reporter": "erin@example.com",
+      "created": "2024-02-03T09:00:00Z",
+      "updated": "2024-03-06T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-02-03T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-02-04T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Editors"
+      }
+    },
+    {
+      "id": "bsc#1000019",
+      "summary": "git: git-lfs missing from the default pattern",
+      "status": {
+        "native": "VERIFIED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P4 - Low",
+      "severity": "Minor",
+      "assignee": "dave@example.org",
+      "reporter": "alice@example.com",
+      "created": "2024-02-04T09:00:00Z",
+      "updated": "2024-03-07T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "alice@example.com",
+          "date": "2024-02-04T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "dave@example.org",
+          "date": "2024-02-05T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Devel"
+      }
+    },
+    {
+      "id": "bsc#1000020",
+      "summary": "zypper: ps lists wrong service after a snapshot rollback",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P5 - None",
+      "severity": "Enhancement",
+      "assignee": "alice@example.com",
+      "reporter": "carol@example.org",
+      "created": "2024-02-05T09:00:00Z",
+      "updated": "2024-03-08T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "carol@example.org",
+          "date": "2024-02-05T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2024-02-06T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Zypper"
+      }
+    },
+    {
+      "id": "bsc#1000021",
+      "summary": "rsync: --info=progress2 reports above 100%",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P1 - Urgent",
+      "severity": "Critical",
+      "assignee": "erin@example.com",
+      "reporter": "dave@example.org",
+      "created": "2024-02-06T09:00:00Z",
+      "updated": "2024-03-09T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "dave@example.org",
+          "date": "2024-02-06T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "erin@example.com",
+          "date": "2024-02-07T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Network"
+      }
+    },
+    {
+      "id": "bsc#1000022",
+      "summary": "systemd: networkd does not apply DHCP routes to vlans",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "dave@example.org",
+      "reporter": "bob@example.com",
+      "created": "2024-02-07T09:00:00Z",
+      "updated": "2024-03-10T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-02-07T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "dave@example.org",
+          "date": "2024-02-08T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Systemd"
+      }
+    },
+    {
+      "id": "bsc#1000023",
+      "summary": "kernel-default: btrfs scrub stalls after resume",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "carol@example.org",
+      "reporter": "erin@example.com",
+      "created": "2024-02-08T09:00:00Z",
+      "updated": "2024-03-11T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-02-08T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-02-09T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Kernel"
+      }
+    },
+    {
+      "id": "bsc#1000024",
+      "summary": "glibc: locale-archive grows without bound",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P4 - Low",
+      "severity": "Minor",
+      "assignee": "bob@example.com",
+      "reporter": "alice@example.com",
+      "created": "2024-02-09T09:00:00Z",
+      "updated": "2024-03-12T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "alice@example.com",
+          "date": "2024-02-09T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-02-10T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Locale"
+      }
+    },
+    {
+      "id": "bsc#1000025",
+      "summary": "openssh: ssh-copy-id prints a confusing warning",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P5 - None",
+      "severity": "Enhancement",
+      "assignee": "alice@example.com",
+      "reporter": "erin@example.com",
+      "created": "2024-02-10T09:00:00Z",
+      "updated": "2024-03-13T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-02-10T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2024-02-11T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Network"
+      }
+    },
+    {
+      "id": "bsc#1000026",
+      "summary": "python311: ssl module lacks TLS 1.3 post-handshake auth",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P1 - Urgent",
+      "severity": "Critical",
+      "assignee": "erin@example.com",
+      "reporter": "carol@example.org",
+      "created": "2024-02-11T09:00:00Z",
+      "updated": "2024-03-14T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "carol@example.org",
+          "date": "2024-02-11T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "erin@example.com",
+          "date": "2024-02-12T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Python"
+      }
+    },
+    {
+      "id": "bsc#1000027",
+      "summary": "bash: history -a corrupts the file on concurrent writes",
+      "status": {
+        "native": "NEEDINFO",
+        "openness": "open"
+      },
+      "priority": "P2 - High",
+      "severity": "Major",
+      "assignee": "bob@example.com",
+      "reporter": "dave@example.org",
+      "created": "2024-02-12T09:00:00Z",
+      "updated": "2024-03-15T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [
+        {
+          "requestee": "dave@example.org",
+          "requester": "bob@example.com",
+          "date": "2024-03-15T09:00:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "number": 0,
+          "author": "dave@example.org",
+          "date": "2024-02-12T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "bob@example.com",
+          "date": "2024-02-13T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Shell"
+      }
+    },
+    {
+      "id": "bsc#1000028",
+      "summary": "libzypp: solver loops on conflicting provides",
+      "status": {
+        "native": "IN_PROGRESS",
+        "openness": "open"
+      },
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "assignee": "dave@example.org",
+      "reporter": "alice@example.com",
+      "created": "2024-02-13T09:00:00Z",
+      "updated": "2024-03-16T09:00:00Z",
+      "cc": [
+        "bob@example.com"
+      ],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "alice@example.com",
+          "date": "2024-02-13T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "dave@example.org",
+          "date": "2024-02-14T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Zypper"
+      }
+    },
+    {
+      "id": "bsc#1000029",
+      "summary": "curl: --retry-all-errors ignores the maximum time",
+      "status": {
+        "native": "RESOLVED",
+        "openness": "closed"
+      },
+      "resolution": "FIXED",
+      "priority": "P4 - Low",
+      "severity": "Minor",
+      "assignee": "alice@example.com",
+      "reporter": "bob@example.com",
+      "created": "2024-02-14T09:00:00Z",
+      "updated": "2024-03-17T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "bob@example.com",
+          "date": "2024-02-14T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "alice@example.com",
+          "date": "2024-02-15T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Network"
+      }
+    },
+    {
+      "id": "bsc#1000030",
+      "summary": "gcc13: wrong debug info for inlined lambdas",
+      "status": {
+        "native": "NEW",
+        "openness": "open"
+      },
+      "priority": "P5 - None",
+      "severity": "Enhancement",
+      "assignee": "carol@example.org",
+      "reporter": "erin@example.com",
+      "created": "2024-02-15T09:00:00Z",
+      "updated": "2024-03-18T09:00:00Z",
+      "cc": [],
+      "cves": [],
+      "needinfo": [],
+      "comments": [
+        {
+          "number": 0,
+          "author": "erin@example.com",
+          "date": "2024-02-15T09:00:00Z",
+          "text": "Details to follow; see summary.",
+          "private": false
+        },
+        {
+          "number": 1,
+          "author": "carol@example.org",
+          "date": "2024-02-16T09:00:00Z",
+          "text": "Looking into it.",
+          "private": false,
+          "replies_to": 0
+        }
+      ],
+      "activity": [],
+      "extra": {
+        "product": "SUSE Linux Enterprise Server 15 SP6",
+        "component": "Toolchain"
+      }
+    }
+  ]
+}

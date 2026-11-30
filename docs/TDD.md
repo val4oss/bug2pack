@@ -453,6 +453,15 @@ or not it is cached or still fetchable.
 - **Fake adapters**: in-memory implementations of every port, loaded from
   fixture files. Used by use-case tests and by `b2p --mock` to run the TUI
   without network.
+- **Fixtures**: `crates/b2p-fake/fixtures/` holds JSON in domain shape: 30
+  anonymised Bugs (open and closed, CVEs, Private Comments, nested Replies,
+  Needinfo Requests, one email in all Roles, long and Unicode text, a private
+  Bug) and Package data with changelogs referencing them. Only `example.com`
+  and `example.org` addresses are allowed (a test checks it). `Faults` adds
+  latency or failures to the fake Bug Tracker and Build Service.
+- **Port contract tests**: behaviour every implementation of a port must
+  have lives in `b2p-app::contract` (cargo feature `test-support`). The
+  fakes run them now; each real adapter runs them on its own recorded data.
 - **Adapter tests**: the real HTTP adapters against recorded, anonymised JSON
   responses served by `wiremock`.
 - **TUI tests**: views rendered into Ratatui's `TestBackend` and snapshotted

@@ -1,0 +1,281 @@
+{
+  "packages": [
+    {
+      "package": "curl",
+      "codestream": {
+        "instance": "obs",
+        "project": "openSUSE:Factory"
+      },
+      "version": "8.6.0",
+      "changelog": [
+        {
+          "date": "2024-03-08T10:00:00Z",
+          "author": "alice@example.com",
+          "text": "- Security fix: heap overflow in SOCKS5 handshake\n  (CVE-2024-1001, bsc#1000002)\n  * curl-CVE-2024-1001.patch"
+        },
+        {
+          "date": "2023-12-01T10:00:00Z",
+          "author": "alice@example.com",
+          "text": "- Security fix: cookie injection through redirect\n  (CVE-2023-9001, bsc#1000004)"
+        },
+        {
+          "date": "2023-10-02T10:00:00Z",
+          "author": "bob@example.com",
+          "text": "- Update to 8.4.0"
+        }
+      ],
+      "devel_project": "network:utilities",
+      "build_status": [
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "aarch64",
+          "state": "succeeded"
+        }
+      ],
+      "open_requests": []
+    },
+    {
+      "package": "curl",
+      "codestream": {
+        "instance": "ibs",
+        "project": "SUSE:SLE-15-SP6:Update"
+      },
+      "version": "8.6.0",
+      "changelog": [
+        {
+          "date": "2024-03-08T10:00:00Z",
+          "author": "alice@example.com",
+          "text": "- Security fix: heap overflow in SOCKS5 handshake\n  (CVE-2024-1001, bsc#1000002)\n  * curl-CVE-2024-1001.patch"
+        },
+        {
+          "date": "2023-12-01T10:00:00Z",
+          "author": "alice@example.com",
+          "text": "- Security fix: cookie injection through redirect\n  (CVE-2023-9001, bsc#1000004)"
+        },
+        {
+          "date": "2023-10-02T10:00:00Z",
+          "author": "bob@example.com",
+          "text": "- Update to 8.4.0"
+        }
+      ],
+      "devel_project": "network:utilities",
+      "build_status": [
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "s390x",
+          "state": "building"
+        }
+      ],
+      "open_requests": [
+        "req-100001"
+      ]
+    },
+    {
+      "package": "curl",
+      "codestream": {
+        "instance": "ibs",
+        "project": "SUSE:SLE-15-SP5:Update"
+      },
+      "version": "8.0.1",
+      "changelog": [
+        {
+          "date": "2023-12-01T10:00:00Z",
+          "author": "alice@example.com",
+          "text": "- Security fix: cookie injection through redirect\n  (CVE-2023-9001, bsc#1000004)"
+        },
+        {
+          "date": "2023-10-02T10:00:00Z",
+          "author": "bob@example.com",
+          "text": "- Update to 8.4.0"
+        }
+      ],
+      "devel_project": null,
+      "build_status": [
+        {
+          "repository": "SUSE_SLE-15-SP5_Update",
+          "arch": "x86_64",
+          "state": "failed"
+        },
+        {
+          "repository": "SUSE_SLE-15-SP5_Update",
+          "arch": "ppc64le",
+          "state": "succeeded"
+        }
+      ],
+      "open_requests": []
+    },
+    {
+      "package": "openssl-3",
+      "codestream": {
+        "instance": "obs",
+        "project": "openSUSE:Factory"
+      },
+      "version": "3.2.1",
+      "changelog": [
+        {
+          "date": "2024-03-09T10:00:00Z",
+          "author": "dave@example.org",
+          "text": "- Security fixes (bsc#1000003, bsc#1000005):\n  * CVE-2024-1002: timing side channel in RSA decryption\n  * CVE-2024-1003, CVE-2024-1004: PKCS#12 parsing flaws"
+        },
+        {
+          "date": "2024-01-12T10:00:00Z",
+          "author": "dave@example.org",
+          "text": "- Update to 3.1.4"
+        }
+      ],
+      "devel_project": "security:tls",
+      "build_status": [
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "aarch64",
+          "state": "succeeded"
+        }
+      ],
+      "open_requests": []
+    },
+    {
+      "package": "openssl-3",
+      "codestream": {
+        "instance": "ibs",
+        "project": "SUSE:SLE-15-SP6:Update"
+      },
+      "version": "3.1.4",
+      "changelog": [
+        {
+          "date": "2024-03-09T10:00:00Z",
+          "author": "dave@example.org",
+          "text": "- Security fixes (bsc#1000003, bsc#1000005):\n  * CVE-2024-1002: timing side channel in RSA decryption\n  * CVE-2024-1003, CVE-2024-1004: PKCS#12 parsing flaws"
+        },
+        {
+          "date": "2024-01-12T10:00:00Z",
+          "author": "dave@example.org",
+          "text": "- Update to 3.1.4"
+        }
+      ],
+      "devel_project": "security:tls",
+      "build_status": [
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "s390x",
+          "state": "building"
+        }
+      ],
+      "open_requests": []
+    },
+    {
+      "package": "openssl-3",
+      "codestream": {
+        "instance": "ibs",
+        "project": "SUSE:SLE-15-SP5:Update"
+      },
+      "version": "3.0.8",
+      "changelog": [
+        {
+          "date": "2024-01-12T10:00:00Z",
+          "author": "dave@example.org",
+          "text": "- Update to 3.1.4"
+        }
+      ],
+      "devel_project": null,
+      "build_status": [
+        {
+          "repository": "SUSE_SLE-15-SP5_Update",
+          "arch": "x86_64",
+          "state": "failed"
+        },
+        {
+          "repository": "SUSE_SLE-15-SP5_Update",
+          "arch": "ppc64le",
+          "state": "succeeded"
+        }
+      ],
+      "open_requests": [
+        "req-100002",
+        "req-100003"
+      ]
+    },
+    {
+      "package": "zypper",
+      "codestream": {
+        "instance": "obs",
+        "project": "openSUSE:Factory"
+      },
+      "version": "1.14.71",
+      "changelog": [
+        {
+          "date": "2024-02-20T10:00:00Z",
+          "author": "carol@example.org",
+          "text": "- Fix --no-recommends for patterns (bsc#1000006)"
+        },
+        {
+          "date": "2024-01-03T10:00:00Z",
+          "author": "carol@example.org",
+          "text": "- Update to 1.14.70"
+        }
+      ],
+      "devel_project": "zypp:Head",
+      "build_status": [
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "openSUSE_Tumbleweed",
+          "arch": "aarch64",
+          "state": "succeeded"
+        }
+      ],
+      "open_requests": []
+    },
+    {
+      "package": "zypper",
+      "codestream": {
+        "instance": "ibs",
+        "project": "SUSE:SLE-15-SP6:Update"
+      },
+      "version": "1.14.70",
+      "changelog": [
+        {
+          "date": "2024-01-03T10:00:00Z",
+          "author": "carol@example.org",
+          "text": "- Update to 1.14.70"
+        }
+      ],
+      "devel_project": "zypp:Head",
+      "build_status": [
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "x86_64",
+          "state": "succeeded"
+        },
+        {
+          "repository": "SUSE_SLE-15-SP6_Update",
+          "arch": "s390x",
+          "state": "building"
+        }
+      ],
+      "open_requests": []
+    }
+  ]
+}
