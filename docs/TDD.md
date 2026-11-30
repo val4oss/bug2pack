@@ -191,6 +191,23 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   Threads (author, date; Private Comments clearly marked), Package Links,
   Tags.
 - Either panel can be hidden to show the other full screen.
+- Details of the first version:
+  - The preview needs the Comments, which a list does not carry: selecting a
+    Bug fetches it once and keeps it for the session.
+  - `Tab` moves the focus between the panels; `j`/`k` then move the selection
+    or scroll the preview. `s` sorts on the next column, `S` reverses the
+    order; a Bug with no value for the column is always last. Severity and
+    priority sort as text. Dates are shown in UTC.
+  - Email searches add a Role column: the first Role and how many more
+    matched (`assignee+2`); the preview lists them all.
+  - A narrow list drops columns, least important first (severity, priority,
+    date, Status, Role); the Bug ID and the summary stay.
+  - A Private Comment shows `[private]` first on its header line. Text from
+    a Bug Tracker is sanitised: control characters are shown as `�`.
+  - The selected row has an arrow and a very light background; the priority
+    is coloured from `P1` (red) to `P5` (grey); titles are short (`P`,
+    `Sev`) so that the sort arrow always fits, and the sorted column is
+    never dropped when the list is narrow.
 
 ### Bug details view
 
@@ -280,6 +297,7 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Settings to define colors, keymaps, information about glyphs, etc.
 - Default navigation: vim-style **and** arrow keys (`j/k` or `↓/↑`, `g/G`,
   `/` Filter, `?` help, `Enter` open, `Esc`/`q` back, `r` refresh).
+- `Tab` switches panel, `s` sorts, `S` reverses the sort.
 - Every binding can be remapped in `config.toml`.
 - In a text box (the search box, later the Filter and the editors),
   printable keys are typed, so `q` types a `q`. Editing keys (arrows, Home,
@@ -307,6 +325,17 @@ their structure.
   - Fields a tracker does not have are absent (`Option`).
 - **Status**: the tracker's native value plus a derived `Open | Closed`.
   Rules, Groups and sorting rely on `Open | Closed`.
+  - SUSE Bugzilla: `NEW`, `CONFIRMED`, `IN_PROGRESS`, `REOPENED` and
+    `NEEDINFO` are Open; `RESOLVED` and `VERIFIED` are Closed. The list and
+    preview show them as a chip on a light background (`NEW` blue,
+    `CONFIRMED` purple, `IN_PROGRESS` yellow, `RESOLVED` green, `REOPENED`
+    red, `NEEDINFO` orange, `VERIFIED` teal); a Status outside this list is
+    shown without colour.
+- **Resolution** (`Bug.resolution`): why a Bug was resolved, in the tracker's
+  words. SUSE Bugzilla: `FIXED`, `INVALID`, `WONTFIX`, `DUPLICATE`,
+  `WORKSFORME`, `MOVED`. It is set, and mandatory, only when the Status
+  changes to `RESOLVED`; `VERIFIED` keeps it, and a Bug in any other Status
+  has none. The update view enforces this (Slice 6).
 - **Comment**: `number` (position in the Bug, Bugzilla's `comment #N`),
   author, date, text, `private: bool`, optional `replies_to` (a `number`).
   Bugzilla derives `replies_to` from the `(In reply to ... comment #N)`

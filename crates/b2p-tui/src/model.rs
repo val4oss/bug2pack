@@ -1,16 +1,21 @@
 //! The state of the TUI (the Model of the Elm architecture).
 
-use b2p_app::domain::Tracker;
+use std::collections::HashMap;
+
+use b2p_app::domain::{Bug, BugId, Tracker};
 use b2p_app::{RequestId, SearchOutcome};
 
 use crate::input::TextInput;
 use crate::keymap::Keymap;
+use crate::results::ResultsState;
 
 /// A screen the Maintainer can be on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     /// The search box: the first screen.
     Search,
+    /// The Bugs found: a list and a preview.
+    Results,
 }
 
 /// How a [`Notice`] should look.
@@ -79,6 +84,14 @@ pub struct Model {
     pub search: SearchState,
     /// The message in the bottom bar, if any.
     pub notice: Option<Notice>,
+    /// The Bugs of the last search that found some.
+    pub results: Option<ResultsState>,
+    /// Bugs fetched in full, with their Comments, by Bug ID.
+    pub bugs: HashMap<BugId, Bug>,
+    /// Bugs whose full fetch is under way, by request.
+    pub bug_requests: HashMap<RequestId, BugId>,
+    /// Bugs that could not be fetched in full, with the reason.
+    pub failed: HashMap<BugId, String>,
     /// Counter behind [`Model::next_request_id`].
     last_request: u64,
 }
@@ -95,6 +108,10 @@ impl Model {
             default_tracker: Tracker::Bugzilla,
             search: SearchState::default(),
             notice: None,
+            results: None,
+            bugs: HashMap::new(),
+            bug_requests: HashMap::new(),
+            failed: HashMap::new(),
             last_request: 0,
         }
     }
@@ -104,6 +121,11 @@ impl Model {
     pub fn screen(&self) -> Screen {
         // Invariant: `screens` is never empty (see `back`).
         self.screens.last().copied().unwrap_or(Screen::Search)
+    }
+
+    /// Open `screen` on top of the current one.
+    pub fn push(&mut self, screen: Screen) {
+        self.screens.push(screen);
     }
 
     /// Go back one screen, or ask to quit from the first one.

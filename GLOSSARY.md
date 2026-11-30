@@ -38,6 +38,11 @@ The tracker-independent meaning of a **Status**: whether work on the **Bug**
 is still expected.
 _Avoid_: Active, done, resolved (when meaning Closed in general)
 
+**Resolution**:
+Why a **Closed** **Bug** was closed, as its **Bug Tracker** names it (e.g.
+`FIXED`, `WONTFIX`).
+_Avoid_: Reason, outcome
+
 **Comment**:
 A message posted on a **Bug**, optionally replying to an earlier Comment.
 _Avoid_: Note (a Note is never posted)

@@ -8,6 +8,7 @@ mod app;
 mod input;
 mod keymap;
 mod model;
+mod results;
 #[cfg(test)]
 mod testing;
 mod update;
@@ -17,5 +18,6 @@ pub use app::{TuiError, run};
 pub use input::TextInput;
 pub use keymap::{Action, Keymap};
 pub use model::{Model, Notice, NoticeKind, Screen, SearchState};
+pub use results::{Column, Panel, ResultsState, Sort};
 pub use update::{Msg, update};
 pub use view::view;

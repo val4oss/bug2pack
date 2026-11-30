@@ -201,6 +201,7 @@ dependencies = [
  "b2p-app",
  "b2p-fake",
  "insta",
+ "jiff",
  "ratatui",
  "thiserror 2.0.21",
  "tokio",

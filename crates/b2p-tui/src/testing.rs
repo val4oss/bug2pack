@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
-use b2p_app::{App, AppHandle, TrackerRegistry};
+use b2p_app::{App, AppHandle, Command, TrackerRegistry};
 use b2p_fake::FakeBugTracker;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -40,6 +40,25 @@ pub(crate) fn press(code: KeyCode) -> Msg {
 pub(crate) fn type_text(model: &mut Model, text: &str) {
     for c in text.chars() {
         update(model, press(KeyCode::Char(c)));
+    }
+}
+
+/// Search for `text` against the fake data, as the event loop would, and
+/// return the model together with the commands the answer triggered.
+pub(crate) async fn searched(text: &str) -> (Model, Vec<Command>) {
+    let mut model = typed(text);
+    let command = update(&mut model, press(KeyCode::Enter)).remove(0);
+    let event = test_app().handle(command).await;
+    let follow_up = update(&mut model, Msg::App(event));
+    (model, follow_up)
+}
+
+/// Answer every `OpenBug` command with the fake data, feeding the events
+/// back to the model.
+pub(crate) async fn answer_all(model: &mut Model, commands: Vec<Command>) {
+    for command in commands {
+        let event = test_app().handle(command).await;
+        update(model, Msg::App(event));
     }
 }
 

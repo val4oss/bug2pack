@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 
-use crate::model::{Model, NoticeKind};
+use crate::model::{Model, NoticeKind, Screen};
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let line = if model.search.pending.is_some() {
@@ -18,7 +18,17 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             }
         }
     } else {
-        Line::from("Enter search · Ctrl-U clear · Esc quit").dim()
+        Line::from(hint(model.screen())).dim()
     };
     frame.render_widget(line, area);
+}
+
+/// The keys that matter on `screen`.
+fn hint(screen: Screen) -> &'static str {
+    match screen {
+        Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
+        Screen::Results => {
+            "j/k move · Tab panel · s sort · S reverse · Esc back"
+        }
+    }
 }

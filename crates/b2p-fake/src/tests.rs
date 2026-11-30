@@ -84,6 +84,59 @@ async fn fixtures_hold_thirty_bugs_with_both_openness_values() {
     assert!(bugs.iter().any(|b| b.status.openness() == Openness::Closed));
 }
 
+/// The Statuses of SUSE Bugzilla that b2p knows (see the TDD).
+const STATUSES: [&str; 7] = [
+    "NEW",
+    "CONFIRMED",
+    "IN_PROGRESS",
+    "RESOLVED",
+    "REOPENED",
+    "NEEDINFO",
+    "VERIFIED",
+];
+
+/// The Resolutions of SUSE Bugzilla (see the TDD).
+const RESOLUTIONS: [&str; 6] = [
+    "FIXED",
+    "INVALID",
+    "WONTFIX",
+    "DUPLICATE",
+    "WORKSFORME",
+    "MOVED",
+];
+
+#[tokio::test]
+async fn fixtures_follow_the_status_and_resolution_lists() {
+    let bugs = all_bugs().await;
+    for bug in &bugs {
+        let status = bug.status.native();
+        assert!(STATUSES.contains(&status), "{}: {status}", bug.id);
+        // A Resolution is set once a Bug is RESOLVED, and VERIFIED keeps it.
+        match (status, bug.resolution.as_deref()) {
+            ("RESOLVED" | "VERIFIED", Some(r)) => {
+                assert!(RESOLUTIONS.contains(&r), "{}: {r}", bug.id);
+                assert_eq!(bug.status.openness(), Openness::Closed);
+            }
+            ("RESOLVED" | "VERIFIED", None) => {
+                panic!("{}: {status} without a Resolution", bug.id)
+            }
+            (_, Some(r)) => panic!("{}: {status} with {r}", bug.id),
+            (_, None) => assert!(bug.status.is_open(), "{}", bug.id),
+        }
+    }
+    // Every Status and a few Resolutions are exercised by the fixtures.
+    for status in STATUSES {
+        assert!(bugs.iter().any(|b| b.status.native() == status), "{status}");
+    }
+    let resolutions: Vec<_> = bugs
+        .iter()
+        .filter_map(|b| b.resolution.as_deref())
+        .collect();
+    for r in ["FIXED", "WONTFIX", "DUPLICATE"] {
+        assert!(resolutions.contains(&r), "{r}");
+    }
+}
+
 #[tokio::test]
 async fn fixtures_cover_cves_private_comments_replies_and_needinfo() {
     let bugs = all_bugs().await;

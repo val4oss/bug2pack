@@ -30,6 +30,12 @@ pub enum Action {
     Help,
     /// Re-fetch what is displayed.
     Refresh,
+    /// Move the focus to the other panel.
+    NextPanel,
+    /// Sort by the next column.
+    Sort,
+    /// Reverse the sort order.
+    ReverseSort,
 }
 
 /// The table of key bindings.
@@ -63,6 +69,9 @@ impl Keymap {
             (KeyCode::Esc, Action::Back),
             (KeyCode::Char('q'), Action::Back),
             (KeyCode::Char('r'), Action::Refresh),
+            (KeyCode::Tab, Action::NextPanel),
+            (KeyCode::Char('s'), Action::Sort),
+            (KeyCode::Char('S'), Action::ReverseSort),
         ];
         for (code, action) in keys {
             keymap.bind(code, none, action);
@@ -140,6 +149,10 @@ mod tests {
         assert_eq!(map.action(key(KeyCode::Char('r'))), Some(Action::Refresh));
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(map.action(ctrl_c), Some(Action::Quit));
+        assert_eq!(map.action(key(KeyCode::Tab)), Some(Action::NextPanel));
+        assert_eq!(map.action(key(KeyCode::Char('s'))), Some(Action::Sort));
+        let shift_s = KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT);
+        assert_eq!(map.action(shift_s), Some(Action::ReverseSort));
     }
 
     #[test]

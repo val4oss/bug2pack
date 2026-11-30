@@ -10,6 +10,7 @@ use ratatui::crossterm::event::{
 
 use crate::keymap::Action;
 use crate::model::{Model, Notice, Screen};
+use crate::results::{Panel, ResultsState};
 
 /// Something that happened: input from the terminal or an answer from the
 /// application.
@@ -25,10 +26,7 @@ pub enum Msg {
 pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
     match msg {
         Msg::Key(key) => on_key(model, key),
-        Msg::App(event) => {
-            on_app_event(model, event);
-            Vec::new()
-        }
+        Msg::App(event) => on_app_event(model, event),
     }
 }
 
@@ -41,6 +39,7 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     model.notice = None;
     match model.screen() {
         Screen::Search => on_search_key(model, key),
+        Screen::Results => on_results_key(model, key),
     }
 }
 
@@ -72,6 +71,97 @@ fn on_search_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     Vec::new()
 }
 
+/// Keys on the results screen: the key bindings apply directly.
+fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let Some(action) = model.keymap.action(key) else {
+        return Vec::new();
+    };
+    match action {
+        Action::Quit => model.should_quit = true,
+        Action::Back => model.back(),
+        Action::Up | Action::Down | Action::Top | Action::Bottom => {
+            return move_selection(model, action);
+        }
+        Action::NextPanel => {
+            if let Some(results) = model.results.as_mut() {
+                results.focus = match results.focus {
+                    Panel::List => Panel::Preview,
+                    Panel::Preview => Panel::List,
+                };
+            }
+        }
+        Action::Sort => {
+            if let Some(results) = model.results.as_mut() {
+                results.sort_next_column();
+            }
+        }
+        Action::ReverseSort => {
+            if let Some(results) = model.results.as_mut() {
+                results.reverse_sort();
+            }
+        }
+        _ => {}
+    }
+    Vec::new()
+}
+
+/// Move the selection in the list, or scroll the preview, depending on
+/// which panel has the focus.
+fn move_selection(model: &mut Model, action: Action) -> Vec<Command> {
+    let Some(results) = model.results.as_mut() else {
+        return Vec::new();
+    };
+    let changed = match results.focus {
+        Panel::List => match action {
+            Action::Up => results.up(),
+            Action::Down => results.down(),
+            Action::Top => results.top(),
+            _ => results.bottom(),
+        },
+        Panel::Preview => {
+            let scroll = &results.preview_scroll;
+            match action {
+                Action::Up => scroll.set(scroll.get().saturating_sub(1)),
+                Action::Down => scroll.set(scroll.get().saturating_add(1)),
+                Action::Top => scroll.set(0),
+                // The view clamps this to the end of the content.
+                _ => scroll.set(u16::MAX),
+            }
+            false
+        }
+    };
+    if changed {
+        request_details(model)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Ask for the full selected Bug (with its Comments) unless it is already
+/// loaded, loading, or known to be unavailable.
+fn request_details(model: &mut Model) -> Vec<Command> {
+    let Some(id) = model
+        .results
+        .as_ref()
+        .and_then(ResultsState::selected_hit)
+        .map(|hit| hit.bug.id.clone())
+    else {
+        return Vec::new();
+    };
+    let known = model.bugs.contains_key(&id)
+        || model.failed.contains_key(&id)
+        || model.bug_requests.values().any(|pending| *pending == id);
+    if known {
+        return Vec::new();
+    }
+    let request = model.next_request_id();
+    model.bug_requests.insert(request, id.clone());
+    vec![Command::OpenBug {
+        id: request,
+        bug_id: id,
+    }]
+}
+
 /// Send the search box content to the application.
 fn submit_search(model: &mut Model) -> Vec<Command> {
     let text = model.search.input.text().trim().to_owned();
@@ -86,24 +176,55 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     vec![Command::Search { id, input: text }]
 }
 
-fn on_app_event(model: &mut Model, event: Event) {
+fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
     match event {
         Event::SearchDone { id, result } => {
             if model.search.pending != Some(id) {
-                return; // superseded by a newer search
+                return Vec::new(); // superseded by a newer search
             }
             model.search.pending = None;
             match result {
-                Ok(outcome) => {
-                    model.notice = Some(Notice::info(describe(&outcome)));
-                    model.search.last = Some(outcome);
+                Ok(outcome) => on_search_outcome(model, outcome),
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                    Vec::new()
                 }
-                Err(e) => model.notice = Some(Notice::error(e.to_string())),
             }
         }
-        // Opening a Bug from the list comes with the details view.
-        Event::BugLoaded { .. } => {}
+        Event::BugLoaded { id, result } => {
+            // An answer to a request we no longer track is ignored.
+            let Some(bug_id) = model.bug_requests.remove(&id) else {
+                return Vec::new();
+            };
+            match result {
+                Ok(bug) => {
+                    model.bugs.insert(bug_id, *bug);
+                }
+                Err(e) => {
+                    model.failed.insert(bug_id, e.to_string());
+                }
+            }
+            Vec::new()
+        }
     }
+}
+
+/// Show a finished search: a list of Bugs opens the results screen.
+fn on_search_outcome(
+    model: &mut Model,
+    outcome: SearchOutcome,
+) -> Vec<Command> {
+    model.notice = Some(Notice::info(describe(&outcome)));
+    let mut commands = Vec::new();
+    if let SearchOutcome::Hits(found) = &outcome
+        && !found.hits.is_empty()
+    {
+        model.results = Some(ResultsState::new(found.hits.clone()));
+        model.push(Screen::Results);
+        commands = request_details(model);
+    }
+    model.search.last = Some(outcome);
+    commands
 }
 
 /// One line telling what a finished search found.
@@ -146,10 +267,11 @@ mod tests {
     }
 
     /// Run a command through the real use cases on the fake data, and feed
-    /// the answer back to the model, as the event loop does.
-    async fn answer(model: &mut Model, command: Command) {
+    /// the answer back to the model, as the event loop does. Returns the
+    /// commands the answer triggered.
+    async fn answer(model: &mut Model, command: Command) -> Vec<Command> {
         let event = test_app().handle(command).await;
-        assert!(update(model, Msg::App(event)).is_empty());
+        update(model, Msg::App(event))
     }
 
     // --- typing and editing ------------------------------------------
@@ -298,6 +420,7 @@ mod tests {
         assert!(n > 1);
         let expected = format!("{n} Bugs found");
         assert_eq!(model.notice, Some(Notice::info(expected)));
+        assert_eq!(model.screen(), Screen::Results);
     }
 
     #[tokio::test]
@@ -345,6 +468,206 @@ mod tests {
         assert!(model.notice.is_some());
         update(&mut model, press(KeyCode::Char('a')));
         assert!(model.notice.is_none());
+    }
+
+    // --- the results screen ------------------------------------------
+
+    use b2p_app::domain::BugId;
+
+    use crate::results::{Column, Panel};
+    use crate::testing::{answer_all, searched};
+
+    fn open_bug_ids(commands: &[Command]) -> Vec<BugId> {
+        commands
+            .iter()
+            .map(|c| match c {
+                Command::OpenBug { bug_id, .. } => bug_id.clone(),
+                other => panic!("expected OpenBug, got {other:?}"),
+            })
+            .collect()
+    }
+
+    fn selected_id(model: &Model) -> BugId {
+        let hit = model.results.as_ref().and_then(|r| r.selected_hit());
+        hit.map(|h| h.bug.id.clone()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_list_of_bugs_opens_the_results_screen() {
+        let (model, commands) = searched("curl").await;
+
+        assert_eq!(model.screen(), Screen::Results);
+        let results = model.results.as_ref().unwrap();
+        assert!(results.len() > 1 && !results.show_roles);
+        // The first Bug's Comments are requested right away.
+        assert_eq!(open_bug_ids(&commands), [selected_id(&model)]);
+    }
+
+    #[tokio::test]
+    async fn the_default_order_puts_the_latest_update_first() {
+        let (model, _) = searched("curl").await;
+        let dates: Vec<_> = model
+            .results
+            .as_ref()
+            .unwrap()
+            .rows()
+            .map(|h| h.bug.updated)
+            .collect();
+        let mut sorted = dates.clone();
+        sorted.sort_by(|a, b| b.cmp(a));
+        assert_eq!(dates, sorted);
+    }
+
+    #[tokio::test]
+    async fn an_email_search_shows_the_matched_roles() {
+        let (model, _) = searched("alice@example.com").await;
+        assert!(model.results.unwrap().show_roles);
+    }
+
+    #[tokio::test]
+    async fn a_search_without_hits_stays_on_the_search_screen() {
+        let (model, commands) = searched("zzzunmatched").await;
+        assert_eq!(model.screen(), Screen::Search);
+        assert!(commands.is_empty() && model.results.is_none());
+        assert_eq!(model.notice, Some(Notice::info("0 Bugs found")));
+    }
+
+    #[tokio::test]
+    async fn a_single_bug_stays_on_the_search_screen_for_now() {
+        let (model, commands) = searched("bsc#1000001").await;
+        assert_eq!(model.screen(), Screen::Search);
+        assert!(commands.is_empty());
+    }
+
+    #[tokio::test]
+    async fn moving_requests_each_bug_once() {
+        let (mut model, first) = searched("curl").await;
+        let first_id = selected_id(&model);
+        assert_eq!(first.len(), 1);
+
+        // Down: a new Bug, so a new request.
+        let down = update(&mut model, press(KeyCode::Char('j')));
+        let second_id = selected_id(&model);
+        assert_ne!(first_id, second_id);
+        assert_eq!(open_bug_ids(&down), std::slice::from_ref(&second_id));
+
+        // Back up to the first Bug, whose request is still pending: nothing.
+        assert!(update(&mut model, press(KeyCode::Char('k'))).is_empty());
+        assert_eq!(selected_id(&model), first_id);
+
+        // Answers arrive; going back and forth never requests again.
+        answer_all(&mut model, first).await;
+        answer_all(&mut model, down).await;
+        assert!(model.bugs.contains_key(&first_id));
+        assert!(model.bugs.contains_key(&second_id));
+        assert!(update(&mut model, press(KeyCode::Down)).is_empty());
+        assert!(update(&mut model, press(KeyCode::Up)).is_empty());
+    }
+
+    #[tokio::test]
+    async fn selection_stops_at_the_ends_without_requests() {
+        let (mut model, _) = searched("curl").await;
+        assert!(update(&mut model, press(KeyCode::Up)).is_empty());
+        let last = update(&mut model, press(KeyCode::Char('G')));
+        assert_eq!(last.len(), 1);
+        assert!(update(&mut model, press(KeyCode::End)).is_empty());
+        let top = update(&mut model, press(KeyCode::Char('g')));
+        // The first Bug is still pending from the search: no new request.
+        assert!(top.is_empty());
+        assert_eq!(model.results.as_ref().unwrap().selected(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_is_remembered_not_retried() {
+        let (mut model, commands) = searched("curl").await;
+        let id = selected_id(&model);
+        let Command::OpenBug { id: request, .. } = commands[0] else {
+            panic!("expected OpenBug");
+        };
+        let failure = Event::BugLoaded {
+            id: request,
+            result: Err(AppError::Unauthorised("private".into())),
+        };
+        update(&mut model, Msg::App(failure));
+
+        assert!(model.failed[&id].contains("private"));
+        assert!(!model.bugs.contains_key(&id));
+        update(&mut model, press(KeyCode::Down));
+        assert!(update(&mut model, press(KeyCode::Up)).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_answer_to_an_unknown_request_is_ignored() {
+        let (mut model, _) = searched("curl").await;
+        let stray = Event::BugLoaded {
+            id: b2p_app::RequestId(9999),
+            result: Err(AppError::NotFound("x".into())),
+        };
+        assert!(update(&mut model, Msg::App(stray)).is_empty());
+        assert!(model.failed.is_empty() && model.bugs.is_empty());
+    }
+
+    #[tokio::test]
+    async fn tab_moves_the_focus_and_the_keys_then_scroll_the_preview() {
+        let (mut model, _) = searched("curl").await;
+        let selected = selected_id(&model);
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.results.as_ref().unwrap().focus, Panel::Preview);
+
+        // With the preview focused, j scrolls it and does not move the list.
+        let commands = update(&mut model, press(KeyCode::Char('j')));
+        let results = model.results.as_ref().unwrap();
+        assert!(commands.is_empty());
+        assert_eq!(results.preview_scroll.get(), 1);
+        assert_eq!(selected_id(&model), selected);
+        update(&mut model, press(KeyCode::Char('k')));
+        update(&mut model, press(KeyCode::Char('k')));
+        let results = model.results.as_ref().unwrap();
+        assert_eq!(results.preview_scroll.get(), 0);
+
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.results.as_ref().unwrap().focus, Panel::List);
+    }
+
+    #[tokio::test]
+    async fn s_and_shift_s_change_the_sort_and_keep_the_selection() {
+        let (mut model, _) = searched("curl").await;
+        update(&mut model, press(KeyCode::Char('j')));
+        let selected = selected_id(&model);
+        let before = model.results.as_ref().unwrap().sort();
+
+        assert!(update(&mut model, press(KeyCode::Char('s'))).is_empty());
+        let after = model.results.as_ref().unwrap().sort();
+        assert_ne!(before.column, after.column);
+        assert_eq!(selected_id(&model), selected);
+
+        let shift_s = KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT);
+        assert!(update(&mut model, Msg::Key(shift_s)).is_empty());
+        let reversed = model.results.as_ref().unwrap().sort();
+        assert_eq!(reversed.descending, !after.descending);
+        assert_eq!(reversed.column, after.column);
+        assert_eq!(selected_id(&model), selected);
+        assert_ne!(Column::Id, Column::Updated);
+    }
+
+    #[tokio::test]
+    async fn esc_goes_back_to_the_search_box_with_its_text() {
+        let (mut model, _) = searched("curl").await;
+        update(&mut model, press(KeyCode::Esc));
+        assert_eq!(model.screen(), Screen::Search);
+        assert!(!model.should_quit);
+        assert_eq!(model.search.input.text(), "curl");
+        // And a second Esc leaves the application.
+        update(&mut model, press(KeyCode::Esc));
+        assert!(model.should_quit);
+    }
+
+    #[tokio::test]
+    async fn q_goes_back_on_the_results_screen_instead_of_typing() {
+        let (mut model, _) = searched("curl").await;
+        update(&mut model, press(KeyCode::Char('q')));
+        assert_eq!(model.screen(), Screen::Search);
+        assert_eq!(model.search.input.text(), "curl");
     }
 
     /// Tiny deterministic generator (an LCG): no `rand` dependency needed.
@@ -421,6 +744,71 @@ mod tests {
             }
             if model.should_quit {
                 model = Model::new();
+            }
+        }
+    }
+
+    /// Same as above, on the results screen: random keys while a real list
+    /// is shown, drawing at several sizes along the way.
+    #[tokio::test]
+    async fn random_keys_on_the_results_screen_never_panic() {
+        use crate::testing::render;
+        use crate::view::view;
+
+        let codes = [
+            KeyCode::Char('j'),
+            KeyCode::Char('k'),
+            KeyCode::Char('g'),
+            KeyCode::Char('G'),
+            KeyCode::Char('s'),
+            KeyCode::Char('S'),
+            KeyCode::Char('/'),
+            KeyCode::Char('?'),
+            KeyCode::Char('r'),
+            KeyCode::Char('é'),
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::F(5),
+            KeyCode::Null,
+        ];
+        let mods = [
+            KeyModifiers::NONE,
+            KeyModifiers::SHIFT,
+            KeyModifiers::CONTROL,
+            KeyModifiers::ALT,
+        ];
+        let sizes = [(120, 30), (80, 24), (40, 10), (1, 1), (200, 3), (6, 60)];
+
+        let (start, commands) = searched("a").await;
+        let mut start = start;
+        answer_all(&mut start, commands).await;
+
+        let mut rng = Lcg(7);
+        let mut model = start.clone();
+        for step in 0..20_000 {
+            let key = KeyEvent::new(rng.pick(&codes), rng.pick(&mods));
+            // Esc and q leave the screen; start again from the results.
+            let commands = update(&mut model, Msg::Key(key));
+            // Answer fetches now and then, as the application would.
+            if step % 5 == 0 {
+                answer_all(&mut model, commands).await;
+            }
+            if step % 61 == 0 {
+                let (w, h) = rng.pick(&sizes);
+                render(w, h, |f| view(&model, f));
+            }
+            if model.should_quit || model.screen() != Screen::Results {
+                model = start.clone();
             }
         }
     }

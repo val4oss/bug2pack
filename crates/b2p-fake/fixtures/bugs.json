@@ -859,7 +859,7 @@
       "id": "bsc#1000018",
       "summary": "vim: spell checking fails for en_GB after update",
       "status": {
-        "native": "NEW",
+        "native": "CONFIRMED",
         "openness": "open"
       },
       "priority": "P3 - Medium",

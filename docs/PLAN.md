@@ -260,8 +260,10 @@ Goal: the Maintainer changes Bugs safely from the TUI.
   `b2p-bugzilla`: `PUT /bug/{id}` (fields, `cc`, `flags`, comment with
   `is_private`), `POST /bug/{id}/comment`.
 - Update view: Status, resolution, assignee, priority, severity, CC,
-  Needinfo; Comment and Reply composer **(D4)**; Reply writes the reply
-  marker; Reply to a Private Comment is private by default.
+  Needinfo; a Resolution (from the TDD list) is required when the Status
+  becomes RESOLVED and not offered otherwise; Comment and Reply composer
+  **(D4)**; Reply writes the reply marker; Reply to a Private Comment is
+  private by default.
 - Drafts: kept until submitted or discarded **(D5)**.
 - Collision detection: record last-changed time when editing starts;
   re-fetch on submit; show changes; *submit anyway / rework / cancel*.
@@ -273,6 +275,7 @@ Done when:
 - `wiremock` tests assert exact request bodies, and that **no request is
   sent** without confirmation.
 - Collision, Private Reply and anonymous-mode cases are tested.
+- Tests: RESOLVED without a Resolution is refused before any request.
 - Manual check on a test Bug the Maintainer owns.
 
 ## Slice 7: Build Service (OBS/IBS)
