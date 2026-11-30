@@ -67,6 +67,16 @@ are licensed compatibly with AGPL-3.0-or-later (checked by `cargo deny`).
 - Ratatui: a modern Rust library for cooking up rich terminal user interfaces.
   Link: https://ratatui.rs/
 
+### TUI structure
+
+`b2p-tui` is Elm-style: a `Model` holds the state, a pure `update` changes it
+in response to a `Msg` (a key press or an application `Event`) and returns the
+`Command`s to send, and a pure `view` draws it. The event loop waits for
+terminal input and application events in one `tokio::select!`. Terminal events
+are read on a dedicated thread and forwarded over a channel. The terminal is
+restored on every exit, including a panic. Key bindings are a table of
+`Action`s (`Keymap`), so they can be remapped from the config.
+
 ### Clean Architecture
 
 The code follows Clean Architecture: dependencies point inwards only.

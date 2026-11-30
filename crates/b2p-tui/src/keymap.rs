@@ -1,0 +1,167 @@
+//! Key bindings: which key triggers which [`Action`].
+//!
+//! The bindings are data in a table, so they can be remapped from
+//! `config.toml` later (Slice 2) without touching the views.
+
+use std::collections::HashMap;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// Something the Maintainer can ask for, independent of the key used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// Leave the application from anywhere.
+    Quit,
+    /// Go back one screen; on the first screen, leave the application.
+    Back,
+    /// Move the selection up.
+    Up,
+    /// Move the selection down.
+    Down,
+    /// Jump to the first item.
+    Top,
+    /// Jump to the last item.
+    Bottom,
+    /// Open the selected item.
+    Open,
+    /// Filter the displayed list.
+    Filter,
+    /// Show the help.
+    Help,
+    /// Re-fetch what is displayed.
+    Refresh,
+}
+
+/// The table of key bindings.
+#[derive(Debug, Clone)]
+pub struct Keymap {
+    bindings: HashMap<(KeyCode, KeyModifiers), Action>,
+}
+
+impl Keymap {
+    /// The default bindings of the TDD: vim keys and arrow keys together.
+    ///
+    /// `:` is deliberately unbound: it is reserved for the command palette.
+    #[must_use]
+    pub fn standard() -> Self {
+        let mut keymap = Self {
+            bindings: HashMap::new(),
+        };
+        let none = KeyModifiers::NONE;
+        let keys = [
+            (KeyCode::Char('j'), Action::Down),
+            (KeyCode::Down, Action::Down),
+            (KeyCode::Char('k'), Action::Up),
+            (KeyCode::Up, Action::Up),
+            (KeyCode::Char('g'), Action::Top),
+            (KeyCode::Home, Action::Top),
+            (KeyCode::Char('G'), Action::Bottom),
+            (KeyCode::End, Action::Bottom),
+            (KeyCode::Char('/'), Action::Filter),
+            (KeyCode::Char('?'), Action::Help),
+            (KeyCode::Enter, Action::Open),
+            (KeyCode::Esc, Action::Back),
+            (KeyCode::Char('q'), Action::Back),
+            (KeyCode::Char('r'), Action::Refresh),
+        ];
+        for (code, action) in keys {
+            keymap.bind(code, none, action);
+        }
+        keymap.bind(KeyCode::Char('c'), KeyModifiers::CONTROL, Action::Quit);
+        keymap
+    }
+
+    /// Bind a key to an action, replacing any previous binding of that key.
+    pub fn bind(
+        &mut self,
+        code: KeyCode,
+        modifiers: KeyModifiers,
+        action: Action,
+    ) {
+        self.bindings.insert(normalise(code, modifiers), action);
+    }
+
+    /// The action bound to `key`, if any.
+    #[must_use]
+    pub fn action(&self, key: KeyEvent) -> Option<Action> {
+        self.bindings
+            .get(&normalise(key.code, key.modifiers))
+            .copied()
+    }
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
+/// Terminals disagree on whether `G` arrives as `Char('G')` with or without
+/// the shift flag: ignore Shift for character keys, the case already says it.
+fn normalise(
+    code: KeyCode,
+    modifiers: KeyModifiers,
+) -> (KeyCode, KeyModifiers) {
+    match code {
+        KeyCode::Char(_) => (code, modifiers - KeyModifiers::SHIFT),
+        _ => (code, modifiers),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn vim_and_arrow_keys_do_the_same() {
+        let map = Keymap::standard();
+        for (a, b, action) in [
+            (KeyCode::Char('j'), KeyCode::Down, Action::Down),
+            (KeyCode::Char('k'), KeyCode::Up, Action::Up),
+            (KeyCode::Char('g'), KeyCode::Home, Action::Top),
+            (KeyCode::Char('G'), KeyCode::End, Action::Bottom),
+            (KeyCode::Esc, KeyCode::Char('q'), Action::Back),
+        ] {
+            assert_eq!(map.action(key(a)), Some(action));
+            assert_eq!(map.action(key(b)), Some(action));
+        }
+    }
+
+    #[test]
+    fn the_other_defaults_of_the_tdd() {
+        let map = Keymap::standard();
+        assert_eq!(map.action(key(KeyCode::Char('/'))), Some(Action::Filter));
+        assert_eq!(map.action(key(KeyCode::Char('?'))), Some(Action::Help));
+        assert_eq!(map.action(key(KeyCode::Enter)), Some(Action::Open));
+        assert_eq!(map.action(key(KeyCode::Char('r'))), Some(Action::Refresh));
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(map.action(ctrl_c), Some(Action::Quit));
+    }
+
+    #[test]
+    fn shift_is_ignored_for_characters() {
+        let shifted = KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT);
+        assert_eq!(Keymap::standard().action(shifted), Some(Action::Bottom));
+    }
+
+    #[test]
+    fn the_command_palette_key_stays_free() {
+        assert_eq!(Keymap::standard().action(key(KeyCode::Char(':'))), None);
+    }
+
+    #[test]
+    fn a_binding_can_be_remapped() {
+        let mut map = Keymap::standard();
+        map.bind(KeyCode::Char('j'), KeyModifiers::NONE, Action::Up);
+        assert_eq!(map.action(key(KeyCode::Char('j'))), Some(Action::Up));
+    }
+
+    #[test]
+    fn a_plain_c_is_not_quit() {
+        assert_eq!(Keymap::standard().action(key(KeyCode::Char('c'))), None);
+    }
+}

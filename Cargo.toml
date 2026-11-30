@@ -23,6 +23,11 @@ async-trait = "0.1"
 ratatui = "0.30"
 insta = "1"
 wiremock = "0.6"
+clap = { version = "4", features = ["derive"] }
+color-eyre = "0.6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
 # TLS is enabled by the adapter that needs it; tests talk to a local mock.
 reqwest = { version = "0.13", default-features = false }
 

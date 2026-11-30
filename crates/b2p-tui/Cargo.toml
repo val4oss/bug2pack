@@ -7,9 +7,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+b2p-app = { path = "../b2p-app" }
 ratatui.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
 
 [dev-dependencies]
+b2p-fake = { path = "../b2p-fake" }
 insta.workspace = true
 
 [lints]

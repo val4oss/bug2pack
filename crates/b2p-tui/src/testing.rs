@@ -4,8 +4,21 @@
 //! compares the text with a snapshot stored under `snapshots/` (see
 //! `docs/TESTING.md`). Colours and styles are not part of the snapshot.
 
+use std::sync::Arc;
+
+use b2p_app::domain::Tracker;
+use b2p_app::{App, AppHandle, TrackerRegistry};
+use b2p_fake::FakeBugTracker;
 use ratatui::backend::TestBackend;
 use ratatui::{Frame, Terminal};
+
+/// An application backed by the bundled fake data, for tests. Must be
+/// called inside a Tokio runtime.
+pub(crate) fn test_handle() -> AppHandle {
+    let registry = TrackerRegistry::new()
+        .with(Tracker::Bugzilla, Arc::new(FakeBugTracker::bundled()));
+    AppHandle::spawn(App::new(Arc::new(registry), Tracker::Bugzilla))
+}
 
 /// Render `draw` into a `width` x `height` terminal and return the screen as
 /// text, one quoted line per row so that trailing spaces stay visible.
@@ -20,6 +33,10 @@ pub(crate) fn render(
     // `Ok` patterns always match.
     let Ok(mut terminal) = Terminal::new(TestBackend::new(width, height));
     let Ok(_) = terminal.draw(draw);
+    if width == 0 || height == 0 {
+        // `TestBackend`'s text output cannot handle an empty screen.
+        return String::new();
+    }
     terminal.backend().to_string()
 }
 
