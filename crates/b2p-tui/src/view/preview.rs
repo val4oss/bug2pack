@@ -11,7 +11,7 @@ use ratatui::widgets::Paragraph;
 use super::badge::{priority_style, status_style};
 use super::results::role_name;
 use super::text::{one_line, sanitize, width as text_width, wrap};
-use super::{PRIMARY, panel};
+use super::{PRIMARY, panel, spinner};
 use crate::model::Model;
 use crate::results::{Panel, ResultsState};
 
@@ -87,7 +87,10 @@ pub(super) fn bug_lines(
             lines.push(Line::from(row).red());
         }
     } else {
-        lines.push(Line::from("Loading Comments…").yellow());
+        lines.push(
+            Line::from(format!("{} Loading Comments…", spinner(model)))
+                .yellow(),
+        );
     }
     lines
 }

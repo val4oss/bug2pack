@@ -330,6 +330,23 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   End, Backspace, Delete, `Ctrl-U` clear, `Ctrl-A`/`Ctrl-E` start/end) come
   next, and only then the bindings above (`Esc`, `Enter`, `Ctrl-C`). The
   bindings that are printable characters apply outside text boxes.
+- **Help**: `?` or `F1` opens a popup over the current screen, listing the
+  keys of that screen. The list is read from the key bindings, so it stays
+  true after a remapping, and it leaves out the keys a text box would type
+  (`q` does not quit in the search box). In a text box `?` is typed, so
+  `F1` is the key there. `j`/`k` and the page keys scroll it; `Esc`, `q`,
+  `?` and `F1` close it; while it is open no other key acts, except
+  `Ctrl-C`.
+- **Status bar**: the bottom line. On the left: a search in progress, the
+  last message or error (until the next key press), or the keys that matter
+  on the screen. On the right: a yellow `MOCK` chip when running on fake
+  data, `loading` while Bugs are being fetched, and the help key. The right
+  side is left out when the terminal is too narrow for it. Per-instance
+  reachability joins it with the cache (Slice 3).
+- **Loading**: a spinner turns while an answer is awaited (a search, or the
+  Comments of a Bug), beside the message or in the preview. The event loop
+  wakes up every 100 ms for it only while something is loading; an idle
+  terminal is never redrawn.
 
 ## Data Model
 

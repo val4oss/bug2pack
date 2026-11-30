@@ -11,11 +11,11 @@ b2p-app = { path = "../b2p-app" }
 ratatui.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+tokio = { workspace = true, features = ["rt", "sync", "macros", "time"] }
 
 [dev-dependencies]
 jiff.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "test-util"] }
 b2p-fake = { path = "../b2p-fake" }
 insta.workspace = true
 

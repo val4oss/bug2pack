@@ -1,6 +1,5 @@
 //! The state of the TUI (the Model of the Elm architecture).
 
-use std::cell::Cell;
 use std::collections::HashMap;
 
 use b2p_app::domain::{Bug, BugId, Role, Tracker};
@@ -9,6 +8,7 @@ use b2p_app::{RequestId, SearchOutcome};
 use crate::input::TextInput;
 use crate::keymap::Keymap;
 use crate::results::ResultsState;
+use crate::scroll::Scroller;
 
 /// A screen the Maintainer can be on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,11 +82,8 @@ pub struct DetailsState {
     pub fallback: Bug,
     /// The Roles that matched, for an email search.
     pub roles: Vec<Role>,
-    /// First line shown; the view clamps it to the content.
-    pub scroll: Cell<u16>,
-    /// How many lines the view showed last time, so that a page is never
-    /// longer than the screen and no line is skipped.
-    pub viewport: Cell<u16>,
+    /// The scroll position of the screen.
+    pub scroll: Scroller,
 }
 
 impl DetailsState {
@@ -97,22 +94,24 @@ impl DetailsState {
             bug_id: fallback.id.clone(),
             fallback,
             roles,
-            scroll: Cell::new(0),
-            // Until the first draw: a plain terminal page.
-            viewport: Cell::new(DEFAULT_VIEWPORT),
+            scroll: Scroller::new(),
         }
-    }
-
-    /// How far `PageUp` and `PageDown` move: a screen minus one line, so
-    /// that the last line of a page is the first of the next.
-    #[must_use]
-    pub fn page(&self) -> u16 {
-        self.viewport.get().saturating_sub(1).max(1)
     }
 }
 
-/// The height assumed for the details before they have been drawn.
-const DEFAULT_VIEWPORT: u16 = 11;
+/// What the TUI is told when it starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// Running on fake data (`b2p --mock`): the status bar says so.
+    pub mock: bool,
+}
+
+/// The help overlay, while it is open.
+#[derive(Debug, Clone, Default)]
+pub struct HelpState {
+    /// The scroll position of the help.
+    pub scroll: Scroller,
+}
 
 /// Everything the TUI remembers. Only [`crate::update`] changes it.
 #[derive(Debug, Clone)]
@@ -133,6 +132,12 @@ pub struct Model {
     pub results: Option<ResultsState>,
     /// The Bug of the details screen, while it is open.
     pub details: Option<DetailsState>,
+    /// The help, drawn over the current screen, while it is open.
+    pub help: Option<HelpState>,
+    /// Whether the data is fake (`--mock`).
+    pub mock: bool,
+    /// Frame of the loading spinner; it moves only while loading.
+    pub spinner: usize,
     /// Bugs fetched in full, with their Comments, by Bug ID.
     pub bugs: HashMap<BugId, Bug>,
     /// Bugs whose full fetch is under way, by request.
@@ -157,11 +162,30 @@ impl Model {
             notice: None,
             results: None,
             details: None,
+            help: None,
+            mock: false,
+            spinner: 0,
             bugs: HashMap::new(),
             bug_requests: HashMap::new(),
             failed: HashMap::new(),
             last_request: 0,
         }
+    }
+
+    /// The state at startup for the given settings.
+    #[must_use]
+    pub fn with_settings(settings: Settings) -> Self {
+        Self {
+            mock: settings.mock,
+            ..Self::new()
+        }
+    }
+
+    /// Is an answer awaited? The spinner turns, and the event loop wakes up
+    /// regularly to draw it, only while this is true.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.search.pending.is_some() || !self.bug_requests.is_empty()
     }
 
     /// The visible screen.

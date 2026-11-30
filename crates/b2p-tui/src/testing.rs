@@ -20,8 +20,14 @@ use crate::update::{Msg, update};
 
 /// An application backed by the bundled fake data, for tests.
 pub(crate) fn test_app() -> App {
-    let registry = TrackerRegistry::new()
-        .with(Tracker::Bugzilla, Arc::new(FakeBugTracker::bundled()));
+    test_app_with(FakeBugTracker::bundled())
+}
+
+/// An application backed by `tracker`, for tests that slow it down or make
+/// it fail.
+pub(crate) fn test_app_with(tracker: FakeBugTracker) -> App {
+    let registry =
+        TrackerRegistry::new().with(Tracker::Bugzilla, Arc::new(tracker));
     App::new(Arc::new(registry), Tracker::Bugzilla)
 }
 

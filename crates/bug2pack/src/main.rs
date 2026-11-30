@@ -32,7 +32,7 @@ fn main() -> Result<()> {
         let _enter = runtime.enter();
         AppHandle::spawn(app)
     };
-    b2p_tui::run(&runtime, handle)?;
+    b2p_tui::run(&runtime, handle, b2p_tui::Settings { mock: cli.mock })?;
     tracing::info!("b2p stopped");
     Ok(())
 }

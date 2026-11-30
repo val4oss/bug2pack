@@ -4,6 +4,7 @@
 mod badge;
 mod bar;
 mod details;
+mod help;
 mod logo;
 mod preview;
 mod results;
@@ -43,7 +44,15 @@ pub(crate) fn panel(title: &str, focused: bool) -> Block<'static> {
         .title(format!(" {title} "))
 }
 
-/// Draw the visible screen and the bottom bar.
+/// The frames of the loading spinner.
+const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/// The current frame of the loading spinner.
+pub(crate) fn spinner(model: &Model) -> &'static str {
+    SPINNER[model.spinner % SPINNER.len()]
+}
+
+/// Draw the visible screen, the bottom bar, and the help over them.
 pub fn view(model: &Model, frame: &mut Frame) {
     let layout = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
     let [body, bottom] = frame.area().layout(&layout);
@@ -53,6 +62,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
         Screen::Details => details::render(model, frame, body),
     }
     bar::render(model, frame, bottom);
+    help::render(model, frame, body);
 }
 
 #[cfg(test)]

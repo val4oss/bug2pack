@@ -1,42 +1,243 @@
-//! The bar at the bottom: a search in progress, a message, or key hints.
+//! The status bar at the bottom: what is happening or what to press on the
+//! left, and on the right the mode (`MOCK`), whether Bugs are loading, and
+//! how to get help.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::Stylize;
-use ratatui::text::Line;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span};
 
+use super::spinner;
 use crate::model::{Model, NoticeKind, Screen};
 
+/// The left part is never given less than this many columns; if the right
+/// part would take them, the right part is left out.
+const MIN_LEFT: u16 = 24;
+
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
-    let line = if model.search.pending.is_some() {
-        Line::from("Searching…").yellow()
-    } else if let Some(notice) = &model.notice {
-        match notice.kind {
-            NoticeKind::Info => Line::from(notice.text.as_str()),
+    let right = right_line(model);
+    let right_width = u16::try_from(right.width()).unwrap_or(u16::MAX);
+    if right_width > 0 && area.width >= right_width.saturating_add(MIN_LEFT) {
+        let split = Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(right_width),
+        ]);
+        let [left_area, right_area] = area.layout(&split);
+        frame.render_widget(left_line(model), left_area);
+        frame.render_widget(right, right_area);
+    } else {
+        frame.render_widget(left_line(model), area);
+    }
+}
+
+/// What is happening: a search in progress, a message, or the keys that
+/// matter on the screen.
+fn left_line(model: &Model) -> Line<'static> {
+    if model.search.pending.is_some() {
+        return Line::from(format!("{} Searching…", spinner(model))).yellow();
+    }
+    if let Some(notice) = &model.notice {
+        return match notice.kind {
+            NoticeKind::Info => Line::from(notice.text.clone()),
             NoticeKind::Error => {
                 Line::from(format!("Error: {}", notice.text)).red().bold()
             }
-        }
+        };
+    }
+    Line::from(hint(model)).dim()
+}
+
+/// The mode, the loading indicator and the way to the help.
+fn right_line(model: &Model) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    if model.mock {
+        spans.push(Span::styled(
+            " MOCK ",
+            Style::new().bg(Color::Yellow).fg(Color::Black).bold(),
+        ));
+        spans.push(Span::raw(" "));
+    }
+    // A search shows its own message on the left.
+    if !model.bug_requests.is_empty() && model.search.pending.is_none() {
+        spans.push(Span::styled(
+            format!("{} loading", spinner(model)),
+            Style::new().fg(Color::Yellow),
+        ));
+        spans.push(Span::raw("  "));
+    }
+    let help = model.keymap.keys(crate::keymap::Action::Help);
+    // F1 works everywhere, even in a text box where `?` is typed.
+    let key = if help.iter().any(|k| k == "F1") {
+        "F1".to_owned()
     } else {
-        Line::from(hint(model)).dim()
+        help.first().cloned().unwrap_or_default()
     };
-    frame.render_widget(line, area);
+    if !key.is_empty() && model.help.is_none() {
+        spans.push(Span::styled(format!("{key} help"), Style::new().dim()));
+    }
+    Line::from(spans)
 }
 
 /// The keys that matter on the visible screen.
 fn hint(model: &Model) -> &'static str {
+    if model.help.is_some() {
+        return "j/k scroll · PgUp/PgDn page · Esc close";
+    }
     match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
-        Screen::Details => {
-            "j/k scroll · PgUp/PgDn page · g/G top/bottom · Esc back"
-        }
+        Screen::Details => "j/k scroll · PgUp/PgDn page · Esc back",
         Screen::Results => {
             if model.results.as_ref().is_some_and(|r| r.filtering) {
-                "type to filter · ↑/↓ move · Enter keep · Esc clear"
+                "type to filter · Enter keep · Esc clear"
             } else {
-                "j/k move · Tab panel · / filter · b/B split · s sort · \
-                 p/P panels · Enter open · Esc back"
+                "j/k move · / filter · b split · Enter open · Esc back"
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use b2p_app::RequestId;
+    use ratatui::crossterm::event::KeyCode;
+    use ratatui::style::Color;
+
+    use super::*;
+    use crate::model::{Notice, Settings};
+    use crate::testing::{buffer_after, press, render};
+    use crate::update::{Msg, update};
+    use crate::view::view;
+
+    fn last_row(model: &Model, w: u16) -> String {
+        let shown = render(w, 6, |f| view(model, f));
+        shown
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .trim_matches('"')
+            .to_owned()
+    }
+
+    #[test]
+    fn the_help_key_is_always_announced_on_the_right() {
+        let row = last_row(&Model::new(), 100);
+        assert!(row.ends_with("F1 help"), "{row:?}");
+        assert!(row.starts_with("Enter search"), "{row:?}");
+    }
+
+    #[test]
+    fn the_mock_mode_is_a_yellow_chip_before_the_help_key() {
+        let model = Model::with_settings(Settings { mock: true });
+        let row = last_row(&model, 100);
+        assert!(row.ends_with(" MOCK  F1 help"), "{row:?}");
+        let buffer = buffer_after(100, 6, |f| view(&model, f));
+        let at = u16::try_from(row.chars().position(|c| c == 'M').unwrap_or(0))
+            .unwrap_or(0);
+        assert_eq!(buffer[(at, 5)].bg, Color::Yellow);
+        assert_eq!(buffer[(at, 5)].fg, Color::Black);
+        // A real run has no chip.
+        assert!(!last_row(&Model::new(), 100).contains("MOCK"));
+    }
+
+    #[test]
+    fn the_right_side_gives_way_before_the_left_gets_too_small() {
+        let model = Model::with_settings(Settings { mock: true });
+        // 24 columns for the left plus 14 for the right.
+        assert!(last_row(&model, 38).ends_with("F1 help"));
+        let row = last_row(&model, 37);
+        assert!(!row.contains("MOCK") && !row.contains("F1"), "{row:?}");
+        assert!(row.starts_with("Enter search"));
+        // Even at 0 and 1 columns nothing breaks.
+        for w in [0, 1, 5] {
+            render(w, 3, |f| view(&model, f));
+        }
+    }
+
+    #[test]
+    fn a_search_in_progress_shows_a_turning_spinner_on_the_left() {
+        let mut model = Model::new();
+        model.search.pending = Some(RequestId(1));
+        let first = last_row(&model, 100);
+        assert!(first.starts_with("⠋ Searching…"), "{first:?}");
+        update(&mut model, Msg::Tick);
+        assert!(last_row(&model, 100).starts_with("⠙ Searching…"));
+        // The search says so on the left, so the right does not repeat it.
+        assert!(!last_row(&model, 100).contains("loading"));
+    }
+
+    #[test]
+    fn the_spinner_cycles_through_ten_frames_and_wraps() {
+        let mut model = Model::new();
+        model.search.pending = Some(RequestId(1));
+        let frames: Vec<char> = (0..11)
+            .map(|_| {
+                let c = last_row(&model, 100).chars().next().unwrap_or(' ');
+                update(&mut model, Msg::Tick);
+                c
+            })
+            .collect();
+        assert_eq!(frames[0], frames[10]);
+        let distinct: std::collections::HashSet<_> =
+            frames[..10].iter().collect();
+        assert_eq!(distinct.len(), 10);
+    }
+
+    #[test]
+    fn fetching_a_bug_shows_loading_on_the_right() {
+        let mut model = Model::new();
+        model
+            .bug_requests
+            .insert(RequestId(1), b2p_app::domain::BugId::Bugzilla(1));
+        let row = last_row(&model, 100);
+        assert!(row.ends_with("⠋ loading  F1 help"), "{row:?}");
+    }
+
+    #[test]
+    fn an_error_is_red_and_replaces_the_hint_until_the_next_key() {
+        let mut model = Model::new();
+        model.notice = Some(Notice::error("bsc#1 not found"));
+        let row = last_row(&model, 100);
+        assert!(row.starts_with("Error: bsc#1 not found"), "{row:?}");
+        let buffer = buffer_after(100, 6, |f| view(&model, f));
+        assert_eq!(buffer[(0, 5)].fg, Color::Red);
+        update(&mut model, press(KeyCode::Char('a')));
+        assert!(last_row(&model, 100).starts_with("Enter search"));
+    }
+
+    #[test]
+    fn the_help_key_is_not_announced_while_the_help_is_open() {
+        let mut model = Model::new();
+        update(&mut model, press(KeyCode::F(1)));
+        let row = last_row(&model, 100);
+        assert!(row.starts_with("j/k scroll"), "{row:?}");
+        assert!(!row.contains("F1 help"));
+    }
+
+    #[test]
+    fn a_remapped_help_key_is_what_the_bar_announces() {
+        let mut model = Model::new();
+        // Without F1 the bar falls back to the first key that is left.
+        model.keymap.bind(
+            KeyCode::F(1),
+            ratatui::crossterm::event::KeyModifiers::NONE,
+            crate::keymap::Action::Quit,
+        );
+        let row = last_row(&model, 100);
+        assert!(row.ends_with("? help"), "{row:?}");
+    }
+
+    #[test]
+    fn every_hint_fits_next_to_the_right_side_on_an_80_column_terminal() {
+        let model = Model::with_settings(Settings { mock: true });
+        let right = right_line(&model).width();
+        for screen in [Screen::Search, Screen::Results, Screen::Details] {
+            let mut model = model.clone();
+            model.push(screen);
+            let hint = hint(&model);
+            assert!(
+                hint.chars().count() + right <= 80,
+                "{screen:?}: {hint:?} is too long"
+            );
         }
     }
 }

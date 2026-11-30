@@ -54,6 +54,33 @@ pub enum Action {
     PrevBug,
 }
 
+impl Action {
+    /// Every action, for the help and for tests that check all of them.
+    pub const ALL: [Self; 21] = [
+        Self::Quit,
+        Self::Back,
+        Self::Up,
+        Self::Down,
+        Self::PageUp,
+        Self::PageDown,
+        Self::Top,
+        Self::Bottom,
+        Self::Open,
+        Self::Filter,
+        Self::Help,
+        Self::Refresh,
+        Self::NextPanel,
+        Self::Sort,
+        Self::ReverseSort,
+        Self::SplitBy,
+        Self::ClearSplit,
+        Self::TogglePreview,
+        Self::ToggleList,
+        Self::NextBug,
+        Self::PrevBug,
+    ];
+}
+
 /// The table of key bindings.
 #[derive(Debug, Clone)]
 pub struct Keymap {
@@ -83,6 +110,7 @@ impl Keymap {
             (KeyCode::End, Action::Bottom),
             (KeyCode::Char('/'), Action::Filter),
             (KeyCode::Char('?'), Action::Help),
+            (KeyCode::F(1), Action::Help),
             (KeyCode::Enter, Action::Open),
             (KeyCode::Esc, Action::Back),
             (KeyCode::Char('q'), Action::Back),
@@ -114,6 +142,25 @@ impl Keymap {
         self.bindings.insert(normalise(code, modifiers), action);
     }
 
+    /// The keys bound to `action`, as they are written in the help: the
+    /// characters first, then the named keys, each group in alphabetical
+    /// order, so that the list is the same on every run.
+    #[must_use]
+    pub fn keys(&self, action: Action) -> Vec<String> {
+        let mut keys: Vec<(bool, String)> = self
+            .bindings
+            .iter()
+            .filter(|(_, bound)| **bound == action)
+            .map(|((code, modifiers), _)| {
+                let named =
+                    !matches!(code, KeyCode::Char(_)) || !modifiers.is_empty();
+                (named, key_name(*code, *modifiers))
+            })
+            .collect();
+        keys.sort();
+        keys.into_iter().map(|(_, name)| name).collect()
+    }
+
     /// The action bound to `key`, if any.
     #[must_use]
     pub fn action(&self, key: KeyEvent) -> Option<Action> {
@@ -127,6 +174,42 @@ impl Default for Keymap {
     fn default() -> Self {
         Self::standard()
     }
+}
+
+/// How a key is written in the help: `j`, `Enter`, `↓`, `Ctrl-C`.
+#[must_use]
+pub fn key_name(code: KeyCode, modifiers: KeyModifiers) -> String {
+    let base = match code {
+        KeyCode::Char(' ') => "Space".to_owned(),
+        KeyCode::Char(c) if modifiers.contains(KeyModifiers::CONTROL) => {
+            c.to_uppercase().collect()
+        }
+        KeyCode::Char(c) => c.to_string(),
+        KeyCode::Enter => "Enter".to_owned(),
+        KeyCode::Esc => "Esc".to_owned(),
+        KeyCode::Tab => "Tab".to_owned(),
+        KeyCode::Backspace => "Backspace".to_owned(),
+        KeyCode::Delete => "Delete".to_owned(),
+        KeyCode::Up => "↑".to_owned(),
+        KeyCode::Down => "↓".to_owned(),
+        KeyCode::Left => "←".to_owned(),
+        KeyCode::Right => "→".to_owned(),
+        KeyCode::Home => "Home".to_owned(),
+        KeyCode::End => "End".to_owned(),
+        KeyCode::PageUp => "PgUp".to_owned(),
+        KeyCode::PageDown => "PgDn".to_owned(),
+        KeyCode::F(n) => format!("F{n}"),
+        other => format!("{other:?}"),
+    };
+    let mut name = String::new();
+    if modifiers.contains(KeyModifiers::CONTROL) {
+        name.push_str("Ctrl-");
+    }
+    if modifiers.contains(KeyModifiers::ALT) {
+        name.push_str("Alt-");
+    }
+    name.push_str(&base);
+    name
 }
 
 /// Terminals disagree on whether `G` arrives as `Char('G')` with or without
@@ -212,5 +295,49 @@ mod tests {
     #[test]
     fn a_plain_c_is_not_quit() {
         assert_eq!(Keymap::standard().action(key(KeyCode::Char('c'))), None);
+    }
+
+    #[test]
+    fn f1_and_question_mark_both_open_the_help() {
+        let map = Keymap::standard();
+        assert_eq!(map.action(key(KeyCode::F(1))), Some(Action::Help));
+        assert_eq!(map.keys(Action::Help), ["?", "F1"]);
+    }
+
+    #[test]
+    fn keys_lists_characters_first_then_named_keys() {
+        let map = Keymap::standard();
+        assert_eq!(map.keys(Action::Down), ["j", "↓"]);
+        assert_eq!(map.keys(Action::Up), ["k", "↑"]);
+        assert_eq!(map.keys(Action::Top), ["g", "Home"]);
+        assert_eq!(map.keys(Action::Back), ["q", "Esc"]);
+        assert_eq!(map.keys(Action::Quit), ["Ctrl-C"]);
+        assert_eq!(map.keys(Action::PageDown), ["PgDn"]);
+        assert_eq!(map.keys(Action::Open), ["Enter"]);
+    }
+
+    #[test]
+    fn keys_follow_a_remapping() {
+        let mut map = Keymap::standard();
+        map.bind(KeyCode::Char('j'), KeyModifiers::NONE, Action::Up);
+        assert_eq!(map.keys(Action::Down), ["↓"]);
+        assert_eq!(map.keys(Action::Up), ["j", "k", "↑"]);
+        // An action with no key left has nothing to list.
+        let mut empty = Keymap::standard();
+        empty.bind(KeyCode::Char('r'), KeyModifiers::NONE, Action::Help);
+        assert!(empty.keys(Action::Refresh).is_empty());
+    }
+
+    #[test]
+    fn key_names_are_readable() {
+        let none = KeyModifiers::NONE;
+        assert_eq!(key_name(KeyCode::Char(' '), none), "Space");
+        assert_eq!(key_name(KeyCode::Char('G'), none), "G");
+        assert_eq!(key_name(KeyCode::F(12), none), "F12");
+        assert_eq!(
+            key_name(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            "Ctrl-C"
+        );
+        assert_eq!(key_name(KeyCode::Up, KeyModifiers::ALT), "Alt-↑");
     }
 }

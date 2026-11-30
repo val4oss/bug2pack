@@ -11,10 +11,14 @@ use ratatui::crossterm::event::{self, Event as TermEvent};
 use thiserror::Error;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 
-use crate::model::Model;
+use crate::model::{Model, Settings};
 use crate::update::{Msg, update};
 use crate::view::view;
+
+/// How often the spinner turns while something is loading.
+const TICK: Duration = Duration::from_millis(100);
 
 /// Why the TUI stopped with an error.
 #[derive(Debug, Error)]
@@ -34,12 +38,18 @@ pub enum TuiError {
 /// # Errors
 ///
 /// [`TuiError`] when the terminal cannot be used.
-pub fn run(runtime: &Runtime, handle: AppHandle) -> Result<(), TuiError> {
+pub fn run(
+    runtime: &Runtime,
+    handle: AppHandle,
+    settings: Settings,
+) -> Result<(), TuiError> {
     install_panic_hook();
     let input = spawn_input_reader()?;
     let mut terminal =
         ratatui::try_init().map_err(|e| TuiError::Terminal(e.to_string()))?;
-    let result = runtime.block_on(event_loop(&mut terminal, input, handle));
+    let mut model = Model::with_settings(settings);
+    let result =
+        runtime.block_on(event_loop(&mut terminal, input, handle, &mut model));
     ratatui::restore();
     result
 }
@@ -92,11 +102,15 @@ pub(crate) async fn event_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     mut input: mpsc::Receiver<io::Result<TermEvent>>,
     mut handle: AppHandle,
+    model: &mut Model,
 ) -> Result<(), TuiError> {
-    let mut model = Model::new();
+    // Wakes the loop to turn the spinner; only listened to while loading, so
+    // an idle terminal is not redrawn.
+    let mut ticker = tokio::time::interval(TICK);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         terminal
-            .draw(|frame| view(&model, frame))
+            .draw(|frame| view(model, frame))
             .map_err(|e| TuiError::Terminal(e.to_string()))?;
 
         let msg = tokio::select! {
@@ -111,9 +125,10 @@ pub(crate) async fn event_loop<B: Backend>(
                 Some(event) => Msg::App(event),
                 None => break,
             },
+            _ = ticker.tick(), if model.is_loading() => Msg::Tick,
         };
 
-        for command in update(&mut model, msg) {
+        for command in update(model, msg) {
             if let Err(e) = handle.send(command) {
                 tracing::warn!(error = %e, "command not sent");
             }
@@ -147,7 +162,8 @@ mod tests {
         term: &mut Terminal<TestBackend>,
         input: mpsc::Receiver<io::Result<TermEvent>>,
     ) -> Result<(), TuiError> {
-        let run = event_loop(term, input, test_handle());
+        let mut model = Model::new();
+        let run = event_loop(term, input, test_handle(), &mut model);
         match tokio::time::timeout(Duration::from_secs(5), run).await {
             Ok(result) => result,
             Err(_) => panic!("the event loop did not stop within 5 seconds"),
@@ -203,5 +219,54 @@ mod tests {
         tx.send(Err(io::Error::other("tty gone"))).await.unwrap();
         let result = run_loop(&mut terminal(), rx).await;
         assert!(matches!(result, Err(TuiError::Input(_))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_search_finishes_while_the_loop_keeps_waking_up() {
+        use b2p_fake::FakeBugTracker;
+
+        use crate::testing::test_app_with;
+
+        let tracker = FakeBugTracker::bundled();
+        tracker.faults().set_latency(Duration::from_secs(2));
+        let handle = AppHandle::spawn(test_app_with(tracker));
+
+        let (tx, rx) = mpsc::channel(16);
+        for c in "curl".chars() {
+            tx.send(key(KeyCode::Char(c))).await.unwrap();
+        }
+        tx.send(key(KeyCode::Enter)).await.unwrap();
+        // Leave well after the answer is due. The clock is paused, so the
+        // wait costs nothing: it jumps to the next timer whenever the loop
+        // is idle, so the 2 s of latency pass as 100 ms ticks.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let ctrl_c =
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+            let _ = tx.send(Ok(TermEvent::Key(ctrl_c))).await;
+        });
+
+        let started = tokio::time::Instant::now();
+        let mut term = terminal();
+        let mut model = Model::new();
+        let run = event_loop(&mut term, rx, handle, &mut model);
+        let result = tokio::time::timeout(Duration::from_secs(60), run)
+            .await
+            .expect("the loop did not stop");
+
+        assert!(result.is_ok());
+        assert!(started.elapsed() >= Duration::from_secs(5));
+        // Loading took 4 s: 2 s for the search, then 2 s for the Comments of
+        // the first Bug, which the results screen fetches. The spinner turned
+        // about every 100 ms for that long, and stopped when the answers were
+        // in; the loop ran until 5 s, so it would be near 50 if it had not.
+        assert!(
+            (35..=45).contains(&model.spinner),
+            "the spinner moved {} times",
+            model.spinner
+        );
+        assert!(!model.is_loading());
+        // The last screen drawn, before Ctrl-C, is the results.
+        assert!(term.backend().to_string().contains("Bugs (4)"));
     }
 }

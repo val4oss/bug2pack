@@ -18,7 +18,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    details.viewport.set(inner.height);
     let width = usize::from(inner.width);
     let mut lines: Vec<Line<'static>> = Vec::new();
     // A Bug that cannot be fetched keeps what the search told about it, and
@@ -38,12 +37,7 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         true,
     ));
 
-    // Clamp the scroll to the content and remember the result, so that
-    // scrolling up from the end moves at once.
-    let hidden = lines.len().saturating_sub(usize::from(inner.height));
-    let max_scroll = u16::try_from(hidden).unwrap_or(u16::MAX);
-    let scroll = details.scroll.get().min(max_scroll);
-    details.scroll.set(scroll);
+    let scroll = details.scroll.fit(lines.len(), inner.height);
     frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
 }
 
@@ -139,11 +133,11 @@ mod tests {
         let mut model = cve_bug().await;
         // 12 rows: 1 for the bar and 2 for the borders leave 9 for the Bug.
         screen(&model, 100, 12);
-        assert_eq!(model.details.as_ref().unwrap().viewport.get(), 9);
+        assert_eq!(model.details.as_ref().unwrap().scroll.viewport(), 9);
         update(&mut model, press(KeyCode::PageDown));
-        assert_eq!(model.details.as_ref().unwrap().scroll.get(), 8);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 8);
         update(&mut model, press(KeyCode::PageUp));
-        assert_eq!(model.details.as_ref().unwrap().scroll.get(), 0);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 0);
     }
 
     #[tokio::test]
@@ -151,7 +145,7 @@ mod tests {
         let mut model = cve_bug().await;
         screen(&model, 100, 3);
         update(&mut model, press(KeyCode::PageDown));
-        assert_eq!(model.details.as_ref().unwrap().scroll.get(), 1);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 1);
     }
 
     #[tokio::test]
@@ -159,13 +153,13 @@ mod tests {
         let mut model = cve_bug().await;
         update(&mut model, press(KeyCode::Char('G')));
         screen(&model, 100, 20);
-        let at_end = model.details.as_ref().unwrap().scroll.get();
+        let at_end = model.details.as_ref().unwrap().scroll.offset();
         assert!(at_end > 0 && at_end < u16::MAX, "{at_end}");
         update(&mut model, press(KeyCode::Char('k')));
-        assert_eq!(model.details.as_ref().unwrap().scroll.get(), at_end - 1);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), at_end - 1);
         // A tall screen shows everything: no scrolling is possible.
         screen(&model, 100, 200);
-        assert_eq!(model.details.as_ref().unwrap().scroll.get(), 0);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 0);
     }
 
     #[tokio::test]

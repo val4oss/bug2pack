@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{
 
 use crate::input::TextInput;
 use crate::keymap::Action;
-use crate::model::{DetailsState, Model, Notice, Screen};
+use crate::model::{DetailsState, HelpState, Model, Notice, Screen};
 use crate::results::{Panel, ResultsState};
 
 /// Something that happened: input from the terminal or an answer from the
@@ -21,6 +21,8 @@ pub enum Msg {
     Key(KeyEvent),
     /// The application answered a command.
     App(Event),
+    /// Time passed while something was loading: turn the spinner.
+    Tick,
 }
 
 /// Apply `msg` to the model; return the commands to send.
@@ -28,6 +30,12 @@ pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
     match msg {
         Msg::Key(key) => on_key(model, key),
         Msg::App(event) => on_app_event(model, event),
+        Msg::Tick => {
+            if model.is_loading() {
+                model.spinner = model.spinner.wrapping_add(1);
+            }
+            Vec::new()
+        }
     }
 }
 
@@ -38,6 +46,9 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     // A notice lasts until the next key press.
     model.notice = None;
+    if model.help.is_some() {
+        return on_help_key(model, key);
+    }
     match model.screen() {
         Screen::Search => on_search_key(model, key),
         Screen::Results => on_results_key(model, key),
@@ -67,6 +78,7 @@ fn on_search_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             Some(Action::Quit) => model.should_quit = true,
             Some(Action::Back) => model.back(),
             Some(Action::Open) => return submit_search(model),
+            Some(Action::Help) => open_help(model),
             _ => {}
         },
     }
@@ -115,6 +127,7 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         Action::Sort => results.sort_next_column(),
         Action::ReverseSort => results.reverse_sort(),
+        Action::Help => model.help = Some(HelpState::default()),
         Action::SplitBy => results.cycle_split(),
         Action::ClearSplit => results.clear_split(),
         Action::Filter => {
@@ -133,6 +146,26 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     // Sorting, splitting and filtering can change the selected Bug.
     request_details(model)
+}
+
+/// Open the help over the current screen.
+fn open_help(model: &mut Model) {
+    model.help = Some(HelpState::default());
+}
+
+/// Keys while the help is open: it scrolls and closes, nothing else reacts.
+fn on_help_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match model.keymap.action(key) {
+        Some(Action::Quit) => model.should_quit = true,
+        Some(Action::Back | Action::Help) => model.help = None,
+        Some(scrolling) => {
+            if let Some(help) = model.help.as_ref() {
+                help.scroll.apply(scrolling);
+            }
+        }
+        None => {}
+    }
+    Vec::new()
 }
 
 /// Open the details of the selected Bug on top of the results.
@@ -156,27 +189,12 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             model.back();
             model.details = None;
         }
-        Action::Up
-        | Action::Down
-        | Action::PageUp
-        | Action::PageDown
-        | Action::Top
-        | Action::Bottom => {
+        Action::Help => open_help(model),
+        scrolling => {
             if let Some(details) = model.details.as_ref() {
-                let scroll = &details.scroll;
-                let now = scroll.get();
-                scroll.set(match action {
-                    Action::Up => now.saturating_sub(1),
-                    Action::Down => now.saturating_add(1),
-                    Action::PageUp => now.saturating_sub(details.page()),
-                    Action::PageDown => now.saturating_add(details.page()),
-                    Action::Top => 0,
-                    // The view clamps this to the end of the content.
-                    _ => u16::MAX,
-                });
+                details.scroll.apply(scrolling);
             }
         }
-        _ => {}
     }
     Vec::new()
 }
@@ -243,6 +261,8 @@ fn on_filter_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         KeyCode::Enter => results.filtering = false,
         KeyCode::Esc => results.clear_filter(),
+        // `?` is typed in the box, so F1 is the way to the help here.
+        KeyCode::F(1) => model.help = Some(HelpState::default()),
         _ => {}
     }
     request_details(model)
@@ -1106,7 +1126,7 @@ mod tests {
         // What the list knew is kept as the fallback, with the Roles.
         assert_eq!(details(&model).fallback.id, selected);
         assert!(!details(&model).roles.is_empty());
-        assert_eq!(details(&model).scroll.get(), 0);
+        assert_eq!(details(&model).scroll.offset(), 0);
     }
 
     #[tokio::test]
@@ -1156,7 +1176,7 @@ mod tests {
     async fn the_details_scroll_with_lines_pages_and_the_ends() {
         let mut model = on_results().await;
         update(&mut model, press(KeyCode::Enter));
-        let scroll = |m: &Model| details(m).scroll.get();
+        let scroll = |m: &Model| details(m).scroll.offset();
 
         update(&mut model, press(KeyCode::Char('j')));
         update(&mut model, press(KeyCode::Down));
@@ -1200,6 +1220,155 @@ mod tests {
         assert!(!model.bugs.contains_key(&id));
         answer_all(&mut model, commands).await;
         assert!(model.bugs.contains_key(&id));
+    }
+
+    // --- the help and the spinner ------------------------------------
+
+    fn f1() -> Msg {
+        press(KeyCode::F(1))
+    }
+
+    #[test]
+    fn f1_opens_the_help_on_the_search_screen_where_a_question_mark_is_typed() {
+        let mut model = Model::new();
+        update(&mut model, press(KeyCode::Char('?')));
+        assert!(model.help.is_none());
+        assert_eq!(text(&model), "?");
+
+        update(&mut model, f1());
+        assert!(model.help.is_some());
+        assert_eq!(text(&model), "?", "F1 types nothing");
+    }
+
+    #[tokio::test]
+    async fn the_question_mark_opens_the_help_outside_the_text_boxes() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('?')));
+        assert!(model.help.is_some());
+        update(&mut model, press(KeyCode::Esc));
+        assert!(model.help.is_none());
+
+        update(&mut model, press(KeyCode::Enter)); // the details
+        update(&mut model, press(KeyCode::Char('?')));
+        assert!(model.help.is_some());
+        assert_eq!(model.screen(), Screen::Details);
+    }
+
+    #[tokio::test]
+    async fn the_filter_box_types_a_question_mark_but_f1_opens_the_help() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        update(&mut model, press(KeyCode::Char('?')));
+        assert!(model.help.is_none());
+        assert_eq!(results(&model).filter_text(), "?");
+
+        update(&mut model, f1());
+        assert!(model.help.is_some());
+        // The filter box is still open underneath, with its text.
+        update(&mut model, f1());
+        assert!(model.help.is_none());
+        assert!(results(&model).filtering);
+        assert_eq!(results(&model).filter_text(), "?");
+    }
+
+    #[tokio::test]
+    async fn the_help_closes_with_its_own_keys_and_esc_does_not_go_back() {
+        for close in [
+            press(KeyCode::Esc),
+            press(KeyCode::Char('q')),
+            press(KeyCode::Char('?')),
+            f1(),
+        ] {
+            let mut model = on_results().await;
+            update(&mut model, press(KeyCode::Enter));
+            update(&mut model, f1());
+            update(&mut model, close.clone());
+            assert!(model.help.is_none(), "{close:?}");
+            // Closing the help is not leaving the screen below it.
+            assert_eq!(model.screen(), Screen::Details, "{close:?}");
+            assert!(!model.should_quit);
+        }
+    }
+
+    #[tokio::test]
+    async fn while_the_help_is_open_the_other_keys_do_nothing() {
+        let mut model = on_results().await;
+        let selected = selected_id(&model);
+        update(&mut model, f1());
+        for code in [
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::Char('/'),
+            KeyCode::Char('s'),
+            KeyCode::Char('b'),
+            KeyCode::Char('p'),
+            KeyCode::Char(']'),
+        ] {
+            let commands = update(&mut model, press(code));
+            assert!(commands.is_empty(), "{code:?}");
+        }
+        assert!(model.help.is_some());
+        assert_eq!(model.screen(), Screen::Results);
+        assert_eq!(selected_id(&model), selected);
+        assert!(
+            !results(&model).filtering && results(&model).split().is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_help_scrolls_and_ctrl_c_still_quits() {
+        let mut model = on_results().await;
+        update(&mut model, f1());
+        let scroll = |m: &Model| m.help.as_ref().unwrap().scroll.offset();
+        update(&mut model, press(KeyCode::Char('j')));
+        update(&mut model, press(KeyCode::Down));
+        assert_eq!(scroll(&model), 2);
+        update(&mut model, press(KeyCode::PageDown));
+        assert!(scroll(&model) > 2);
+        update(&mut model, press(KeyCode::Char('g')));
+        assert_eq!(scroll(&model), 0);
+        // The list underneath did not move.
+        assert_eq!(results(&model).selected(), 0);
+
+        update(&mut model, ctrl('c'));
+        assert!(model.should_quit);
+    }
+
+    #[test]
+    fn a_new_help_starts_at_the_top() {
+        let mut model = Model::new();
+        update(&mut model, f1());
+        update(&mut model, press(KeyCode::Char('G')));
+        update(&mut model, f1());
+        update(&mut model, f1());
+        assert_eq!(model.help.as_ref().unwrap().scroll.offset(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_spinner_turns_only_while_something_loads() {
+        let mut model = Model::new();
+        assert!(!model.is_loading());
+        update(&mut model, Msg::Tick);
+        assert_eq!(model.spinner, 0, "a tick while idle changes nothing");
+
+        // A search in flight.
+        type_text(&mut model, "curl");
+        let command = update(&mut model, press(KeyCode::Enter)).remove(0);
+        assert!(model.is_loading());
+        update(&mut model, Msg::Tick);
+        update(&mut model, Msg::Tick);
+        assert_eq!(model.spinner, 2);
+
+        // The answer arrives: the results screen fetches the first Bug.
+        let fetch = answer(&mut model, command).await;
+        assert!(model.is_loading(), "a Bug is still being fetched");
+        update(&mut model, Msg::Tick);
+        assert_eq!(model.spinner, 3);
+
+        answer_all(&mut model, fetch).await;
+        assert!(!model.is_loading());
+        update(&mut model, Msg::Tick);
+        assert_eq!(model.spinner, 3, "stopped once everything arrived");
     }
 
     /// Tiny deterministic generator (an LCG): no `rand` dependency needed.
