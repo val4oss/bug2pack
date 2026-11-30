@@ -11,7 +11,17 @@ terminal.
 
 ## Status
 
-Design phase: nothing to run yet.
+Early development. The TUI runs on fake data only: no real Bug Tracker or
+Build Service is reachable yet.
+
+```sh
+just mock        # search, list, preview and read fake Bugs
+just check       # format, lint, test, dependency rules, licenses
+```
+
+Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
+(`curl`). Press `F1` for the keys. The plan is in
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Configuration (planned)
 

@@ -51,6 +51,10 @@ lines:
 msrv:
     cargo +{{msrv}} check --workspace --all-targets
 
+# Long random sessions of the TUI (the plain `just test` runs short ones)
+fuzz steps="40000":
+    B2P_FUZZ_STEPS={{steps}} cargo test -p b2p-tui --release fuzz::
+
 # --- Development -----------------------------------------------------------
 
 # Run b2p against the real Bug Trackers, with your own config and data

@@ -4,7 +4,11 @@
 //! changes it in response to a [`Msg`], and [`view`] draws it. The event
 //! loop in [`run`] ties them to the terminal and to the application.
 
+#[cfg(test)]
+mod acceptance;
 mod app;
+#[cfg(test)]
+mod fuzz;
 mod help;
 mod input;
 mod keymap;

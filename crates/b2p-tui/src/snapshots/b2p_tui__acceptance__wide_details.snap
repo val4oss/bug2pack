@@ -1,0 +1,34 @@
+---
+source: crates/b2p-tui/src/acceptance.rs
+expression: shown
+---
+"╭ Bug bsc#1000014 ─────────────────────────────────────────────────────────────────────────────────╮"
+"│bsc#1000014                                                                                       │"
+"│Ошибка при обработке имени файла «тест» — 日本語ファイル名 🐛                                     │" Hidden by multi-width symbols: [(44, " "), (46, " "), (48, " "), (50, " "), (52, " "), (54, " "), (56, " "), (58, " "), (61, " ")]
+"│                                                                                                  │"
+"│Status     NEW (open)                                                                             │"
+"│Priority   P3 - Medium                                                                            │"
+"│Severity   Normal                                                                                 │"
+"│Assignee   carol@example.org                                                                      │"
+"│Reporter   erin@example.com                                                                       │"
+"│Created    2024-02-28                                                                             │"
+"│Updated    2024-02-29                                                                             │"
+"│Component  Locale                                                                                 │"
+"│Product    SUSE Linux Enterprise Server 15 SP6                                                    │"
+"│                                                                                                  │"
+"│Comments (2)                                                                                      │"
+"│                                                                                                  │"
+"│#0 erin@example.com · 2024-02-28 09:00                                                            │"
+"│  Zażółć gęślą jaźń — ünïcödé, emoji 🚀, 中文, العربية.                                           │" Hidden by multi-width symbols: [(39, " "), (43, " "), (45, " ")]
+"│  ↳ #1 carol@example.org · 2024-02-29 09:00                                                       │"
+"│    Reproduced with LANG=ja_JP.UTF-8 ✔                                                            │"
+"│                                                                                                  │"
+"│Activity (0)                                                                                      │"
+"│No change recorded                                                                                │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+"j/k scroll · PgUp/PgDn page · Esc back                                                       F1 help"

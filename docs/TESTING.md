@@ -30,6 +30,29 @@ The example tests that show each pattern are `example_view_snapshot` in
 `b2p-tui/src/testing.rs` and `b2p-bugzilla/tests/example.rs`. Real tests
 replace them as the slices land.
 
+## Acceptance and random-session tests (TUI)
+
+Two kinds of test sit above the unit and view tests of `b2p-tui`:
+
+- `acceptance.rs` plays the "Done when" list of a slice as a Maintainer
+  would, on the fake data: type, press Enter, look at the screen. It also
+  holds the snapshots of the error and empty states (a Bug that does not
+  exist, a tracker that is down, a search with no hit) and the check that
+  no control or text-direction character from a Bug Tracker reaches a
+  terminal cell, on any screen.
+- `fuzz.rs` plays random sessions: keys, hostile characters, answers that
+  arrive late or out of order, ticks and resizes. After every step
+  `check_invariants` (in `testing.rs`) asserts what the views rely on, so a
+  state that is wrong but does not panic is caught too. A failure names the
+  seed and the step, and the sequence is the same on every run.
+
+`just test` runs short sessions (1,500 steps each). `just fuzz` runs long
+ones (40,000 by default, or `just fuzz 200000`) in release mode; run it
+after changing the model, the update function or a view.
+
+When a new rule is added to the model (a screen needs its data, a panel
+cannot be hidden twice), add it to `check_invariants`.
+
 ## Port contract tests
 
 `b2p_app::contract` holds the behaviour every implementation of a port must

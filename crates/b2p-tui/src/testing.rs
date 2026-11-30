@@ -87,6 +87,89 @@ pub(crate) fn buffer_after(
     terminal.backend().buffer().clone()
 }
 
+/// The key presses that type `text`.
+pub(crate) fn typing(text: &str) -> Vec<Msg> {
+    text.chars().map(|c| press(KeyCode::Char(c))).collect()
+}
+
+/// Play `msgs` as the event loop would, against `app`: every command that
+/// a key or an answer triggers is run, and its answer fed back, until
+/// nothing is left to send.
+pub(crate) async fn drive_with(
+    app: &App,
+    model: &mut Model,
+    msgs: impl IntoIterator<Item = Msg>,
+) {
+    for msg in msgs {
+        let mut pending = update(model, msg);
+        while let Some(command) = pending.pop() {
+            let event = app.handle(command).await;
+            pending.extend(update(model, Msg::App(event)));
+        }
+    }
+}
+
+/// [`drive_with`] on the bundled fake data.
+pub(crate) async fn drive(
+    model: &mut Model,
+    msgs: impl IntoIterator<Item = Msg>,
+) {
+    drive_with(&test_app(), model, msgs).await;
+}
+
+/// Assert what must hold of the model after any sequence of messages.
+///
+/// These are the promises the views rely on: a screen has its data, the
+/// selection is inside the list, exactly one row is selected, a hidden panel
+/// never has the focus. A key sequence that breaks one is a bug even when
+/// nothing panics.
+pub(crate) fn check_invariants(model: &Model) {
+    use crate::model::Screen;
+    use crate::results::{DisplayRow, Panel};
+
+    match model.screen() {
+        Screen::Results => assert!(model.results.is_some(), "no results"),
+        Screen::Details => assert!(model.details.is_some(), "no details"),
+        Screen::Search => {}
+    }
+    if let Some(details) = &model.details {
+        assert_eq!(details.bug_id, details.fallback.id);
+    }
+    let Some(r) = &model.results else {
+        return;
+    };
+    assert!(r.len() <= r.total(), "more Bugs listed than found");
+    assert!(r.selected() < r.len().max(1), "selection out of the list");
+    assert_eq!(r.selected_hit().is_some(), !r.is_empty());
+
+    let rows = r.display_rows();
+    let bugs = rows
+        .iter()
+        .filter(|row| matches!(row, DisplayRow::Bug { .. }));
+    assert_eq!(bugs.count(), r.len(), "a Bug is missing from the rows");
+    let selected = rows
+        .iter()
+        .filter(|row| matches!(row, DisplayRow::Bug { selected: true, .. }))
+        .count();
+    assert_eq!(selected, usize::from(!r.is_empty()), "selected rows");
+    // A heading is never last, and never followed by another heading.
+    for pair in rows.windows(2) {
+        let both = matches!(pair[0], DisplayRow::Group { .. })
+            && matches!(pair[1], DisplayRow::Group { .. });
+        assert!(!both, "two headings in a row");
+    }
+    assert!(!matches!(rows.last(), Some(DisplayRow::Group { .. })));
+
+    assert!(r.show_list || r.show_preview, "both panels are hidden");
+    match r.focus {
+        Panel::List => assert!(r.show_list, "focus on the hidden list"),
+        Panel::Preview => assert!(r.show_preview, "focus on a hidden preview"),
+    }
+    if r.filtering {
+        assert!(r.show_list, "filtering without the list");
+    }
+}
+
 /// Where the terminal cursor ends up after drawing.
 pub(crate) fn cursor_after(
     width: u16,

@@ -1,0 +1,479 @@
+//! Acceptance tests of Slice 1: the "Done when" list of `docs/PLAN.md`, played
+//! as a Maintainer would, on the fake data.
+//!
+//! - searching a Bug ID opens it; an email lists Bugs with Roles; keywords
+//!   list the matching Bugs; Filter, sort and Split by work;
+//! - each view, its empty states and its error states have a snapshot.
+//!
+//! The "no panic on any key in any view" part is in `update.rs`, with the
+//! random key sequences.
+
+use b2p_app::AppError;
+use b2p_fake::FakeBugTracker;
+use ratatui::crossterm::event::KeyCode;
+
+use crate::model::{Model, Screen};
+use crate::testing::{
+    check_invariants, drive, drive_with, press, render, test_app_with, typing,
+};
+use crate::update::{Msg, update};
+use crate::view::view;
+
+fn screen(model: &Model, w: u16, h: u16) -> String {
+    render(w, h, |f| view(model, f))
+}
+
+fn enter() -> Msg {
+    press(KeyCode::Enter)
+}
+
+fn esc() -> Msg {
+    press(KeyCode::Esc)
+}
+
+/// The text of the bottom row of a screen.
+fn bar(model: &Model) -> String {
+    let shown = screen(model, 100, 24);
+    let last = shown.lines().last().unwrap_or_default();
+    last.trim_matches('"').trim_end().to_owned()
+}
+
+/// A model after searching for `text`.
+async fn searched(text: &str) -> Model {
+    let mut model = Model::new();
+    drive(&mut model, typing(text).into_iter().chain([enter()])).await;
+    check_invariants(&model);
+    model
+}
+
+fn result_summaries(model: &Model) -> Vec<String> {
+    let results = model.results.as_ref().expect("a results screen");
+    results.rows().map(|hit| hit.bug.summary.clone()).collect()
+}
+
+fn result_ids(model: &Model) -> Vec<String> {
+    let results = model.results.as_ref().expect("a results screen");
+    results.rows().map(|hit| hit.bug.id.to_string()).collect()
+}
+
+// --- the Done when list ----------------------------------------------------
+
+#[tokio::test]
+async fn searching_a_bug_id_opens_it() {
+    for input in ["bsc#1000001", "boo#1000001", "bnc#1000001", "1000001"] {
+        let model = searched(input).await;
+        assert_eq!(model.screen(), Screen::Details, "{input}");
+        let shown = screen(&model, 100, 30);
+        assert!(shown.contains("Bug bsc#1000001"), "{input}");
+        assert!(shown.contains("curl: crash on HTTP/2 upgrade"), "{input}");
+    }
+}
+
+#[tokio::test]
+async fn an_email_lists_bugs_with_the_matched_roles() {
+    let model = searched("alice@example.com").await;
+    assert_eq!(model.screen(), Screen::Results);
+    let shown = screen(&model, 120, 30);
+    assert!(shown.contains("Bugs (15)"));
+    assert!(shown.contains("Role"), "the Role column is missing");
+    assert!(shown.contains("assignee") && shown.contains("reporter"));
+    // One Bug where the person has every Role.
+    assert!(shown.contains("assignee+3"));
+    // Every listed Bug has at least one Role.
+    let results = model.results.as_ref().unwrap();
+    assert!(results.rows().all(|hit| !hit.roles.is_empty()));
+}
+
+#[tokio::test]
+async fn keywords_list_the_matching_bugs() {
+    let model = searched("curl").await;
+    assert_eq!(model.screen(), Screen::Results);
+    assert!(screen(&model, 120, 30).contains("Bugs (4)"));
+    let summaries = result_summaries(&model);
+    assert_eq!(summaries.len(), 4);
+    assert!(summaries.iter().all(|s| s.to_lowercase().contains("curl")));
+    // No Role column: nobody was searched for.
+    assert!(!model.results.as_ref().unwrap().show_roles);
+}
+
+#[tokio::test]
+async fn filter_narrows_the_listed_bugs_and_esc_brings_them_back() {
+    let mut model = searched("alice@example.com").await;
+    drive(&mut model, [press(KeyCode::Char('/'))]).await;
+    drive(&mut model, typing("curl")).await;
+    check_invariants(&model);
+    let narrowed = result_summaries(&model);
+    assert_eq!(narrowed.len(), 4);
+    assert!(narrowed.iter().all(|s| s.to_lowercase().contains("curl")));
+    assert!(screen(&model, 120, 30).contains("Bugs (4 of 15)"));
+
+    drive(&mut model, [enter(), esc()]).await;
+    assert!(screen(&model, 120, 30).contains("Bugs (15)"));
+    check_invariants(&model);
+}
+
+#[tokio::test]
+async fn sort_orders_the_list_and_shows_the_arrow() {
+    let mut model = searched("alice@example.com").await;
+    let by_date = result_ids(&model);
+    assert!(screen(&model, 130, 30).contains("Updated ▼"));
+
+    // The next column is the Bug ID; the list is then in ID order.
+    drive(&mut model, [press(KeyCode::Char('s'))]).await;
+    let by_id = result_ids(&model);
+    let mut expected = by_id.clone();
+    expected.sort();
+    expected.reverse();
+    assert_eq!(by_id, expected, "descending by ID");
+    assert_ne!(by_id, by_date);
+    assert!(screen(&model, 130, 30).contains("Bug ▼"));
+
+    // S reverses it.
+    let shift_s = ratatui::crossterm::event::KeyEvent::new(
+        KeyCode::Char('S'),
+        ratatui::crossterm::event::KeyModifiers::SHIFT,
+    );
+    drive(&mut model, [Msg::Key(shift_s)]).await;
+    let ascending = result_ids(&model);
+    assert_eq!(ascending, expected.into_iter().rev().collect::<Vec<_>>());
+    assert!(screen(&model, 130, 30).contains("Bug ▲"));
+    check_invariants(&model);
+}
+
+#[tokio::test]
+async fn split_by_groups_the_list_and_capital_b_ungroups_it() {
+    let mut model = searched("alice@example.com").await;
+    drive(&mut model, [press(KeyCode::Char('b'))]).await;
+    let shown = screen(&model, 120, 36);
+    assert!(shown.contains("Bugs (15) · by Status"));
+    for group in ["IN_PROGRESS (4)", "NEEDINFO (2)", "NEW (4)", "RESOLVED (4)"]
+    {
+        assert!(shown.contains(&format!("── {group}")), "{group}");
+    }
+    check_invariants(&model);
+
+    drive(&mut model, [press(KeyCode::Char('B'))]).await;
+    let shown = screen(&model, 120, 36);
+    // The panel borders are drawn with `──`; a heading is `── NAME (n)`.
+    assert!(!shown.contains("· by"));
+    assert!(!shown.contains("── NEW") && !shown.contains("── RESOLVED"));
+    check_invariants(&model);
+}
+
+// --- a whole session -------------------------------------------------------
+
+#[tokio::test]
+async fn a_whole_session_from_search_to_quit() {
+    let mut model = Model::new();
+    let steps: Vec<(&str, Vec<Msg>)> = vec![
+        ("search an email", {
+            let mut keys = typing("alice@example.com");
+            keys.push(enter());
+            keys
+        }),
+        ("filter", {
+            let mut keys = vec![press(KeyCode::Char('/'))];
+            keys.extend(typing("zyp"));
+            keys.push(enter());
+            keys
+        }),
+        ("split", vec![press(KeyCode::Char('b'))]),
+        ("sort", vec![press(KeyCode::Char('s'))]),
+        ("switch panel", vec![press(KeyCode::Tab)]),
+        ("scroll the preview", vec![press(KeyCode::Char('j'))]),
+        ("hide the preview", vec![press(KeyCode::Char('p'))]),
+        ("open the Bug", vec![enter()]),
+        ("page down", vec![press(KeyCode::PageDown)]),
+        ("help", vec![press(KeyCode::F(1))]),
+        ("close the help", vec![esc()]),
+        ("back to the list", vec![esc()]),
+        ("remove the filter", vec![esc()]),
+        ("back to the search", vec![esc()]),
+    ];
+    for (name, msgs) in steps {
+        drive(&mut model, msgs).await;
+        check_invariants(&model);
+        // Every step leaves a screen that can be drawn at any size.
+        for (w, h) in [(120, 36), (80, 24), (40, 12)] {
+            screen(&model, w, h);
+        }
+        assert!(!model.should_quit, "quit too early at: {name}");
+    }
+    assert_eq!(model.screen(), Screen::Search);
+    // The search text is still there to edit.
+    assert_eq!(model.search.input.text(), "alice@example.com");
+    drive(&mut model, [esc()]).await;
+    assert!(model.should_quit);
+}
+
+// --- error states ----------------------------------------------------------
+
+#[tokio::test]
+async fn a_bug_that_does_not_exist_is_an_error_in_the_bar() {
+    let model = searched("bsc#1000098").await;
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(bar_text(&model), "Error: bsc#1000098 not found");
+    insta::assert_snapshot!(screen(&model, 80, 24));
+}
+
+/// The left of the bar, without the right side (`F1 help`, ...).
+fn bar_text(model: &Model) -> String {
+    let row = bar(model);
+    row.strip_suffix("F1 help")
+        .unwrap_or(&row)
+        .trim_end()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_private_bug_is_not_authorised() {
+    let model = searched("bsc#1000099").await;
+    assert_eq!(
+        bar_text(&model),
+        "Error: not authorised: bsc#1000099 is private"
+    );
+}
+
+#[tokio::test]
+async fn a_tracker_that_is_not_configured_is_named() {
+    for (input, prefix) in [("jsc#PED-1", "jsc"), ("gh#owner/repo#3", "gh")] {
+        let model = searched(input).await;
+        assert_eq!(
+            bar_text(&model),
+            format!("Error: no Bug Tracker configured for `{prefix}`"),
+            "{input}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_tracker_that_is_down_is_an_error_not_an_empty_list() {
+    let tracker = FakeBugTracker::bundled();
+    tracker.faults().fail_with(AppError::Unreachable {
+        service: "fake bugzilla".into(),
+        reason: "injected".into(),
+    });
+    let app = test_app_with(tracker);
+    let mut model = Model::new();
+    drive_with(
+        &app,
+        &mut model,
+        typing("curl").into_iter().chain([enter()]),
+    )
+    .await;
+    check_invariants(&model);
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(
+        bar_text(&model),
+        "Error: fake bugzilla is unreachable: injected"
+    );
+    // The text is kept, to try again.
+    assert_eq!(model.search.input.text(), "curl");
+    insta::assert_snapshot!(screen(&model, 80, 24));
+}
+
+#[tokio::test]
+async fn a_blank_search_only_explains() {
+    let mut model = Model::new();
+    drive(&mut model, [enter()]).await;
+    assert_eq!(
+        bar_text(&model),
+        "Type a Bug ID, an email or keywords first"
+    );
+}
+
+#[tokio::test]
+async fn a_bug_whose_comments_cannot_be_fetched_says_why_in_the_preview() {
+    let tracker = FakeBugTracker::bundled();
+    let faults = tracker.faults().clone();
+    let app = test_app_with(tracker);
+    let mut model = Model::new();
+
+    // The search works; then the tracker goes down before the Comments.
+    let mut follow_up = Vec::new();
+    for msg in typing("curl").into_iter().chain([enter()]) {
+        for command in update(&mut model, msg) {
+            let event = app.handle(command).await;
+            follow_up.extend(update(&mut model, Msg::App(event)));
+        }
+    }
+    assert!(!follow_up.is_empty(), "the first Bug should be fetched");
+    faults.fail_with(AppError::Unreachable {
+        service: "fake bugzilla".into(),
+        reason: "injected".into(),
+    });
+    for command in follow_up {
+        let event = app.handle(command).await;
+        update(&mut model, Msg::App(event));
+    }
+
+    check_invariants(&model);
+    assert!(!model.is_loading());
+    let shown = screen(&model, 120, 30);
+    // The preview is narrow, so the sentence wraps over several lines.
+    assert!(shown.contains("Comments unavailable:"));
+    assert!(shown.contains("unreachable"));
+    assert!(!shown.contains("loading"));
+    insta::assert_snapshot!(shown);
+}
+
+// --- empty states ----------------------------------------------------------
+
+#[tokio::test]
+async fn a_search_with_no_hit_says_so_and_stays_on_the_search_screen() {
+    let model = searched("zzzunmatched").await;
+    assert_eq!(model.screen(), Screen::Search);
+    assert!(model.results.is_none());
+    assert_eq!(bar_text(&model), "0 Bugs found");
+    insta::assert_snapshot!(screen(&model, 80, 24));
+}
+
+#[tokio::test]
+async fn a_bug_without_comments_or_activity_is_shown_whole() {
+    let mut model = searched("bsc#1000001").await;
+    let id = model.details.as_ref().unwrap().bug_id.clone();
+    let bug = model.bugs.get_mut(&id).expect("the Bug was fetched");
+    bug.comments.clear();
+    bug.activity.clear();
+    bug.cc.clear();
+    bug.cves.clear();
+    bug.extra.clear();
+    let shown = screen(&model, 100, 40);
+    assert!(shown.contains("Comments (0)") && shown.contains("Activity (0)"));
+    check_invariants(&model);
+}
+
+// --- wide characters -------------------------------------------------------
+
+#[tokio::test]
+async fn wide_and_mixed_scripts_are_laid_out_by_their_width() {
+    // bsc#1000014: Cyrillic, Japanese, emoji, Arabic and Chinese.
+    let mut model = searched("日本語").await;
+    assert_eq!(model.screen(), Screen::Results);
+    let shown = screen(&model, 100, 24);
+    assert!(shown.contains("日本語ファイル名"));
+    insta::assert_snapshot!("wide_results", shown);
+
+    drive(&mut model, [enter()]).await;
+    let shown = screen(&model, 100, 30);
+    assert!(shown.contains("Zażółć gęślą jaźń"));
+    insta::assert_snapshot!("wide_details", shown);
+    check_invariants(&model);
+}
+
+// --- hostile data ----------------------------------------------------------
+
+/// Nothing a Bug Tracker sends may reach the terminal as a control character
+/// or as a character that changes the text direction. This puts one of each
+/// in every field the screens show, then looks at every cell of every screen.
+#[tokio::test]
+async fn nothing_hostile_reaches_a_terminal_cell_on_any_screen() {
+    use b2p_app::domain::{
+        ActivityEntry, Bug, BugId, Comment, NeedinfoRequest, Openness, Status,
+    };
+    use jiff::Timestamp;
+    use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+
+    use crate::input::is_bidi_control;
+    use crate::testing::buffer_after;
+
+    const EVIL: &str = "evil\u{1b}[2J\u{7}\u{202e}rev\u{2066}x\u{2028}y\u{0}";
+    let mut bug = Bug::new(
+        BugId::Bugzilla(7),
+        format!("summary {EVIL}"),
+        Status::new(format!("ST{EVIL}"), Openness::Open),
+    );
+    bug.resolution = Some(EVIL.into());
+    bug.priority = Some(format!("P2 - {EVIL}"));
+    bug.severity = Some(EVIL.into());
+    bug.assignee = Some(EVIL.into());
+    bug.reporter = Some(EVIL.into());
+    bug.cc = vec![EVIL.into()];
+    bug.needinfo = vec![NeedinfoRequest {
+        requestee: EVIL.into(),
+        requester: EVIL.into(),
+        date: Timestamp::UNIX_EPOCH,
+    }];
+    bug.comments = vec![
+        Comment {
+            number: 0,
+            author: EVIL.into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: format!("text {EVIL} {EVIL}"),
+            private: true,
+            replies_to: None,
+        },
+        Comment {
+            number: 1,
+            author: EVIL.into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: EVIL.into(),
+            private: false,
+            replies_to: Some(0),
+        },
+    ];
+    bug.activity = vec![ActivityEntry {
+        who: EVIL.into(),
+        when: Timestamp::UNIX_EPOCH,
+        field: EVIL.into(),
+        old: EVIL.into(),
+        new: EVIL.into(),
+    }];
+    bug.extra.insert(EVIL.into(), EVIL.into());
+
+    let app = test_app_with(FakeBugTracker::new("hostile", vec![bug], vec![]));
+    let mut model = Model::new();
+
+    // Every cell of the screen must be free of control and direction chars.
+    let check = |model: &Model, what: &str| {
+        for (w, h) in [(120, 40), (80, 24), (30, 10)] {
+            let buffer = buffer_after(w, h, |f| view(model, f));
+            for cell in buffer.content() {
+                let bad = cell
+                    .symbol()
+                    .chars()
+                    .any(|c| c.is_control() || is_bidi_control(c));
+                assert!(!bad, "{what} at {w}x{h}: {:?}", cell.symbol());
+            }
+        }
+    };
+
+    drive_with(
+        &app,
+        &mut model,
+        typing("summary").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results, "the Bug should be found");
+    check(&model, "results");
+
+    // Split by every field: the group headings show the values.
+    for _ in 0..6 {
+        drive_with(&app, &mut model, [press(KeyCode::Char('b'))]).await;
+        check(&model, "split");
+        check_invariants(&model);
+    }
+    // The filter box and the text of the filter.
+    drive_with(&app, &mut model, [press(KeyCode::Char('/'))]).await;
+    drive_with(&app, &mut model, typing("evil")).await;
+    check(&model, "filter");
+    drive_with(&app, &mut model, [enter()]).await;
+
+    // The details, scrolled through, and the help.
+    drive_with(&app, &mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+    for key in [KeyCode::Char('g'), KeyCode::PageDown, KeyCode::Char('G')] {
+        drive_with(&app, &mut model, [press(key)]).await;
+        check(&model, "details");
+    }
+    drive_with(&app, &mut model, [press(KeyCode::F(1))]).await;
+    check(&model, "help");
+    drive_with(&app, &mut model, [esc()]).await;
+
+    // An error message built from server text, in the bar.
+    model.notice = Some(crate::model::Notice::error(EVIL));
+    check(&model, "error");
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    drive_with(&app, &mut model, [Msg::Key(ctrl_c)]).await;
+    assert!(model.should_quit);
+}

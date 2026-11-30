@@ -40,8 +40,8 @@ pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
 }
 
 fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
-    // Terminals that report key releases would otherwise act twice.
-    if key.kind != KeyEventKind::Press {
+    // A release would act a second time; a repeat (a held key) is a press.
+    if key.kind == KeyEventKind::Release {
         return Vec::new();
     }
     // A notice lasts until the next key press.
@@ -497,6 +497,19 @@ mod tests {
         release.kind = KeyEventKind::Release;
         update(&mut model, Msg::Key(release));
         assert_eq!(text(&model), "");
+    }
+
+    #[test]
+    fn a_held_key_repeats_like_a_press_and_only_a_release_is_ignored() {
+        let mut model = Model::new();
+        let mut repeat = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+        repeat.kind = KeyEventKind::Repeat;
+        update(&mut model, Msg::Key(repeat));
+        update(&mut model, Msg::Key(repeat));
+        assert_eq!(text(&model), "aa");
+        repeat.kind = KeyEventKind::Release;
+        update(&mut model, Msg::Key(repeat));
+        assert_eq!(text(&model), "aa");
     }
 
     // --- leaving -----------------------------------------------------
@@ -1369,148 +1382,5 @@ mod tests {
         assert!(!model.is_loading());
         update(&mut model, Msg::Tick);
         assert_eq!(model.spinner, 3, "stopped once everything arrived");
-    }
-
-    /// Tiny deterministic generator (an LCG): no `rand` dependency needed.
-    struct Lcg(u64);
-
-    impl Lcg {
-        fn next(&mut self) -> u64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            self.0 >> 33
-        }
-
-        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
-            let n = u64::try_from(items.len()).unwrap_or(1);
-            let i = usize::try_from(self.next() % n).unwrap_or(0);
-            items[i]
-        }
-    }
-
-    /// Plan, Slice 1: no panic on any key in any view. Feeds long random key
-    /// sequences, drawing the screen at several sizes along the way.
-    #[test]
-    fn random_key_sequences_never_panic() {
-        use crate::testing::render;
-        use crate::view::view;
-
-        let codes = [
-            KeyCode::Char('j'),
-            KeyCode::Char('k'),
-            KeyCode::Char('g'),
-            KeyCode::Char('G'),
-            KeyCode::Char('/'),
-            KeyCode::Char('?'),
-            KeyCode::Char(':'),
-            KeyCode::Char('r'),
-            KeyCode::Char('é'),
-            KeyCode::Enter,
-            KeyCode::Esc,
-            KeyCode::Tab,
-            KeyCode::BackTab,
-            KeyCode::Backspace,
-            KeyCode::Delete,
-            KeyCode::Up,
-            KeyCode::Down,
-            KeyCode::Left,
-            KeyCode::Right,
-            KeyCode::Home,
-            KeyCode::End,
-            KeyCode::PageUp,
-            KeyCode::PageDown,
-            KeyCode::F(5),
-            KeyCode::Char('q'),
-            KeyCode::Null,
-        ];
-        let mods = [
-            KeyModifiers::NONE,
-            KeyModifiers::SHIFT,
-            KeyModifiers::CONTROL,
-            KeyModifiers::ALT,
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-        ];
-        let sizes = [(80, 24), (20, 5), (1, 1), (120, 3)];
-
-        let mut rng = Lcg(42);
-        let mut model = Model::new();
-        for step in 0..20_000 {
-            let key = KeyEvent::new(rng.pick(&codes), rng.pick(&mods));
-            update(&mut model, Msg::Key(key));
-            if step % 97 == 0 {
-                let (w, h) = rng.pick(&sizes);
-                render(w, h, |f| view(&model, f));
-            }
-            if model.should_quit {
-                model = Model::new();
-            }
-        }
-    }
-
-    /// Same as above, on the results screen: random keys while a real list
-    /// is shown, drawing at several sizes along the way.
-    #[tokio::test]
-    async fn random_keys_on_the_results_screen_never_panic() {
-        use crate::testing::render;
-        use crate::view::view;
-
-        let codes = [
-            KeyCode::Char('j'),
-            KeyCode::Char('k'),
-            KeyCode::Char('g'),
-            KeyCode::Char('G'),
-            KeyCode::Char('s'),
-            KeyCode::Char('S'),
-            KeyCode::Char('/'),
-            KeyCode::Char('?'),
-            KeyCode::Char('r'),
-            KeyCode::Char('é'),
-            KeyCode::Enter,
-            KeyCode::Tab,
-            KeyCode::BackTab,
-            KeyCode::Backspace,
-            KeyCode::Up,
-            KeyCode::Down,
-            KeyCode::Left,
-            KeyCode::Right,
-            KeyCode::Home,
-            KeyCode::End,
-            KeyCode::PageUp,
-            KeyCode::PageDown,
-            KeyCode::F(5),
-            KeyCode::Null,
-        ];
-        let mods = [
-            KeyModifiers::NONE,
-            KeyModifiers::SHIFT,
-            KeyModifiers::CONTROL,
-            KeyModifiers::ALT,
-        ];
-        let sizes = [(120, 30), (80, 24), (40, 10), (1, 1), (200, 3), (6, 60)];
-
-        let (start, commands) = searched("a").await;
-        let mut start = start;
-        answer_all(&mut start, commands).await;
-
-        let mut rng = Lcg(7);
-        let mut model = start.clone();
-        for step in 0..20_000 {
-            let key = KeyEvent::new(rng.pick(&codes), rng.pick(&mods));
-            // Esc and q leave the screen; start again from the results.
-            let commands = update(&mut model, Msg::Key(key));
-            // Answer fetches now and then, as the application would.
-            if step % 5 == 0 {
-                answer_all(&mut model, commands).await;
-            }
-            if step % 61 == 0 {
-                let (w, h) = rng.pick(&sizes);
-                render(w, h, |f| view(&model, f));
-            }
-            if model.should_quit || model.screen() == Screen::Search {
-                model = start.clone();
-            }
-        }
     }
 }
