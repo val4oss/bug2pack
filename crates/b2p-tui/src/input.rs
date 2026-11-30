@@ -3,6 +3,15 @@
 /// The longest text the field accepts, in characters.
 const MAX_CHARS: usize = 512;
 
+/// Is `c` one of the Unicode characters that change the direction of the
+/// text around them (the embeddings, overrides and isolates)? A terminal
+/// obeys them, so a hostile text can use them to make what is shown differ
+/// from what is there (`txt.exe` shown as `exe.txt`).
+#[must_use]
+pub fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// A single-line text field. The cursor is a byte index that always sits on
 /// a character boundary, so every operation is safe on any Unicode text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,10 +45,14 @@ impl TextInput {
         self.text.is_empty()
     }
 
-    /// Insert `c` at the cursor. Control characters and anything beyond the
-    /// length limit are ignored.
+    /// Insert `c` at the cursor. Control characters, the characters that
+    /// change the text direction, and anything beyond the length limit are
+    /// ignored.
     pub fn insert(&mut self, c: char) {
-        if c.is_control() || self.text.chars().count() >= MAX_CHARS {
+        if c.is_control()
+            || is_bidi_control(c)
+            || self.text.chars().count() >= MAX_CHARS
+        {
             return;
         }
         self.text.insert(self.cursor, c);
@@ -176,6 +189,15 @@ mod tests {
         assert_eq!(i.before_cursor(), "abc");
         i.clear();
         assert!(i.is_empty() && i.before_cursor().is_empty());
+    }
+
+    #[test]
+    fn direction_overrides_are_ignored_but_ordinary_rtl_text_is_not() {
+        let i = input("a\u{202e}b\u{2066}c\u{202a}d\u{2069}e");
+        assert_eq!(i.text(), "abcde");
+        // Arabic and Hebrew letters are text, and are kept.
+        assert_eq!(input("שלום العربية").text(), "שלום العربية");
+        assert!(is_bidi_control('\u{202e}') && !is_bidi_control('א'));
     }
 
     #[test]

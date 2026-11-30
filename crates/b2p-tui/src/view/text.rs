@@ -3,6 +3,8 @@
 
 use ratatui::text::Line;
 
+use crate::input::is_bidi_control;
+
 /// Width of `text` in terminal columns: wide characters count for two.
 pub(super) fn width(text: &str) -> usize {
     Line::from(text).width()
@@ -11,8 +13,10 @@ pub(super) fn width(text: &str) -> usize {
 /// Make text from a Bug Tracker safe to draw.
 ///
 /// A Comment can contain escape sequences or other control characters that
-/// would corrupt the terminal: they become a visible `�`. A tab becomes four
-/// spaces; newlines are kept for [`wrap`] to handle.
+/// would corrupt the terminal, and characters that reverse the direction of
+/// the text around them: they become a visible `�`. A tab becomes four
+/// spaces; line and paragraph separators become newlines; newlines are kept
+/// for [`wrap`] to handle.
 pub(super) fn sanitize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -20,7 +24,8 @@ pub(super) fn sanitize(text: &str) -> String {
             '\n' => out.push('\n'),
             '\t' => out.push_str("    "),
             '\r' => {}
-            c if c.is_control() => out.push('\u{fffd}'),
+            '\u{2028}' | '\u{2029}' => out.push('\n'),
+            c if c.is_control() || is_bidi_control(c) => out.push('\u{fffd}'),
             c => out.push(c),
         }
     }
@@ -150,6 +155,23 @@ mod tests {
         let clean = sanitize(hostile);
         assert!(!clean.chars().any(|c| c.is_control() && c != '\n'));
         assert_eq!(clean, "ok\u{fffd}[31mred\u{fffd}\u{fffd}    tab\nnext");
+    }
+
+    #[test]
+    fn text_direction_overrides_cannot_reorder_what_is_shown() {
+        // "evil.txt" followed by an override that would show it as "txt.live".
+        let hostile = "invoice\u{202e}fdp.exe\u{202c} \u{2066}x\u{2069}";
+        let clean = sanitize(hostile);
+        assert_eq!(clean, "invoice\u{fffd}fdp.exe\u{fffd} \u{fffd}x\u{fffd}");
+        assert!(!clean.chars().any(is_bidi_control));
+        // Real right-to-left text is untouched.
+        assert_eq!(sanitize("שלום العربية"), "שלום العربية");
+    }
+
+    #[test]
+    fn line_and_paragraph_separators_become_newlines() {
+        assert_eq!(sanitize("a\u{2028}b\u{2029}c"), "a\nb\nc");
+        assert_eq!(one_line("a\u{2028}b"), "a b");
     }
 
     #[test]

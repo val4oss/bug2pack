@@ -215,6 +215,12 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     group. Package and Tag come with the Annotations (Slice 5).
   - `p` hides or shows the preview, `P` the list; one panel always stays.
     Without the list, `]` and `[` select the next and previous Bug.
+  - Text that comes from a Bug Tracker is made safe before it is drawn:
+    control characters and the characters that change the direction of the
+    text (U+202A to U+202E, U+2066 to U+2069) are shown as `�`, so a Comment
+    cannot move the terminal or make `txt.exe` look like `exe.txt`; line and
+    paragraph separators become newlines. This holds for every field, for
+    the names of groups, and for error messages in the status bar.
   - A Private Comment shows `[private]` first on its header line. Text from
     a Bug Tracker is sanitised: control characters are shown as `�`.
   - The selected row has an arrow and a very light background; the priority

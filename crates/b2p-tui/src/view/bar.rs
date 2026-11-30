@@ -8,6 +8,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 
 use super::spinner;
+use super::text::one_line;
 use crate::model::{Model, NoticeKind, Screen};
 
 /// The left part is never given less than this many columns; if the right
@@ -37,10 +38,12 @@ fn left_line(model: &Model) -> Line<'static> {
         return Line::from(format!("{} Searching…", spinner(model))).yellow();
     }
     if let Some(notice) = &model.notice {
+        // The text can come from a server (an error reason): make it safe.
+        let text = one_line(&notice.text);
         return match notice.kind {
-            NoticeKind::Info => Line::from(notice.text.clone()),
+            NoticeKind::Info => Line::from(text),
             NoticeKind::Error => {
-                Line::from(format!("Error: {}", notice.text)).red().bold()
+                Line::from(format!("Error: {text}")).red().bold()
             }
         };
     }
