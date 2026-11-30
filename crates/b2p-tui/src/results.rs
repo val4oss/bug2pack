@@ -6,6 +6,8 @@ use std::cmp::Ordering;
 use b2p_app::SearchHit;
 use b2p_app::domain::{Bug, BugId};
 
+use crate::input::TextInput;
+
 /// A column of the list, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
@@ -81,17 +83,103 @@ pub enum Panel {
     Preview,
 }
 
-/// The Bugs of a finished search, with the sort order and the selection.
+/// The field the list is split by: a display operation that groups the
+/// listed Bugs under headings. It is not a Group of the glossary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitBy {
+    /// The tracker's native Status.
+    Status,
+    /// The priority level (`P2`, not `P2 - High`).
+    Priority,
+    /// The severity.
+    Severity,
+    /// The assignee.
+    Assignee,
+    /// The reporter.
+    Reporter,
+}
+
+impl SplitBy {
+    /// Every field, in the order `b` cycles through them.
+    pub const ALL: [Self; 5] = [
+        Self::Status,
+        Self::Priority,
+        Self::Severity,
+        Self::Assignee,
+        Self::Reporter,
+    ];
+
+    /// The name shown in the list title.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Status => "Status",
+            Self::Priority => "Priority",
+            Self::Severity => "Severity",
+            Self::Assignee => "Assignee",
+            Self::Reporter => "Reporter",
+        }
+    }
+
+    /// The group a Bug belongs to; `None` when it has no value.
+    fn key(self, bug: &Bug) -> Option<String> {
+        let value = match self {
+            Self::Status => Some(bug.status.native()),
+            Self::Priority => bug
+                .priority
+                .as_deref()
+                .map(|p| p.split(" - ").next().unwrap_or(p)),
+            Self::Severity => bug.severity.as_deref(),
+            Self::Assignee => bug.assignee.as_deref(),
+            Self::Reporter => bug.reporter.as_deref(),
+        };
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    }
+}
+
+/// A row of the list as drawn: a heading when the list is split, or a Bug.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DisplayRow<'a> {
+    /// The heading of a group of Bugs.
+    Group {
+        /// The value shared by the group, or `(none)`.
+        label: String,
+        /// How many Bugs the group holds.
+        count: usize,
+    },
+    /// A Bug.
+    Bug {
+        /// The Bug and the Roles that matched.
+        hit: &'a SearchHit,
+        /// Whether it is the selected one.
+        selected: bool,
+    },
+}
+
+/// The Bugs of a finished search, with the filter, split, sort order and
+/// selection.
 #[derive(Debug, Clone)]
 pub struct ResultsState {
     hits: Vec<SearchHit>,
-    /// Indices into `hits`, in display order.
+    /// Indices into `hits` of the Bugs shown, in display order.
     order: Vec<usize>,
     /// Position of the selected Bug in `order`.
     selected: usize,
     sort: Sort,
+    split: Option<SplitBy>,
+    /// The filter text; the box is shown while `filtering`.
+    filter: TextInput,
+    /// Whether the filter box has the keyboard.
+    pub filtering: bool,
     /// The panel that has the focus.
     pub focus: Panel,
+    /// Whether the list panel is shown.
+    pub show_list: bool,
+    /// Whether the preview panel is shown.
+    pub show_preview: bool,
     /// Whether the Role that matched is shown (email searches).
     pub show_roles: bool,
     /// First row shown in the list. Remembered by the view so that the list
@@ -111,20 +199,31 @@ impl ResultsState {
             order: Vec::new(),
             selected: 0,
             sort: Sort::default(),
+            split: None,
+            filter: TextInput::new(),
+            filtering: false,
             focus: Panel::List,
+            show_list: true,
+            show_preview: true,
             show_roles,
             list_offset: Cell::new(0),
             preview_scroll: Cell::new(0),
             hits,
         };
-        state.resort();
+        state.rebuild();
         state
     }
 
-    /// How many Bugs are listed.
+    /// How many Bugs are listed, after the filter.
     #[must_use]
     pub fn len(&self) -> usize {
         self.order.len()
+    }
+
+    /// How many Bugs the search found, before the filter.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.hits.len()
     }
 
     /// Is the list empty?
@@ -139,9 +238,57 @@ impl ResultsState {
         self.sort
     }
 
+    /// The field the list is split by, if any.
+    #[must_use]
+    pub const fn split(&self) -> Option<SplitBy> {
+        self.split
+    }
+
+    /// The filter text.
+    #[must_use]
+    pub fn filter_text(&self) -> &str {
+        self.filter.text()
+    }
+
+    /// The filter box, to draw it and place the cursor.
+    #[must_use]
+    pub const fn filter_input(&self) -> &TextInput {
+        &self.filter
+    }
+
     /// The hits in display order.
     pub fn rows(&self) -> impl Iterator<Item = &SearchHit> {
         self.order.iter().map(|i| &self.hits[*i])
+    }
+
+    /// The rows as drawn: the Bugs, with a heading before each group when
+    /// the list is split.
+    #[must_use]
+    pub fn display_rows(&self) -> Vec<DisplayRow<'_>> {
+        let mut rows = Vec::with_capacity(self.order.len());
+        let mut current: Option<Option<String>> = None;
+        for (position, index) in self.order.iter().enumerate() {
+            let hit = &self.hits[*index];
+            if let Some(by) = self.split {
+                let key = by.key(&hit.bug);
+                if current.as_ref() != Some(&key) {
+                    let count = self.order[position..]
+                        .iter()
+                        .take_while(|j| by.key(&self.hits[**j].bug) == key)
+                        .count();
+                    rows.push(DisplayRow::Group {
+                        label: key.clone().unwrap_or_else(|| "(none)".into()),
+                        count,
+                    });
+                    current = Some(key);
+                }
+            }
+            rows.push(DisplayRow::Bug {
+                hit,
+                selected: position == self.selected,
+            });
+        }
+        rows
     }
 
     /// Position of the selected row.
@@ -179,13 +326,44 @@ impl ResultsState {
     /// Sort on the next column, keeping the selected Bug selected.
     pub fn sort_next_column(&mut self) {
         self.sort.column = self.sort.column.next();
-        self.resort();
+        self.rebuild();
     }
 
     /// Reverse the order, keeping the selected Bug selected.
     pub fn reverse_sort(&mut self) {
         self.sort.descending = !self.sort.descending;
-        self.resort();
+        self.rebuild();
+    }
+
+    /// Split by the next field; after the last one, stop splitting.
+    pub fn cycle_split(&mut self) {
+        self.split = match self.split {
+            None => Some(SplitBy::ALL[0]),
+            Some(by) => {
+                let at = SplitBy::ALL.iter().position(|b| *b == by);
+                at.and_then(|i| SplitBy::ALL.get(i + 1)).copied()
+            }
+        };
+        self.rebuild();
+    }
+
+    /// Stop splitting the list, whatever the current field.
+    pub fn clear_split(&mut self) {
+        self.split = None;
+        self.rebuild();
+    }
+
+    /// Edit the filter text; the list is filtered again at once.
+    pub fn edit_filter(&mut self, edit: impl FnOnce(&mut TextInput)) {
+        edit(&mut self.filter);
+        self.rebuild();
+    }
+
+    /// Remove the filter and close its box.
+    pub fn clear_filter(&mut self) {
+        self.filter.clear();
+        self.filtering = false;
+        self.rebuild();
     }
 
     /// Move the selection to `row` (clamped); `true` if it changed.
@@ -199,16 +377,78 @@ impl ResultsState {
         changed
     }
 
-    fn resort(&mut self) {
+    /// Recompute which Bugs are listed and in which order, after a change of
+    /// filter, split or sort. The selected Bug stays selected if it is still
+    /// listed; otherwise the first one is.
+    fn rebuild(&mut self) {
         let keep: Option<BugId> = self.selected_hit().map(|h| h.bug.id.clone());
-        let sort = self.sort;
-        let hits = &self.hits;
-        let mut order: Vec<usize> = (0..hits.len()).collect();
-        order.sort_by(|a, b| compare(sort, &hits[*a].bug, &hits[*b].bug));
+        let words: Vec<String> = self
+            .filter
+            .text()
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        let (sort, split, hits) = (self.sort, self.split, &self.hits);
+
+        let mut order: Vec<usize> = (0..hits.len())
+            .filter(|i| matches(&hits[*i].bug, &words))
+            .collect();
+        order.sort_by(|a, b| {
+            let (a, b) = (&hits[*a].bug, &hits[*b].bug);
+            let group = match split {
+                Some(by) => group_order(&by.key(a), &by.key(b)),
+                None => Ordering::Equal,
+            };
+            group.then_with(|| compare(sort, a, b))
+        });
         self.order = order;
+
         self.selected = keep
-            .and_then(|id| self.rows().position(|h| h.bug.id == id))
+            .as_ref()
+            .and_then(|id| self.rows().position(|h| &h.bug.id == id))
             .unwrap_or(0);
+        let now = self.selected_hit().map(|h| &h.bug.id);
+        if now != keep.as_ref() {
+            self.preview_scroll.set(0);
+        }
+        self.list_offset.set(0);
+    }
+}
+
+/// Does the Bug match every word of the filter, in any of the fields shown
+/// for it? Case is ignored.
+fn matches(bug: &Bug, words: &[String]) -> bool {
+    if words.is_empty() {
+        return true;
+    }
+    let mut text =
+        format!("{} {} {}", bug.id, bug.summary, bug.status.native());
+    let optional = [
+        &bug.resolution,
+        &bug.priority,
+        &bug.severity,
+        &bug.assignee,
+        &bug.reporter,
+    ];
+    for value in optional.into_iter().flatten() {
+        text.push(' ');
+        text.push_str(value);
+    }
+    for cve in &bug.cves {
+        text.push(' ');
+        text.push_str(&cve.to_string());
+    }
+    let text = text.to_lowercase();
+    words.iter().all(|word| text.contains(word.as_str()))
+}
+
+/// Order two groups by name; Bugs without a value come last.
+fn group_order(a: &Option<String>, b: &Option<String>) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) => a.cmp(b),
     }
 }
 
@@ -381,5 +621,230 @@ mod tests {
         s.preview_scroll.set(7);
         s.down();
         assert_eq!(s.preview_scroll.get(), 0);
+    }
+
+    // --- filter and split ------------------------------------------------
+
+    /// A hit with the fields the filter and the split look at.
+    fn full(
+        n: u64,
+        summary: &str,
+        status: &str,
+        priority: Option<&str>,
+        assignee: Option<&str>,
+    ) -> SearchHit {
+        let mut hit = hit(n, summary, Some(n));
+        hit.bug.status = Status::new(status, Openness::Open);
+        hit.bug.priority = priority.map(str::to_owned);
+        hit.bug.assignee = assignee.map(str::to_owned);
+        hit
+    }
+
+    fn bugs() -> ResultsState {
+        ResultsState::new(vec![
+            full(
+                1,
+                "curl: crash on upgrade",
+                "NEW",
+                Some("P3 - Medium"),
+                Some("a@x.org"),
+            ),
+            full(
+                2,
+                "openssl: CVE fix",
+                "IN_PROGRESS",
+                Some("P1 - Urgent"),
+                Some("b@x.org"),
+            ),
+            full(3, "curl: proxy overflow", "NEW", Some("P1 - Urgent"), None),
+            full(4, "zypper: dup", "RESOLVED", None, Some("a@x.org")),
+        ])
+    }
+
+    fn filtered(state: &mut ResultsState, text: &str) {
+        state.edit_filter(|input| {
+            input.clear();
+            text.chars().for_each(|c| input.insert(c));
+        });
+    }
+
+    #[test]
+    fn the_filter_keeps_the_bugs_matching_every_word() {
+        let mut s = bugs();
+        filtered(&mut s, "curl");
+        assert_eq!(ids(&s), [3, 1]);
+        filtered(&mut s, "curl new");
+        assert_eq!(ids(&s), [3, 1]);
+        filtered(&mut s, "curl overflow");
+        assert_eq!(ids(&s), [3]);
+        filtered(&mut s, "zzz");
+        assert!(s.is_empty() && s.selected_hit().is_none());
+        assert_eq!((s.len(), s.total()), (0, 4));
+    }
+
+    #[test]
+    fn the_filter_ignores_case_and_looks_in_every_shown_field() {
+        let mut s = bugs();
+        for (text, expected) in [
+            ("CURL", vec![3, 1]),
+            ("bsc#1000002", vec![]),
+            ("bsc#2", vec![2]),
+            ("in_progress", vec![2]),
+            ("p1", vec![3, 2]),
+            ("B@X.ORG", vec![2]),
+            ("   ", vec![4, 3, 2, 1]),
+        ] {
+            filtered(&mut s, text);
+            assert_eq!(ids(&s), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn clearing_the_filter_restores_every_bug() {
+        let mut s = bugs();
+        filtered(&mut s, "curl");
+        s.filtering = true;
+        s.clear_filter();
+        assert!(!s.filtering && s.filter_text().is_empty());
+        assert_eq!(ids(&s), [4, 3, 2, 1]);
+    }
+
+    #[test]
+    fn the_selection_stays_on_its_bug_while_it_matches() {
+        let mut s = bugs();
+        s.bottom(); // bsc#1
+        filtered(&mut s, "curl");
+        assert_eq!(
+            s.selected_hit().map(|h| h.bug.id.clone()),
+            Some(BugId::Bugzilla(1))
+        );
+        assert_eq!(s.selected(), 1);
+        // Filtered out: the first remaining Bug is selected, and the
+        // preview starts from its top.
+        s.preview_scroll.set(5);
+        filtered(&mut s, "zypper");
+        assert_eq!(ids(&s), [4]);
+        assert_eq!(s.selected(), 0);
+        assert_eq!(s.preview_scroll.get(), 0);
+    }
+
+    #[test]
+    fn splitting_groups_the_bugs_and_keeps_the_sort_inside_a_group() {
+        let mut s = bugs();
+        s.cycle_split();
+        assert_eq!(s.split(), Some(SplitBy::Status));
+        // Groups by name: IN_PROGRESS, NEW, RESOLVED; most recent first.
+        assert_eq!(ids(&s), [2, 3, 1, 4]);
+        let labels: Vec<String> = s
+            .display_rows()
+            .iter()
+            .map(|row| match row {
+                DisplayRow::Group { label, count } => {
+                    format!("[{label} {count}]")
+                }
+                DisplayRow::Bug { hit, .. } => hit.bug.summary.clone(),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "[IN_PROGRESS 1]",
+                "openssl: CVE fix",
+                "[NEW 2]",
+                "curl: proxy overflow",
+                "curl: crash on upgrade",
+                "[RESOLVED 1]",
+                "zypper: dup",
+            ]
+        );
+    }
+
+    #[test]
+    fn bugs_without_a_value_form_the_last_group() {
+        let mut s = bugs();
+        s.cycle_split(); // Status
+        s.cycle_split(); // Priority
+        assert_eq!(s.split(), Some(SplitBy::Priority));
+        let heads: Vec<String> = s
+            .display_rows()
+            .iter()
+            .filter_map(|row| match row {
+                DisplayRow::Group { label, count } => {
+                    Some(format!("{label}:{count}"))
+                }
+                DisplayRow::Bug { .. } => None,
+            })
+            .collect();
+        // Priority is split by level (P1), not by its full name.
+        assert_eq!(heads, ["P1:2", "P3:1", "(none):1"]);
+    }
+
+    #[test]
+    fn the_split_cycles_through_every_field_and_stops() {
+        let mut s = bugs();
+        for by in SplitBy::ALL {
+            s.cycle_split();
+            assert_eq!(s.split(), Some(by));
+        }
+        s.cycle_split();
+        assert_eq!(s.split(), None);
+        // Not split: no headings, one row per Bug.
+        assert_eq!(s.display_rows().len(), 4);
+    }
+
+    #[test]
+    fn clearing_the_split_works_from_any_field_and_restores_the_order() {
+        let mut s = bugs();
+        let plain = ids(&s);
+        s.clear_split(); // nothing to clear: harmless
+        assert_eq!(s.split(), None);
+        for _ in 0..3 {
+            s.cycle_split();
+        }
+        assert_eq!(s.split(), Some(SplitBy::Severity));
+        s.clear_split();
+        assert_eq!(s.split(), None);
+        assert_eq!(ids(&s), plain);
+        assert_eq!(s.display_rows().len(), plain.len());
+        // Splitting again starts from the first field.
+        s.cycle_split();
+        assert_eq!(s.split(), Some(SplitBy::Status));
+    }
+
+    #[test]
+    fn splitting_keeps_the_selected_bug() {
+        let mut s = bugs();
+        s.down(); // second in the default order: bsc#3
+        let before = s.selected_hit().map(|h| h.bug.id.clone());
+        s.cycle_split();
+        assert_eq!(s.selected_hit().map(|h| h.bug.id.clone()), before);
+        let rows = s.display_rows();
+        let marked: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                matches!(r, DisplayRow::Bug { selected: true, .. })
+            })
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(marked.len(), 1);
+    }
+
+    #[test]
+    fn filter_and_split_work_together_and_headings_follow_the_filter() {
+        let mut s = bugs();
+        s.cycle_split();
+        filtered(&mut s, "curl");
+        let rows = s.display_rows();
+        assert_eq!(rows.len(), 3); // one heading (NEW) and two Bugs
+        assert!(matches!(&rows[0], DisplayRow::Group { count: 2, .. }));
+    }
+
+    #[test]
+    fn an_empty_list_has_no_rows_at_all() {
+        let mut s = ResultsState::new(Vec::new());
+        s.cycle_split();
+        assert!(s.display_rows().is_empty());
+        filtered(&mut s, "x");
     }
 }

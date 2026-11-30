@@ -8,6 +8,7 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
 };
 
+use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{Model, Notice, Screen};
 use crate::results::{Panel, ResultsState};
@@ -71,38 +72,129 @@ fn on_search_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     Vec::new()
 }
 
-/// Keys on the results screen: the key bindings apply directly.
+/// Keys on the results screen: the key bindings apply directly, except while
+/// the filter box is open, when printable keys are typed in it.
 fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    if model.results.as_ref().is_some_and(|r| r.filtering) {
+        return on_filter_key(model, key);
+    }
     let Some(action) = model.keymap.action(key) else {
+        return Vec::new();
+    };
+    let Some(results) = model.results.as_mut() else {
         return Vec::new();
     };
     match action {
         Action::Quit => model.should_quit = true,
+        // Esc first removes the filter; only then does it leave the screen.
+        Action::Back if !results.filter_text().is_empty() => {
+            results.clear_filter();
+        }
         Action::Back => model.back(),
         Action::Up | Action::Down | Action::Top | Action::Bottom => {
             return move_selection(model, action);
         }
+        Action::NextBug => {
+            return select_other(model, ResultsState::down);
+        }
+        Action::PrevBug => {
+            return select_other(model, ResultsState::up);
+        }
         Action::NextPanel => {
-            if let Some(results) = model.results.as_mut() {
+            if results.show_list && results.show_preview {
                 results.focus = match results.focus {
                     Panel::List => Panel::Preview,
                     Panel::Preview => Panel::List,
                 };
             }
         }
-        Action::Sort => {
-            if let Some(results) = model.results.as_mut() {
-                results.sort_next_column();
-            }
+        Action::Sort => results.sort_next_column(),
+        Action::ReverseSort => results.reverse_sort(),
+        Action::SplitBy => results.cycle_split(),
+        Action::ClearSplit => results.clear_split(),
+        Action::Filter => {
+            // The filter box is part of the list: show the list first.
+            results.show_list = true;
+            results.focus = Panel::List;
+            results.filtering = true;
         }
-        Action::ReverseSort => {
-            if let Some(results) = model.results.as_mut() {
-                results.reverse_sort();
+        Action::TogglePreview | Action::ToggleList => {
+            let done = toggle_panel(results, action == Action::ToggleList);
+            if !done {
+                model.notice = Some(Notice::info("One panel must stay shown"));
             }
         }
         _ => {}
     }
-    Vec::new()
+    // Sorting, splitting and filtering can change the selected Bug.
+    request_details(model)
+}
+
+/// Show or hide a panel; `false` if that would hide both.
+fn toggle_panel(results: &mut ResultsState, list: bool) -> bool {
+    let (this, other) = if list {
+        (&mut results.show_list, results.show_preview)
+    } else {
+        (&mut results.show_preview, results.show_list)
+    };
+    if *this && !other {
+        return false;
+    }
+    *this = !*this;
+    // The focus never stays on a hidden panel.
+    if !results.show_list {
+        results.focus = Panel::Preview;
+        results.filtering = false;
+    } else if !results.show_preview {
+        results.focus = Panel::List;
+    }
+    true
+}
+
+/// Move to the next or previous Bug whichever panel has the focus.
+fn select_other(
+    model: &mut Model,
+    step: fn(&mut ResultsState) -> bool,
+) -> Vec<Command> {
+    if let Some(results) = model.results.as_mut() {
+        step(results);
+    }
+    request_details(model)
+}
+
+/// Keys while the filter box is open. Printable keys are typed; Up and Down
+/// still move the selection; Enter keeps the filter and Esc removes it.
+fn on_filter_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let Some(results) = model.results.as_mut() else {
+        return Vec::new();
+    };
+    match key.code {
+        KeyCode::Char('c') if ctrl => model.should_quit = true,
+        KeyCode::Char(c) if !ctrl && !alt => {
+            results.edit_filter(|input| input.insert(c));
+        }
+        KeyCode::Char('u') if ctrl => results.edit_filter(TextInput::clear),
+        KeyCode::Char('a') if ctrl => results.edit_filter(TextInput::home),
+        KeyCode::Char('e') if ctrl => results.edit_filter(TextInput::end),
+        KeyCode::Left => results.edit_filter(TextInput::left),
+        KeyCode::Right => results.edit_filter(TextInput::right),
+        KeyCode::Home => results.edit_filter(TextInput::home),
+        KeyCode::End => results.edit_filter(TextInput::end),
+        KeyCode::Backspace => results.edit_filter(TextInput::backspace),
+        KeyCode::Delete => results.edit_filter(TextInput::delete),
+        KeyCode::Up => {
+            results.up();
+        }
+        KeyCode::Down => {
+            results.down();
+        }
+        KeyCode::Enter => results.filtering = false,
+        KeyCode::Esc => results.clear_filter(),
+        _ => {}
+    }
+    request_details(model)
 }
 
 /// Move the selection in the list, or scroll the preview, depending on
@@ -474,7 +566,7 @@ mod tests {
 
     use b2p_app::domain::BugId;
 
-    use crate::results::{Column, Panel};
+    use crate::results::{Column, Panel, ResultsState, SplitBy};
     use crate::testing::{answer_all, searched};
 
     fn open_bug_ids(commands: &[Command]) -> Vec<BugId> {
@@ -668,6 +760,259 @@ mod tests {
         update(&mut model, press(KeyCode::Char('q')));
         assert_eq!(model.screen(), Screen::Search);
         assert_eq!(model.search.input.text(), "curl");
+    }
+
+    // --- filter, split and panels ------------------------------------
+
+    fn results(model: &Model) -> &ResultsState {
+        model.results.as_ref().unwrap()
+    }
+
+    fn listed(model: &Model) -> Vec<String> {
+        results(model)
+            .rows()
+            .map(|h| h.bug.id.to_string())
+            .collect()
+    }
+
+    /// A model on the results screen of an email search (15 Bugs).
+    async fn on_results() -> Model {
+        let (mut model, commands) = searched("alice@example.com").await;
+        answer_all(&mut model, commands).await;
+        model
+    }
+
+    #[tokio::test]
+    async fn slash_opens_the_filter_and_typing_narrows_the_list_live() {
+        let mut model = on_results().await;
+        let all = results(&model).len();
+        update(&mut model, press(KeyCode::Char('/')));
+        assert!(results(&model).filtering);
+
+        // `q`, `j` and `s` are typed here, not taken as key bindings.
+        type_text(&mut model, "zypper");
+        assert_eq!(results(&model).filter_text(), "zypper");
+        assert_eq!(listed(&model), ["bsc#1000020", "bsc#1000006"]);
+        assert_eq!(model.screen(), Screen::Results);
+
+        type_text(&mut model, " dup");
+        assert_eq!(listed(&model), ["bsc#1000006"]);
+        update(&mut model, press(KeyCode::Backspace));
+        assert_eq!(results(&model).filter_text(), "zypper du");
+        assert_eq!(results(&model).total(), all);
+    }
+
+    #[tokio::test]
+    async fn the_filter_never_asks_the_bug_tracker_for_a_list() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        for c in "systemd".chars() {
+            let commands = update(&mut model, press(KeyCode::Char(c)));
+            assert!(
+                commands
+                    .iter()
+                    .all(|c| matches!(c, Command::OpenBug { .. })),
+                "{commands:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_selection_caused_by_the_filter_fetches_that_bug() {
+        let mut model = on_results().await;
+        // bsc#1000020 was not selected, so its Comments are not loaded.
+        let wanted = BugId::Bugzilla(1_000_020);
+        assert!(!model.bugs.contains_key(&wanted));
+        update(&mut model, press(KeyCode::Char('/')));
+
+        let mut fetched = Vec::new();
+        for c in "zypper: ps".chars() {
+            let commands = update(&mut model, press(KeyCode::Char(c)));
+            fetched.extend(open_bug_ids(&commands));
+        }
+        assert_eq!(listed(&model), ["bsc#1000020"]);
+        // Fetched once, however many keys it took to select it.
+        assert_eq!(fetched.iter().filter(|id| **id == wanted).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn enter_keeps_the_filter_and_esc_removes_it_before_leaving() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_text(&mut model, "curl");
+        update(&mut model, press(KeyCode::Enter));
+        let r = results(&model);
+        assert!(!r.filtering);
+        assert_eq!(r.filter_text(), "curl");
+
+        // Keys are bindings again: j moves, q does not type.
+        update(&mut model, press(KeyCode::Char('j')));
+        assert_eq!(results(&model).filter_text(), "curl");
+
+        // First Esc removes the filter, the second goes back.
+        update(&mut model, press(KeyCode::Esc));
+        assert_eq!(model.screen(), Screen::Results);
+        assert!(results(&model).filter_text().is_empty());
+        assert_eq!(results(&model).len(), results(&model).total());
+        update(&mut model, press(KeyCode::Esc));
+        assert_eq!(model.screen(), Screen::Search);
+    }
+
+    #[tokio::test]
+    async fn esc_in_the_filter_box_clears_and_closes_it() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_text(&mut model, "curl");
+        update(&mut model, press(KeyCode::Esc));
+        let r = results(&model);
+        assert!(!r.filtering && r.filter_text().is_empty());
+        assert_eq!(model.screen(), Screen::Results);
+    }
+
+    #[tokio::test]
+    async fn arrows_move_the_selection_while_typing_a_filter() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_text(&mut model, "curl");
+        let before = results(&model).selected();
+        let commands = update(&mut model, press(KeyCode::Down));
+        assert_eq!(results(&model).selected(), before + 1);
+        assert!(commands.len() <= 1);
+        update(&mut model, press(KeyCode::Up));
+        assert_eq!(results(&model).selected(), before);
+        assert_eq!(results(&model).filter_text(), "curl");
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_quits_even_in_the_filter_box() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        update(&mut model, ctrl('c'));
+        assert!(model.should_quit);
+    }
+
+    #[tokio::test]
+    async fn a_filter_matching_nothing_leaves_an_empty_safe_list() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_text(&mut model, "zzzzz");
+        assert!(results(&model).is_empty());
+        for code in [KeyCode::Down, KeyCode::Up, KeyCode::Enter] {
+            update(&mut model, press(code));
+        }
+        for c in ['j', 'k', 'G', 'g', 's', 'b', 'p', 'p', '[', ']'] {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+    }
+
+    #[tokio::test]
+    async fn b_cycles_the_split_and_keeps_the_selected_bug() {
+        let mut model = on_results().await;
+        let selected = selected_id(&model);
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            update(&mut model, press(KeyCode::Char('b')));
+            seen.push(results(&model).split());
+            assert_eq!(selected_id(&model), selected);
+        }
+        let expected: Vec<_> = SplitBy::ALL
+            .iter()
+            .map(|by| Some(*by))
+            .chain([None])
+            .collect();
+        assert_eq!(seen, expected);
+    }
+
+    #[tokio::test]
+    async fn shift_b_removes_the_split_in_one_key() {
+        let mut model = on_results().await;
+        let selected = selected_id(&model);
+        for _ in 0..3 {
+            update(&mut model, press(KeyCode::Char('b')));
+        }
+        assert_eq!(results(&model).split(), Some(SplitBy::Severity));
+        // Terminals send `B` with or without the shift flag.
+        let shift_b = KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT);
+        update(&mut model, Msg::Key(shift_b));
+        assert_eq!(results(&model).split(), None);
+        assert_eq!(selected_id(&model), selected);
+        // Nothing to remove any more: the key is harmless.
+        update(&mut model, press(KeyCode::Char('B')));
+        assert_eq!(results(&model).split(), None);
+        // `b` starts again from the first field.
+        update(&mut model, press(KeyCode::Char('b')));
+        assert_eq!(results(&model).split(), Some(SplitBy::Status));
+    }
+
+    #[tokio::test]
+    async fn p_hides_the_preview_and_shows_it_again() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(results(&model).focus, Panel::Preview);
+
+        update(&mut model, press(KeyCode::Char('p')));
+        let r = results(&model);
+        assert!(!r.show_preview && r.show_list);
+        assert_eq!(r.focus, Panel::List, "the focus leaves the hidden panel");
+        // Tab has nowhere to go while one panel is hidden.
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(results(&model).focus, Panel::List);
+
+        update(&mut model, press(KeyCode::Char('p')));
+        assert!(results(&model).show_preview);
+    }
+
+    #[tokio::test]
+    async fn the_last_shown_panel_cannot_be_hidden() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('p'))); // preview hidden
+        update(&mut model, press(KeyCode::Char('P'))); // would hide both
+        let r = results(&model);
+        assert!(r.show_list && !r.show_preview);
+        assert_eq!(
+            model.notice,
+            Some(Notice::info("One panel must stay shown"))
+        );
+
+        // Same the other way round.
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('P'))); // list hidden
+        let r = results(&model);
+        assert!(!r.show_list && r.show_preview);
+        assert_eq!(r.focus, Panel::Preview);
+        update(&mut model, press(KeyCode::Char('p')));
+        assert!(results(&model).show_preview);
+        assert!(model.notice.is_some());
+    }
+
+    #[tokio::test]
+    async fn brackets_change_the_bug_when_the_list_is_hidden() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('P')));
+        let first = selected_id(&model);
+
+        let next = update(&mut model, press(KeyCode::Char(']')));
+        assert_ne!(selected_id(&model), first);
+        // The new Bug's Comments are fetched, and j still scrolls only.
+        assert_eq!(open_bug_ids(&next), [selected_id(&model)]);
+        let scroll = update(&mut model, press(KeyCode::Char('j')));
+        assert!(scroll.is_empty());
+        assert_eq!(results(&model).preview_scroll.get(), 1);
+
+        update(&mut model, press(KeyCode::Char('[')));
+        assert_eq!(selected_id(&model), first);
+        // Moving to another Bug starts its preview at the top.
+        assert_eq!(results(&model).preview_scroll.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_filter_brings_a_hidden_list_back() {
+        let mut model = on_results().await;
+        update(&mut model, press(KeyCode::Char('P')));
+        update(&mut model, press(KeyCode::Char('/')));
+        let r = results(&model);
+        assert!(r.show_list && r.filtering);
+        assert_eq!(r.focus, Panel::List);
     }
 
     /// Tiny deterministic generator (an LCG): no `rand` dependency needed.

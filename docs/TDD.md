@@ -202,6 +202,19 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     matched (`assignee+2`); the preview lists them all.
   - A narrow list drops columns, least important first (severity, priority,
     date, Status, Role); the Bug ID and the summary stay.
+  - Filter (`/`) opens a box at the bottom of the list. It narrows the list
+    as you type: every word must appear, ignoring case, in the Bug ID,
+    summary, Status, Resolution, priority, severity, assignee, reporter or
+    CVEs. `Enter` keeps the filter, `Esc` removes it (then a second `Esc`
+    goes back), and `Up`/`Down` still move the selection while typing. The
+    title shows `Bugs (3 of 15)`. Roles are not searched.
+  - Split by (`b`) cycles through Status, Priority (by level), severity,
+    assignee and reporter, then off; `B` removes the split at once. The
+    list shows a heading per group with its count, groups in alphabetical
+    order and Bugs without a value last; the sort applies inside each
+    group. Package and Tag come with the Annotations (Slice 5).
+  - `p` hides or shows the preview, `P` the list; one panel always stays.
+    Without the list, `]` and `[` select the next and previous Bug.
   - A Private Comment shows `[private]` first on its header line. Text from
     a Bug Tracker is sanitised: control characters are shown as `�`.
   - The selected row has an arrow and a very light background; the priority
@@ -297,7 +310,9 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Settings to define colors, keymaps, information about glyphs, etc.
 - Default navigation: vim-style **and** arrow keys (`j/k` or `↓/↑`, `g/G`,
   `/` Filter, `?` help, `Enter` open, `Esc`/`q` back, `r` refresh).
-- `Tab` switches panel, `s` sorts, `S` reverses the sort.
+- `Tab` switches panel, `s` sorts, `S` reverses the sort, `b` splits (`B`
+  unsplits), `p`/`P` hide the preview/list, `]`/`[` select the next or
+  previous Bug.
 - Every binding can be remapped in `config.toml`.
 - In a text box (the search box, later the Filter and the editors),
   printable keys are typed, so `q` types a `q`. Editing keys (arrows, Home,

@@ -18,17 +18,22 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             }
         }
     } else {
-        Line::from(hint(model.screen())).dim()
+        Line::from(hint(model)).dim()
     };
     frame.render_widget(line, area);
 }
 
-/// The keys that matter on `screen`.
-fn hint(screen: Screen) -> &'static str {
-    match screen {
+/// The keys that matter on the visible screen.
+fn hint(model: &Model) -> &'static str {
+    match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
         Screen::Results => {
-            "j/k move · Tab panel · s sort · S reverse · Esc back"
+            if model.results.as_ref().is_some_and(|r| r.filtering) {
+                "type to filter · ↑/↓ move · Enter keep · Esc clear"
+            } else {
+                "j/k move · Tab panel · / filter · b/B split · s sort · \
+                 p/P panels · Esc back"
+            }
         }
     }
 }

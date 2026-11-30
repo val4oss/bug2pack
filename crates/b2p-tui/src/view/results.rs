@@ -6,13 +6,13 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Row, Table, TableState};
+use ratatui::widgets::{Cell, HighlightSpacing, Row, Table, TableState};
 
 use super::badge::{priority_style, status_style};
 use super::text::one_line;
 use super::{PRIMARY, UNFOCUSED, panel, preview};
 use crate::model::Model;
-use crate::results::{Column, Panel, ResultsState};
+use crate::results::{Column, DisplayRow, Panel, ResultsState};
 
 /// Width of the Role column, shown for email searches: the first Role and
 /// how many more matched, like `assignee+2`.
@@ -47,7 +47,8 @@ impl Shown {
             Self::Role => ROLE_WIDTH,
             Self::Bug(Column::Id) => 11,
             Self::Bug(Column::Priority) => 3,
-            Self::Bug(Column::Severity) => 8,
+            // `Enhancement`, the longest severity of SUSE Bugzilla.
+            Self::Bug(Column::Severity) => 11,
             // The longest known Status, `IN_PROGRESS`, with a space on each
             // side so that its coloured background has some padding.
             Self::Bug(Column::Status) => 13,
@@ -113,21 +114,57 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(results) = model.results.as_ref() else {
         return;
     };
-    let split = Layout::horizontal([
-        Constraint::Percentage(60),
-        Constraint::Percentage(40),
-    ]);
-    let [list, preview] = area.layout(&split);
-    render_list(results, frame, list);
-    preview::render(model, results, frame, preview);
+    match (results.show_list, results.show_preview) {
+        (true, true) => {
+            let split = Layout::horizontal([
+                Constraint::Percentage(60),
+                Constraint::Percentage(40),
+            ]);
+            let [list, preview] = area.layout(&split);
+            render_list(results, frame, list);
+            preview::render(model, results, frame, preview);
+        }
+        // The other panel takes the whole screen.
+        (true, false) => render_list(results, frame, area),
+        (false, _) => preview::render(model, results, frame, area),
+    }
+}
+
+/// The title of the list panel: how many Bugs, of how many when filtered,
+/// and the field it is split by.
+fn list_title(results: &ResultsState) -> String {
+    let mut title = if results.len() == results.total() {
+        format!("Bugs ({})", results.len())
+    } else {
+        format!("Bugs ({} of {})", results.len(), results.total())
+    };
+    if let Some(by) = results.split() {
+        title.push_str(&format!(" · by {}", by.title()));
+    }
+    title
 }
 
 fn render_list(results: &ResultsState, frame: &mut Frame, area: Rect) {
     let focused = results.focus == Panel::List;
-    let block = panel(&format!("Bugs ({})", results.len()), focused);
-    let inner_width = block.inner(area).width;
+    let block = panel(&list_title(results), focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    // The filter line sits at the bottom of the panel while it is open or
+    // while a filter is in force.
+    let show_filter = results.filtering || !results.filter_text().is_empty();
+    let (table_area, filter_area) = if show_filter && inner.height > 1 {
+        let split =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
+        let [table, filter] = inner.layout(&split);
+        (table, Some(filter))
+    } else {
+        (inner, None)
+    };
+
     let sort = results.sort();
-    let columns = visible_columns(inner_width, results.show_roles, sort.column);
+    let columns =
+        visible_columns(table_area.width, results.show_roles, sort.column);
 
     let header = Row::new(columns.iter().map(|shown| {
         let mut title = match shown {
@@ -150,18 +187,23 @@ fn render_list(results: &ResultsState, frame: &mut Frame, area: Rect) {
             SELECTED_BG_DIM
         })
         .add_modifier(Modifier::BOLD);
-    let rows: Vec<Row> = results
-        .rows()
-        .enumerate()
-        .map(|(i, hit)| {
-            let row = Row::new(columns.iter().map(|shown| cell(hit, *shown)));
-            if i == results.selected() {
-                row.style(tint)
-            } else {
-                row
+    let display = results.display_rows();
+    let rows: Vec<Row> = display
+        .iter()
+        .map(|row| match row {
+            // Left empty: the heading is drawn over it below, because a
+            // cell cannot span several columns.
+            DisplayRow::Group { .. } => Row::new(Vec::<Cell>::new()),
+            DisplayRow::Bug { hit, selected } => {
+                let row =
+                    Row::new(columns.iter().map(|shown| cell(hit, *shown)));
+                if *selected { row.style(tint) } else { row }
             }
         })
         .collect();
+    let selected_row = display
+        .iter()
+        .position(|r| matches!(r, DisplayRow::Bug { selected: true, .. }));
 
     let widths: Vec<Constraint> = columns
         .iter()
@@ -174,15 +216,80 @@ fn render_list(results: &ResultsState, frame: &mut Frame, area: Rect) {
     let arrow = Style::new().fg(if focused { PRIMARY } else { UNFOCUSED });
     let table = Table::new(rows, widths)
         .header(header)
-        .block(block)
         .column_spacing(1)
+        // Keep the room for the arrow even when no row is selected (an
+        // empty list), so the columns do not jump.
+        .highlight_spacing(HighlightSpacing::Always)
         .highlight_symbol(Line::styled(ARROW, arrow));
 
     let mut state = TableState::default()
         .with_offset(results.list_offset.get())
-        .with_selected(Some(results.selected()));
-    frame.render_stateful_widget(table, area, &mut state);
+        .with_selected(selected_row);
+    frame.render_stateful_widget(table, table_area, &mut state);
     results.list_offset.set(state.offset());
+
+    // The headings go over the rows left empty for them. The header row of
+    // the table takes the first line.
+    let first_row_y = table_area.y.saturating_add(1);
+    for (i, row) in display.iter().enumerate().skip(state.offset()) {
+        let DisplayRow::Group { label, count } = row else {
+            continue;
+        };
+        let line = u16::try_from(i - state.offset()).unwrap_or(u16::MAX);
+        let y = first_row_y.saturating_add(line);
+        if y >= table_area.bottom() {
+            break;
+        }
+        let x = table_area.x.saturating_add(ARROW_WIDTH);
+        let width = table_area.width.saturating_sub(ARROW_WIDTH);
+        let text = format!("── {} ({count}) ", one_line(label));
+        let heading = Line::styled(text, Style::new().fg(PRIMARY).bold());
+        frame.render_widget(heading, Rect::new(x, y, width, 1));
+    }
+
+    if results.is_empty() && table_area.height > 1 {
+        let message =
+            Line::styled("No Bug matches the filter", Style::new().dim());
+        let area = Rect::new(table_area.x, first_row_y, table_area.width, 1);
+        frame.render_widget(message, area);
+    }
+    if let Some(filter_area) = filter_area {
+        render_filter(results, frame, filter_area);
+    }
+}
+
+/// The filter line: `/` and the text, with the terminal cursor in it while
+/// the box is open.
+fn render_filter(results: &ResultsState, frame: &mut Frame, area: Rect) {
+    let editing = results.filtering;
+    let prompt_style = if editing {
+        Style::new().fg(PRIMARY).bold()
+    } else {
+        Style::new().fg(UNFOCUSED)
+    };
+    let split =
+        Layout::horizontal([Constraint::Length(2), Constraint::Fill(1)]);
+    let [prompt, field] = area.layout(&split);
+    frame.render_widget(Line::styled("/ ", prompt_style), prompt);
+
+    let input = results.filter_input();
+    let cursor = Line::from(input.before_cursor()).width();
+    let visible = usize::from(field.width);
+    let scroll = cursor.saturating_sub(visible.saturating_sub(1));
+    let scroll = u16::try_from(scroll).unwrap_or(u16::MAX);
+    frame.render_widget(
+        ratatui::widgets::Paragraph::new(input.text()).scroll((0, scroll)),
+        field,
+    );
+    if editing && field.width > 0 {
+        let x = u16::try_from(cursor)
+            .unwrap_or(u16::MAX)
+            .saturating_sub(scroll);
+        frame.set_cursor_position(ratatui::layout::Position::new(
+            field.x.saturating_add(x.min(field.width - 1)),
+            field.y,
+        ));
+    }
 }
 
 /// One cell of the list.
@@ -688,5 +795,159 @@ mod view_tests {
         }
         type_text(&mut model, "x");
         let _ = RequestId(0);
+    }
+
+    // --- filter, split and hidden panels -----------------------------
+
+    use crate::testing::cursor_after;
+    use ratatui::layout::Position;
+
+    async fn alice() -> Model {
+        let (mut model, commands) = searched("alice@example.com").await;
+        answer_all(&mut model, commands).await;
+        model
+    }
+
+    fn type_keys(model: &mut Model, text: &str) {
+        for c in text.chars() {
+            update(model, press(KeyCode::Char(c)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_split_by_status_has_headings_with_counts() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('b')));
+        let shown = screen(&model, 120, 36);
+        assert!(shown.contains("Bugs (15) · by Status"));
+        for heading in [
+            "── IN_PROGRESS (4)",
+            "── NEEDINFO (2)",
+            "── NEW (4)",
+            "── RESOLVED (4)",
+            "── VERIFIED (1)",
+        ] {
+            assert!(shown.contains(heading), "{heading}");
+        }
+        insta::assert_snapshot!(shown);
+    }
+
+    #[tokio::test]
+    async fn headings_stay_on_their_own_rows_when_the_list_scrolls() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('b')));
+        update(&mut model, press(KeyCode::Char('G')));
+        // A short screen forces scrolling to the last Bug.
+        let shown = screen(&model, 120, 9);
+        let rows: Vec<String> = shown.lines().map(str::to_owned).collect();
+        let list_part = |r: &String| r.chars().take(72).collect::<String>();
+        // Every row is either a heading or a Bug row; a heading never sits
+        // on top of a Bug (a Bug row has an ID, a heading has `──`).
+        let body: Vec<String> =
+            rows[2..rows.len() - 2].iter().map(list_part).collect();
+        for row in &body {
+            let heading = row.contains("──") && !row.contains("bsc#");
+            let bug = row.contains("bsc#") && !row.contains("── ");
+            assert!(heading || bug, "mixed row: {row}");
+        }
+        // The selected Bug (the last one) is visible, with its arrow.
+        let selected = body.iter().find(|r| r.contains('▸'));
+        assert!(selected.is_some_and(|r| r.contains("VERIFIED")), "{body:?}");
+    }
+
+    #[tokio::test]
+    async fn the_filter_line_shows_while_typing_with_the_cursor_in_it() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_keys(&mut model, "zyp");
+        let shown = screen(&model, 120, 30);
+        // "zyp" is also in libzypp, so four Bugs match, not two.
+        assert!(shown.contains("Bugs (4 of 15)"), "{shown}");
+        assert!(shown.contains("/ zyp"));
+        // The cursor is in the filter line: the bottom row of the list
+        // panel, after the border, the `/ ` prompt and the text.
+        let at = cursor_after(120, 30, |f| view(&model, f));
+        assert_eq!(at, Position::new(1 + 2 + 3, 27));
+        insta::assert_snapshot!(shown);
+    }
+
+    #[tokio::test]
+    async fn a_kept_filter_stays_visible_without_a_cursor() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_keys(&mut model, "zyp");
+        update(&mut model, press(KeyCode::Enter));
+        let shown = screen(&model, 120, 30);
+        assert!(shown.contains("/ zyp"));
+        let buffer = buffer_after(120, 30, |f| view(&model, f));
+        // The prompt is grey, not the primary colour, once it is kept.
+        assert_eq!(buffer[(1, 27)].symbol(), "/");
+        assert_eq!(buffer[(1, 27)].fg, Color::DarkGray);
+        // And the hint line goes back to the normal keys.
+        assert!(shown.contains("j/k move"));
+    }
+
+    #[tokio::test]
+    async fn the_filter_prompt_is_primary_while_typing() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        let buffer = buffer_after(120, 30, |f| view(&model, f));
+        assert_eq!(buffer[(1, 27)].symbol(), "/");
+        assert_eq!(buffer[(1, 27)].fg, PRIMARY);
+        assert!(screen(&model, 120, 30).contains("type to filter"));
+    }
+
+    #[tokio::test]
+    async fn a_filter_matching_nothing_says_so() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('/')));
+        type_keys(&mut model, "zzzz");
+        let shown = screen(&model, 120, 30);
+        assert!(shown.contains("Bugs (0 of 15)"));
+        assert!(shown.contains("No Bug matches the filter"));
+        insta::assert_snapshot!(shown);
+    }
+
+    #[tokio::test]
+    async fn without_the_preview_the_list_takes_the_whole_screen() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('p')));
+        let shown = screen(&model, 120, 30);
+        assert!(!shown.contains("Preview"));
+        // The first row of the list reaches the right edge: a wide summary.
+        let row = shown.lines().nth(2).unwrap_or_default().to_owned();
+        assert!(row.contains("curl: --retry-all-errors ignores"), "{row}");
+        insta::assert_snapshot!(shown);
+    }
+
+    #[tokio::test]
+    async fn without_the_list_the_preview_takes_the_whole_screen() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('P')));
+        let shown = screen(&model, 120, 30);
+        assert!(!shown.contains("Bugs ("));
+        assert!(shown.contains("╭ Preview"));
+        let first = shown.lines().next().unwrap_or_default();
+        assert!(first.chars().count() >= 120 && first.contains("Preview"));
+        insta::assert_snapshot!(shown);
+    }
+
+    #[tokio::test]
+    async fn the_hidden_panel_never_holds_the_focus_colour() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('P')));
+        let buffer = buffer_after(120, 30, |f| view(&model, f));
+        assert_eq!(buffer[(0, 0)].fg, PRIMARY, "the preview has the focus");
+    }
+
+    #[tokio::test]
+    async fn hostile_filter_text_and_group_labels_cannot_reach_the_terminal() {
+        let mut model = alice().await;
+        update(&mut model, press(KeyCode::Char('b')));
+        update(&mut model, press(KeyCode::Char('b'))); // by priority
+        update(&mut model, press(KeyCode::Char('b'))); // by severity
+        update(&mut model, press(KeyCode::Char('b'))); // by assignee
+        let shown = screen(&model, 120, 30);
+        assert!(!shown.contains('\u{1b}'));
     }
 }

@@ -18,6 +18,6 @@ pub use app::{TuiError, run};
 pub use input::TextInput;
 pub use keymap::{Action, Keymap};
 pub use model::{Model, Notice, NoticeKind, Screen, SearchState};
-pub use results::{Column, Panel, ResultsState, Sort};
+pub use results::{Column, DisplayRow, Panel, ResultsState, Sort, SplitBy};
 pub use update::{Msg, update};
 pub use view::view;

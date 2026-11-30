@@ -36,6 +36,18 @@ pub enum Action {
     Sort,
     /// Reverse the sort order.
     ReverseSort,
+    /// Split the list by the next field.
+    SplitBy,
+    /// Remove the split of the list.
+    ClearSplit,
+    /// Show or hide the preview panel.
+    TogglePreview,
+    /// Show or hide the list panel.
+    ToggleList,
+    /// Select the next Bug, whichever panel has the focus.
+    NextBug,
+    /// Select the previous Bug, whichever panel has the focus.
+    PrevBug,
 }
 
 /// The table of key bindings.
@@ -72,6 +84,12 @@ impl Keymap {
             (KeyCode::Tab, Action::NextPanel),
             (KeyCode::Char('s'), Action::Sort),
             (KeyCode::Char('S'), Action::ReverseSort),
+            (KeyCode::Char('b'), Action::SplitBy),
+            (KeyCode::Char('B'), Action::ClearSplit),
+            (KeyCode::Char('p'), Action::TogglePreview),
+            (KeyCode::Char('P'), Action::ToggleList),
+            (KeyCode::Char(']'), Action::NextBug),
+            (KeyCode::Char('['), Action::PrevBug),
         ];
         for (code, action) in keys {
             keymap.bind(code, none, action);
@@ -153,6 +171,16 @@ mod tests {
         assert_eq!(map.action(key(KeyCode::Char('s'))), Some(Action::Sort));
         let shift_s = KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT);
         assert_eq!(map.action(shift_s), Some(Action::ReverseSort));
+        for (c, action) in [
+            ('b', Action::SplitBy),
+            ('B', Action::ClearSplit),
+            ('p', Action::TogglePreview),
+            ('P', Action::ToggleList),
+            (']', Action::NextBug),
+            ('[', Action::PrevBug),
+        ] {
+            assert_eq!(map.action(key(KeyCode::Char(c))), Some(action), "{c}");
+        }
     }
 
     #[test]
