@@ -6,6 +6,7 @@ pub mod bug_id;
 pub mod cve;
 pub mod group;
 pub mod package;
+pub mod role;
 pub mod rule;
 pub mod search;
 pub mod status;
@@ -20,6 +21,7 @@ pub use package::{
     ChangelogReference, Codestream, Package, ParsePackageError,
     ReferenceTarget, extract_cves, extract_references,
 };
+pub use role::Role;
 pub use rule::{Candidate, Rule, RuleError};
 pub use search::{SavedSearch, SearchQuery};
 pub use status::{Openness, Status};

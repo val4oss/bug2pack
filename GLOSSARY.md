@@ -65,6 +65,12 @@ _Avoid_: Needinfo flag, info request
 The chronological record of field changes made to a **Bug**.
 _Avoid_: History, changelog (a changelog belongs to a **Package**)
 
+**Role**:
+How a person is involved in a **Bug**: assignee, reporter, CC, or
+requestee of a **Needinfo Request**. An email search reports the Role that
+matched for each Bug.
+_Avoid_: Relation, capacity
+
 **CVE**:
 A public vulnerability identifier (e.g. `CVE-2024-1234`). A **Bug** may
 track one or more CVEs; a CVE is never itself a Bug.
