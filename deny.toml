@@ -2,6 +2,9 @@
 all-features = true
 
 [licenses]
+# The allowlist is policy, not an inventory: keep licenses that no
+# dependency uses yet without a warning.
+unused-allowed-license = "allow"
 # Compatible with AGPL-3.0-or-later (see AGENTS.md).
 allow = [
     "AGPL-3.0-or-later",
