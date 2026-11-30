@@ -281,6 +281,11 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Default navigation: vim-style **and** arrow keys (`j/k` or `↓/↑`, `g/G`,
   `/` Filter, `?` help, `Enter` open, `Esc`/`q` back, `r` refresh).
 - Every binding can be remapped in `config.toml`.
+- In a text box (the search box, later the Filter and the editors),
+  printable keys are typed, so `q` types a `q`. Editing keys (arrows, Home,
+  End, Backspace, Delete, `Ctrl-U` clear, `Ctrl-A`/`Ctrl-E` start/end) come
+  next, and only then the bindings above (`Esc`, `Enter`, `Ctrl-C`). The
+  bindings that are printable characters apply outside text boxes.
 
 ## Data Model
 

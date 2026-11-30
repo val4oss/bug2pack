@@ -1,0 +1,28 @@
+---
+source: crates/b2p-tui/src/view/search.rs
+expression: screen(&model)
+---
+"██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
+"██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package                                 "
+"██▀▀█▄  ▄█▀   ██                                                                "
+"██▄▄█▀ ██▄▄▄▄ ██                                                                "
+"                                                                                "
+"╭ Search ──────────────────────────────────────────────────────────────────────╮"
+"│> bsc#1000098                                                                 │"
+"╰──────────────────────────────────────────────────────────────────────────────╯"
+"  Bug ID: opens bsc#1000098                                                     "
+"╭ Syntax ──────────────────────────────────────────────────────────────────────╮"
+"│  bsc#123456        a Bug on SUSE Bugzilla (also boo# and bnc#)               │"
+"│  123456            a bare number: the same, on the default Bug Tracker       │"
+"│  jsc#PED-123       a Bug on SUSE Jira                                        │"
+"│  gh#owner/repo#12  a Bug on GitHub                                           │"
+"│  jane@example.com  Bugs where Jane is assignee, reporter, in CC              │"
+"│  curl crash        Bugs whose summary contains these words                   │"
+"╰──────────────────────────────────────────────────────────────────────────────╯"
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"Error: bsc#1000098 not found                                                    "

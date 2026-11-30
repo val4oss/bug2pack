@@ -133,28 +133,50 @@ mod tests {
     use super::*;
     use crate::testing::test_handle;
 
-    fn key(c: char) -> io::Result<TermEvent> {
-        Ok(TermEvent::Key(KeyEvent::new(
-            KeyCode::Char(c),
-            KeyModifiers::NONE,
-        )))
+    fn key(code: KeyCode) -> io::Result<TermEvent> {
+        Ok(TermEvent::Key(KeyEvent::new(code, KeyModifiers::NONE)))
     }
 
     fn terminal() -> Terminal<TestBackend> {
-        let Ok(t) = Terminal::new(TestBackend::new(40, 5));
+        let Ok(t) = Terminal::new(TestBackend::new(60, 14));
         t
     }
 
+    /// Run the loop, failing instead of hanging if it never ends.
+    async fn run_loop(
+        term: &mut Terminal<TestBackend>,
+        input: mpsc::Receiver<io::Result<TermEvent>>,
+    ) -> Result<(), TuiError> {
+        let run = event_loop(term, input, test_handle());
+        match tokio::time::timeout(Duration::from_secs(5), run).await {
+            Ok(result) => result,
+            Err(_) => panic!("the event loop did not stop within 5 seconds"),
+        }
+    }
+
     #[tokio::test]
-    async fn q_ends_the_loop_after_drawing_the_first_screen() {
+    async fn esc_ends_the_loop_after_drawing_the_first_screen() {
         let (tx, rx) = mpsc::channel(8);
-        tx.send(key('q')).await.unwrap();
+        tx.send(key(KeyCode::Esc)).await.unwrap();
         let mut term = terminal();
 
-        let result = event_loop(&mut term, rx, test_handle()).await;
+        assert!(run_loop(&mut term, rx).await.is_ok());
 
-        assert!(result.is_ok());
         assert!(term.backend().to_string().contains("bug2pack"));
+    }
+
+    #[tokio::test]
+    async fn typed_text_reaches_the_screen_and_q_does_not_quit() {
+        let (tx, rx) = mpsc::channel(8);
+        for c in "curl q".chars() {
+            tx.send(key(KeyCode::Char(c))).await.unwrap();
+        }
+        tx.send(key(KeyCode::Esc)).await.unwrap();
+        let mut term = terminal();
+
+        assert!(run_loop(&mut term, rx).await.is_ok());
+
+        assert!(term.backend().to_string().contains("curl q"));
     }
 
     #[tokio::test]
@@ -162,27 +184,24 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
         tx.send(Ok(TermEvent::Resize(30, 4))).await.unwrap();
         tx.send(Ok(TermEvent::FocusGained)).await.unwrap();
-        tx.send(key('x')).await.unwrap();
-        tx.send(key('q')).await.unwrap();
+        tx.send(key(KeyCode::F(5))).await.unwrap();
+        tx.send(key(KeyCode::Esc)).await.unwrap();
 
-        let result = event_loop(&mut terminal(), rx, test_handle()).await;
-
-        assert!(result.is_ok());
+        assert!(run_loop(&mut terminal(), rx).await.is_ok());
     }
 
     #[tokio::test]
     async fn a_closed_input_ends_the_loop() {
         let (tx, rx) = mpsc::channel(8);
         drop(tx);
-        let result = event_loop(&mut terminal(), rx, test_handle()).await;
-        assert!(result.is_ok());
+        assert!(run_loop(&mut terminal(), rx).await.is_ok());
     }
 
     #[tokio::test]
     async fn an_input_error_is_returned_not_swallowed() {
         let (tx, rx) = mpsc::channel(8);
         tx.send(Err(io::Error::other("tty gone"))).await.unwrap();
-        let result = event_loop(&mut terminal(), rx, test_handle()).await;
+        let result = run_loop(&mut terminal(), rx).await;
         assert!(matches!(result, Err(TuiError::Input(_))));
     }
 }

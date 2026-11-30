@@ -1,5 +1,9 @@
 //! The state of the TUI (the Model of the Elm architecture).
 
+use b2p_app::domain::Tracker;
+use b2p_app::{RequestId, SearchOutcome};
+
+use crate::input::TextInput;
 use crate::keymap::Keymap;
 
 /// A screen the Maintainer can be on.
@@ -7,6 +11,57 @@ use crate::keymap::Keymap;
 pub enum Screen {
     /// The search box: the first screen.
     Search,
+}
+
+/// How a [`Notice`] should look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// Information: a search finished, a hint.
+    Info,
+    /// Something failed.
+    Error,
+}
+
+/// A message for the Maintainer, shown in the bottom bar until the next key
+/// press.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Whether it is information or an error.
+    pub kind: NoticeKind,
+    /// The text shown.
+    pub text: String,
+}
+
+impl Notice {
+    /// An information message.
+    #[must_use]
+    pub fn info(text: impl Into<String>) -> Self {
+        Self {
+            kind: NoticeKind::Info,
+            text: text.into(),
+        }
+    }
+
+    /// An error message.
+    #[must_use]
+    pub fn error(text: impl Into<String>) -> Self {
+        Self {
+            kind: NoticeKind::Error,
+            text: text.into(),
+        }
+    }
+}
+
+/// State of the search screen.
+#[derive(Debug, Clone, Default)]
+pub struct SearchState {
+    /// The search box.
+    pub input: TextInput,
+    /// The request whose answer is awaited. An answer to any other request
+    /// was superseded and is ignored.
+    pub pending: Option<RequestId>,
+    /// The outcome of the last finished search, for the list view.
+    pub last: Option<SearchOutcome>,
 }
 
 /// Everything the TUI remembers. Only [`crate::update`] changes it.
@@ -18,16 +73,29 @@ pub struct Model {
     pub keymap: Keymap,
     /// Set when the Maintainer asked to leave.
     pub should_quit: bool,
+    /// The Bug Tracker a bare number refers to.
+    pub default_tracker: Tracker,
+    /// The search screen's state.
+    pub search: SearchState,
+    /// The message in the bottom bar, if any.
+    pub notice: Option<Notice>,
+    /// Counter behind [`Model::next_request_id`].
+    last_request: u64,
 }
 
 impl Model {
-    /// The state at startup: on the search screen, standard key bindings.
+    /// The state at startup: on the search screen, standard key bindings,
+    /// bare numbers meaning Bugs of SUSE Bugzilla.
     #[must_use]
     pub fn new() -> Self {
         Self {
             screens: vec![Screen::Search],
             keymap: Keymap::standard(),
             should_quit: false,
+            default_tracker: Tracker::Bugzilla,
+            search: SearchState::default(),
+            notice: None,
+            last_request: 0,
         }
     }
 
@@ -45,6 +113,12 @@ impl Model {
         } else {
             self.should_quit = true;
         }
+    }
+
+    /// A fresh identifier for a request to the application.
+    pub fn next_request_id(&mut self) -> RequestId {
+        self.last_request = self.last_request.wrapping_add(1);
+        RequestId(self.last_request)
     }
 }
 

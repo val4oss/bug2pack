@@ -5,6 +5,7 @@
 //! loop in [`run`] ties them to the terminal and to the application.
 
 mod app;
+mod input;
 mod keymap;
 mod model;
 #[cfg(test)]
@@ -13,7 +14,8 @@ mod update;
 mod view;
 
 pub use app::{TuiError, run};
+pub use input::TextInput;
 pub use keymap::{Action, Keymap};
-pub use model::{Model, Screen};
+pub use model::{Model, Notice, NoticeKind, Screen, SearchState};
 pub use update::{Msg, update};
 pub use view::view;

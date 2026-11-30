@@ -1,0 +1,190 @@
+//! [`TextInput`]: a single-line text field with a cursor.
+
+/// The longest text the field accepts, in characters.
+const MAX_CHARS: usize = 512;
+
+/// A single-line text field. The cursor is a byte index that always sits on
+/// a character boundary, so every operation is safe on any Unicode text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TextInput {
+    text: String,
+    cursor: usize,
+}
+
+impl TextInput {
+    /// An empty field.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The whole text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The text before the cursor, to compute where to draw it.
+    #[must_use]
+    pub fn before_cursor(&self) -> &str {
+        &self.text[..self.cursor]
+    }
+
+    /// Is the field empty?
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// Insert `c` at the cursor. Control characters and anything beyond the
+    /// length limit are ignored.
+    pub fn insert(&mut self, c: char) {
+        if c.is_control() || self.text.chars().count() >= MAX_CHARS {
+            return;
+        }
+        self.text.insert(self.cursor, c);
+        self.cursor += c.len_utf8();
+    }
+
+    /// Delete the character before the cursor.
+    pub fn backspace(&mut self) {
+        if let Some(start) = self.previous_boundary() {
+            self.text.replace_range(start..self.cursor, "");
+            self.cursor = start;
+        }
+    }
+
+    /// Delete the character under the cursor.
+    pub fn delete(&mut self) {
+        if let Some(end) = self.next_boundary() {
+            self.text.replace_range(self.cursor..end, "");
+        }
+    }
+
+    /// Move the cursor one character left.
+    pub fn left(&mut self) {
+        if let Some(start) = self.previous_boundary() {
+            self.cursor = start;
+        }
+    }
+
+    /// Move the cursor one character right.
+    pub fn right(&mut self) {
+        if let Some(end) = self.next_boundary() {
+            self.cursor = end;
+        }
+    }
+
+    /// Move the cursor to the start.
+    pub fn home(&mut self) {
+        self.cursor = 0;
+    }
+
+    /// Move the cursor to the end.
+    pub fn end(&mut self) {
+        self.cursor = self.text.len();
+    }
+
+    /// Remove all the text.
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.cursor = 0;
+    }
+
+    /// Byte index of the character before the cursor, if any.
+    fn previous_boundary(&self) -> Option<usize> {
+        self.text[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(i, _)| i)
+    }
+
+    /// Byte index just after the character under the cursor, if any.
+    fn next_boundary(&self) -> Option<usize> {
+        self.text[self.cursor..]
+            .chars()
+            .next()
+            .map(|c| self.cursor + c.len_utf8())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(text: &str) -> TextInput {
+        let mut input = TextInput::new();
+        text.chars().for_each(|c| input.insert(c));
+        input
+    }
+
+    #[test]
+    fn typing_appends_and_moves_the_cursor() {
+        let i = input("curl");
+        assert_eq!((i.text(), i.before_cursor()), ("curl", "curl"));
+    }
+
+    #[test]
+    fn editing_in_the_middle() {
+        let mut i = input("bsc#12");
+        i.left();
+        i.left();
+        i.insert('X');
+        assert_eq!((i.text(), i.before_cursor()), ("bsc#X12", "bsc#X"));
+        i.backspace();
+        i.delete();
+        assert_eq!(i.text(), "bsc#2");
+    }
+
+    #[test]
+    fn multibyte_characters_are_edited_whole() {
+        let mut i = input("é日🐛a");
+        i.left();
+        i.left();
+        assert_eq!(i.before_cursor(), "é日");
+        i.backspace();
+        assert_eq!(i.text(), "é🐛a");
+        i.delete();
+        assert_eq!(i.text(), "éa");
+        i.home();
+        i.delete();
+        assert_eq!(i.text(), "a");
+    }
+
+    #[test]
+    fn the_ends_are_safe() {
+        let mut i = TextInput::new();
+        i.backspace();
+        i.delete();
+        i.left();
+        i.right();
+        assert!(i.is_empty());
+        i.insert('a');
+        i.right();
+        i.delete();
+        i.home();
+        i.backspace();
+        assert_eq!(i.text(), "a");
+    }
+
+    #[test]
+    fn home_end_and_clear() {
+        let mut i = input("abc");
+        i.home();
+        assert_eq!(i.before_cursor(), "");
+        i.end();
+        assert_eq!(i.before_cursor(), "abc");
+        i.clear();
+        assert!(i.is_empty() && i.before_cursor().is_empty());
+    }
+
+    #[test]
+    fn control_characters_and_overlong_text_are_ignored() {
+        let mut i = input("a\tb\n\u{1b}c");
+        assert_eq!(i.text(), "abc");
+        for _ in 0..1000 {
+            i.insert('x');
+        }
+        assert_eq!(i.text().chars().count(), MAX_CHARS);
+    }
+}

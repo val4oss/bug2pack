@@ -1,0 +1,360 @@
+//! The search screen: input box, detection feedback and syntax examples.
+
+use b2p_app::domain::SearchQuery;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
+
+use super::{INFO, PRIMARY, logo, panel};
+use crate::model::Model;
+
+/// What each kind of input does, shown under the box.
+const EXAMPLES: [(&str, &str); 6] = [
+    ("bsc#123456", "a Bug on SUSE Bugzilla (also boo# and bnc#)"),
+    (
+        "123456",
+        "a bare number: the same, on the default Bug Tracker",
+    ),
+    ("jsc#PED-123", "a Bug on SUSE Jira"),
+    ("gh#owner/repo#12", "a Bug on GitHub"),
+    (
+        "jane@example.com",
+        "Bugs where Jane is assignee, reporter, in CC",
+    ),
+    ("curl crash", "Bugs whose summary contains these words"),
+];
+
+pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
+    let examples_height = u16::try_from(EXAMPLES.len()).unwrap_or(0) + 2;
+    let layout = Layout::vertical([
+        Constraint::Length(logo::HEIGHT),
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Length(1),
+        // The Syntax box gives way first when the terminal is short.
+        Constraint::Max(examples_height),
+        Constraint::Fill(1),
+    ]);
+    let [header, _, input, detection, examples, _] = area.layout(&layout);
+
+    logo::render(frame, header);
+    render_input(model, frame, input);
+    frame.render_widget(detection_line(model), detection);
+    render_examples(frame, examples);
+}
+
+/// Width of the `> ` prompt drawn at the start of the box.
+const PROMPT_WIDTH: u16 = 2;
+
+/// The focused box: a `>` prompt, then the text, scrolled sideways when it
+/// is longer than the box, with the terminal cursor placed after the text
+/// before the cursor.
+fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
+    let block = panel("Search", true);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let split = Layout::horizontal([
+        Constraint::Length(PROMPT_WIDTH),
+        Constraint::Fill(1),
+    ]);
+    let [prompt, field] = inner.layout(&split);
+    frame.render_widget(
+        Line::from("> ").style(Style::new().fg(PRIMARY).bold()),
+        prompt,
+    );
+
+    let input = &model.search.input;
+    // `Line::width` is the display width: wide characters count for two.
+    let cursor = Line::from(input.before_cursor()).width();
+    let visible = usize::from(field.width);
+    let scroll = cursor.saturating_sub(visible.saturating_sub(1));
+    let scroll = u16::try_from(scroll).unwrap_or(u16::MAX);
+    frame
+        .render_widget(Paragraph::new(input.text()).scroll((0, scroll)), field);
+
+    let x = u16::try_from(cursor)
+        .unwrap_or(u16::MAX)
+        .saturating_sub(scroll);
+    if field.width > 0 && field.height > 0 {
+        frame.set_cursor_position(Position::new(
+            field.x.saturating_add(x.min(field.width - 1)),
+            field.y,
+        ));
+    }
+}
+
+/// Tell the Maintainer how the current input is understood.
+fn detection_line(model: &Model) -> Line<'static> {
+    let text = model.search.input.text();
+    let kind = match SearchQuery::classify(text, model.default_tracker) {
+        None => return Line::default(),
+        Some(SearchQuery::BugId(id)) => format!("Bug ID: opens {id}"),
+        Some(SearchQuery::Email(_)) => {
+            "Email: Bugs where this person is involved".to_owned()
+        }
+        // A `#` suggests a mistyped Bug ID rather than words.
+        Some(SearchQuery::Keywords(_)) if text.contains('#') => {
+            "Keywords (not a valid Bug ID)".to_owned()
+        }
+        Some(SearchQuery::Keywords(_)) => {
+            "Keywords: search in the summaries".to_owned()
+        }
+    };
+    Line::from(format!("  {kind}")).style(Style::new().fg(INFO))
+}
+
+fn render_examples(frame: &mut Frame, area: Rect) {
+    let lines: Vec<Line> = EXAMPLES
+        .iter()
+        .map(|(example, meaning)| {
+            Line::from(format!("  {example:<18}{meaning}"))
+        })
+        .collect();
+    let block = panel("Syntax", false);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use b2p_app::RequestId;
+    use ratatui::layout::Position;
+
+    use crate::model::{Model, Notice};
+    use ratatui::style::Color;
+
+    use crate::testing::{buffer_after, cursor_after, render, typed};
+    use crate::view::{INFO, PRIMARY, view};
+
+    fn screen(model: &Model) -> String {
+        render(80, 24, |f| view(model, f))
+    }
+
+    #[test]
+    fn empty_search_screen() {
+        insta::assert_snapshot!(screen(&Model::new()));
+    }
+
+    #[test]
+    fn keywords_are_detected() {
+        insta::assert_snapshot!(screen(&typed("curl crash")));
+    }
+
+    #[test]
+    fn a_bug_id_is_detected_and_normalised() {
+        insta::assert_snapshot!(screen(&typed("boo#1000001")));
+    }
+
+    #[test]
+    fn a_bare_number_is_a_bug_id() {
+        insta::assert_snapshot!(screen(&typed("1000001")));
+    }
+
+    #[test]
+    fn an_email_is_detected() {
+        insta::assert_snapshot!(screen(&typed("alice@example.com")));
+    }
+
+    #[test]
+    fn a_mistyped_bug_id_is_flagged() {
+        insta::assert_snapshot!(screen(&typed("bsc#abc")));
+    }
+
+    #[test]
+    fn a_search_in_progress_is_shown() {
+        let mut model = typed("curl");
+        model.search.pending = Some(RequestId(1));
+        insta::assert_snapshot!(screen(&model));
+    }
+
+    #[test]
+    fn an_error_is_shown_in_the_bar() {
+        let mut model = typed("bsc#1000098");
+        model.notice = Some(Notice::error("bsc#1000098 not found"));
+        insta::assert_snapshot!(screen(&model));
+    }
+
+    #[test]
+    fn an_information_notice_is_shown_in_the_bar() {
+        let mut model = typed("curl");
+        model.notice = Some(Notice::info("4 Bugs found"));
+        insta::assert_snapshot!(screen(&model));
+    }
+
+    #[test]
+    fn unicode_text_is_drawn_whole() {
+        insta::assert_snapshot!(screen(&typed("ошибка 日本語 🐛")));
+    }
+
+    #[test]
+    fn a_narrow_terminal_still_shows_the_box() {
+        let model = typed("curl crash");
+        insta::assert_snapshot!(render(36, 14, |f| view(&model, f)));
+    }
+
+    #[test]
+    fn the_cursor_follows_the_text() {
+        let model = typed("curl");
+        // One column for the border, two for the `> ` prompt, then the text;
+        // row 6 is inside the box (rows 0 to 3 are the header, row 4 is
+        // blank, row 5 is the top border).
+        let at = cursor_after(80, 24, |f| view(&model, f));
+        assert_eq!(at, Position::new(1 + 2 + 4, 6));
+    }
+
+    #[test]
+    fn wide_characters_move_the_cursor_two_columns() {
+        let model = typed("日本");
+        let at = cursor_after(80, 24, |f| view(&model, f));
+        assert_eq!(at, Position::new(1 + 2 + 4, 6));
+    }
+
+    #[test]
+    fn a_long_text_scrolls_to_keep_the_cursor_visible() {
+        let long = "x".repeat(200);
+        let model = typed(&long);
+        let at = cursor_after(40, 14, |f| view(&model, f));
+        // The cursor stays on the last column of the text area: 40 columns
+        // minus 2 borders and the 2-column prompt leave 36 for the text.
+        assert_eq!(at, Position::new(1 + 2 + 35, 6));
+        let shown = render(40, 14, |f| view(&model, f));
+        // The text area is 36 columns wide; the last column is kept free
+        // for the cursor, so 35 characters are visible.
+        assert!(shown.contains(&"x".repeat(35)));
+        assert!(!shown.contains(&"x".repeat(36)));
+    }
+
+    // The header takes rows 0 to 3 and row 4 is blank, so the Search box
+    // starts on row 5 and its first inner row, where the prompt is, is row
+    // 6. The one-line detection feedback is on row 8 and the Syntax box
+    // starts on row 9; it is 8 rows tall (6 examples and 2 borders), so it
+    // ends on row 16.
+    const SEARCH_TOP: usize = 5;
+    const SEARCH_BOTTOM: usize = 7;
+    const SYNTAX_TOP: usize = 9;
+    const SYNTAX_BOTTOM: usize = 16;
+    const SEARCH_CORNER: (u16, u16) = (0, 5);
+    const PROMPT: (u16, u16) = (1, 6);
+    const DETECTION: (u16, u16) = (2, 8);
+    const SYNTAX_CORNER: (u16, u16) = (0, 9);
+
+    /// The rows of a rendered screen, without the quotes `TestBackend`
+    /// puts around each one.
+    fn rows(model: &Model) -> Vec<String> {
+        screen(model)
+            .lines()
+            .map(|row| row.trim_matches('"').to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn boxes_have_rounded_corners() {
+        let rows = rows(&Model::new());
+        let (top, bottom) = (&rows[SEARCH_TOP], &rows[SEARCH_BOTTOM]);
+        assert!(top.starts_with('╭') && top.ends_with('╮'));
+        assert!(bottom.starts_with('╰') && bottom.ends_with('╯'));
+        assert!(rows[SYNTAX_TOP].starts_with('╭'));
+        assert!(rows[SYNTAX_BOTTOM].starts_with('╰'));
+    }
+
+    #[test]
+    fn titles_have_a_space_on_each_side() {
+        let rows = rows(&Model::new());
+        assert!(rows[SEARCH_TOP].starts_with("╭ Search ─"));
+        assert!(rows[SYNTAX_TOP].starts_with("╭ Syntax ─"));
+    }
+
+    #[test]
+    fn the_logo_and_title_are_on_the_left() {
+        let rows = rows(&Model::new());
+        assert!(rows[0].starts_with("██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄"));
+        assert!(rows[3].starts_with("██▄▄█▀ ██▄▄▄▄ ██"));
+        // The title sits beside the second row of the logo, 3 columns after
+        // it, and not in the middle of the screen.
+        assert!(
+            rows[1]
+                .starts_with("██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package"),
+            "{}",
+            rows[1]
+        );
+        assert!(!rows[0].contains("bug2pack"));
+    }
+
+    #[test]
+    fn a_blank_row_separates_the_header_from_the_search_box() {
+        let rows = rows(&Model::new());
+        assert!(rows[3].starts_with("██▄▄█▀ ██▄▄▄▄"));
+        assert!(rows[4].trim().is_empty());
+        assert!(rows[SEARCH_TOP].starts_with("╭ Search"));
+    }
+
+    #[test]
+    fn a_short_terminal_shrinks_the_syntax_box_before_the_search_box() {
+        // Header (4) + blank (1) + Search box (3) + detection (1) + bar (1).
+        for height in 10..=30 {
+            let model = typed("curl");
+            let shown = render(80, height, |f| view(&model, f));
+            let rows: Vec<&str> = shown.lines().collect();
+            assert!(rows[SEARCH_TOP].contains("Search"), "height {height}");
+            assert!(rows[SEARCH_TOP + 1].contains("> curl"), "height {height}");
+            assert!(rows[SEARCH_BOTTOM].contains('╰'), "height {height}");
+        }
+    }
+
+    #[test]
+    fn the_syntax_box_is_only_as_tall_as_its_content() {
+        let rows = rows(&Model::new());
+        // Between the Syntax box and the bottom bar the screen is empty.
+        let blank = |row: &String| row.trim().is_empty();
+        assert!(rows[SYNTAX_BOTTOM + 1..rows.len() - 1].iter().all(blank));
+        assert!(rows[SYNTAX_BOTTOM].starts_with('╰'));
+    }
+
+    #[test]
+    fn only_the_focused_box_is_coloured() {
+        let model = Model::new();
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[SEARCH_CORNER].fg, PRIMARY);
+        assert_eq!(buffer[SYNTAX_CORNER].fg, Color::DarkGray);
+    }
+
+    #[test]
+    fn the_primary_colour_is_the_suse_green() {
+        assert_eq!(PRIMARY, Color::Rgb(0x30, 0xBA, 0x78));
+    }
+
+    #[test]
+    fn the_logo_uses_the_primary_colour() {
+        let model = typed("curl");
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[(0, 0)].symbol(), "█");
+        assert_eq!(buffer[(0, 0)].fg, PRIMARY);
+        // The title is plain text, not green.
+        assert_eq!(buffer[(23, 1)].symbol(), "b");
+        assert_ne!(buffer[(23, 1)].fg, PRIMARY);
+    }
+
+    #[test]
+    fn the_detection_message_is_cyan_not_primary() {
+        let model = typed("curl");
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[DETECTION].fg, INFO);
+        assert_eq!(INFO, Color::Cyan);
+    }
+
+    #[test]
+    fn the_prompt_has_the_colour_of_its_box() {
+        let model = Model::new();
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[PROMPT].symbol(), ">");
+        assert_eq!(buffer[PROMPT].fg, buffer[SEARCH_CORNER].fg);
+        // The space after the prompt, then the typed text, follow it.
+        let typed = typed("curl");
+        let buffer = buffer_after(80, 24, |f| view(&typed, f));
+        let row: String =
+            (1..8).map(|x| buffer[(x, PROMPT.1)].symbol()).collect();
+        assert_eq!(row, "> curl ");
+    }
+}

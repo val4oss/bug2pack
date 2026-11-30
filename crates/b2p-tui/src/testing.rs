@@ -10,14 +10,68 @@ use b2p_app::domain::Tracker;
 use b2p_app::{App, AppHandle, TrackerRegistry};
 use b2p_fake::FakeBugTracker;
 use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Position;
 use ratatui::{Frame, Terminal};
 
-/// An application backed by the bundled fake data, for tests. Must be
-/// called inside a Tokio runtime.
-pub(crate) fn test_handle() -> AppHandle {
+use crate::model::Model;
+use crate::update::{Msg, update};
+
+/// An application backed by the bundled fake data, for tests.
+pub(crate) fn test_app() -> App {
     let registry = TrackerRegistry::new()
         .with(Tracker::Bugzilla, Arc::new(FakeBugTracker::bundled()));
-    AppHandle::spawn(App::new(Arc::new(registry), Tracker::Bugzilla))
+    App::new(Arc::new(registry), Tracker::Bugzilla)
+}
+
+/// [`test_app`] running behind a handle. Must be called inside a Tokio
+/// runtime.
+pub(crate) fn test_handle() -> AppHandle {
+    AppHandle::spawn(test_app())
+}
+
+/// A key press without modifiers.
+pub(crate) fn press(code: KeyCode) -> Msg {
+    Msg::Key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+/// Type `text` into the model, one key press per character.
+pub(crate) fn type_text(model: &mut Model, text: &str) {
+    for c in text.chars() {
+        update(model, press(KeyCode::Char(c)));
+    }
+}
+
+/// A model with `text` typed in the search box.
+pub(crate) fn typed(text: &str) -> Model {
+    let mut model = Model::new();
+    type_text(&mut model, text);
+    model
+}
+
+/// The cells (symbols and colours) after drawing, to test what a text
+/// snapshot cannot show.
+pub(crate) fn buffer_after(
+    width: u16,
+    height: u16,
+    draw: impl FnOnce(&mut Frame),
+) -> Buffer {
+    let Ok(mut terminal) = Terminal::new(TestBackend::new(width, height));
+    let Ok(_) = terminal.draw(draw);
+    terminal.backend().buffer().clone()
+}
+
+/// Where the terminal cursor ends up after drawing.
+pub(crate) fn cursor_after(
+    width: u16,
+    height: u16,
+    draw: impl FnOnce(&mut Frame),
+) -> Position {
+    let Ok(mut terminal) = Terminal::new(TestBackend::new(width, height));
+    let Ok(_) = terminal.draw(draw);
+    let Ok(position) = terminal.get_cursor_position();
+    position
 }
 
 /// Render `draw` into a `width` x `height` terminal and return the screen as
