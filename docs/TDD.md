@@ -236,6 +236,17 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Activity.
 - Bugs that can no longer be fetched (private, deleted, tracker unreachable)
   still show their Annotations and the last known data, marked *unavailable*.
+- Opened with `Enter` on a Bug of the list, or directly by searching a Bug ID.
+  `Esc` or `q` goes back, to the list with its filter, split and selection
+  kept. `j`/`k` scroll by a line, `PgUp`/`PgDn` by a page (a screen minus
+  one line, so no line is skipped), `g`/`G` go to the top and the bottom.
+- The first version shows the fields of the preview and the tracker-specific
+  ones (`Bug.extra`), the CVEs, the Needinfo Requests, the Comments as
+  Threads and the Activity, oldest first, each change as
+  `field: old → new` (`(none)` for an unset value). Package Links and
+  Changelog References come with the Build Service (Slice 7).
+- If the full Bug cannot be fetched, the screen keeps what the search
+  returned, with a red banner and the reason in place of the Comments.
 
 ### Update bug view
 

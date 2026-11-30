@@ -27,12 +27,15 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
 fn hint(model: &Model) -> &'static str {
     match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
+        Screen::Details => {
+            "j/k scroll · PgUp/PgDn page · g/G top/bottom · Esc back"
+        }
         Screen::Results => {
             if model.results.as_ref().is_some_and(|r| r.filtering) {
                 "type to filter · ↑/↓ move · Enter keep · Esc clear"
             } else {
                 "j/k move · Tab panel · / filter · b/B split · s sort · \
-                 p/P panels · Esc back"
+                 p/P panels · Enter open · Esc back"
             }
         }
     }

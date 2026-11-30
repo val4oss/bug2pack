@@ -1,8 +1,9 @@
 //! The state of the TUI (the Model of the Elm architecture).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
-use b2p_app::domain::{Bug, BugId, Tracker};
+use b2p_app::domain::{Bug, BugId, Role, Tracker};
 use b2p_app::{RequestId, SearchOutcome};
 
 use crate::input::TextInput;
@@ -16,6 +17,8 @@ pub enum Screen {
     Search,
     /// The Bugs found: a list and a preview.
     Results,
+    /// One Bug in full, on the whole screen.
+    Details,
 }
 
 /// How a [`Notice`] should look.
@@ -69,6 +72,48 @@ pub struct SearchState {
     pub last: Option<SearchOutcome>,
 }
 
+/// The Bug shown on the details screen.
+#[derive(Debug, Clone)]
+pub struct DetailsState {
+    /// Which Bug is shown.
+    pub bug_id: BugId,
+    /// What was known when the screen was opened: what the search returned.
+    /// It is shown, marked unavailable, if the full Bug cannot be fetched.
+    pub fallback: Bug,
+    /// The Roles that matched, for an email search.
+    pub roles: Vec<Role>,
+    /// First line shown; the view clamps it to the content.
+    pub scroll: Cell<u16>,
+    /// How many lines the view showed last time, so that a page is never
+    /// longer than the screen and no line is skipped.
+    pub viewport: Cell<u16>,
+}
+
+impl DetailsState {
+    /// The details of `fallback`, scrolled to the top.
+    #[must_use]
+    pub fn new(fallback: Bug, roles: Vec<Role>) -> Self {
+        Self {
+            bug_id: fallback.id.clone(),
+            fallback,
+            roles,
+            scroll: Cell::new(0),
+            // Until the first draw: a plain terminal page.
+            viewport: Cell::new(DEFAULT_VIEWPORT),
+        }
+    }
+
+    /// How far `PageUp` and `PageDown` move: a screen minus one line, so
+    /// that the last line of a page is the first of the next.
+    #[must_use]
+    pub fn page(&self) -> u16 {
+        self.viewport.get().saturating_sub(1).max(1)
+    }
+}
+
+/// The height assumed for the details before they have been drawn.
+const DEFAULT_VIEWPORT: u16 = 11;
+
 /// Everything the TUI remembers. Only [`crate::update`] changes it.
 #[derive(Debug, Clone)]
 pub struct Model {
@@ -86,6 +131,8 @@ pub struct Model {
     pub notice: Option<Notice>,
     /// The Bugs of the last search that found some.
     pub results: Option<ResultsState>,
+    /// The Bug of the details screen, while it is open.
+    pub details: Option<DetailsState>,
     /// Bugs fetched in full, with their Comments, by Bug ID.
     pub bugs: HashMap<BugId, Bug>,
     /// Bugs whose full fetch is under way, by request.
@@ -109,6 +156,7 @@ impl Model {
             search: SearchState::default(),
             notice: None,
             results: None,
+            details: None,
             bugs: HashMap::new(),
             bug_requests: HashMap::new(),
             failed: HashMap::new(),

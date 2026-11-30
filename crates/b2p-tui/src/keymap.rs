@@ -18,6 +18,10 @@ pub enum Action {
     Up,
     /// Move the selection down.
     Down,
+    /// Move a page up.
+    PageUp,
+    /// Move a page down.
+    PageDown,
     /// Jump to the first item.
     Top,
     /// Jump to the last item.
@@ -71,6 +75,8 @@ impl Keymap {
             (KeyCode::Down, Action::Down),
             (KeyCode::Char('k'), Action::Up),
             (KeyCode::Up, Action::Up),
+            (KeyCode::PageUp, Action::PageUp),
+            (KeyCode::PageDown, Action::PageDown),
             (KeyCode::Char('g'), Action::Top),
             (KeyCode::Home, Action::Top),
             (KeyCode::Char('G'), Action::Bottom),
@@ -168,6 +174,8 @@ mod tests {
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(map.action(ctrl_c), Some(Action::Quit));
         assert_eq!(map.action(key(KeyCode::Tab)), Some(Action::NextPanel));
+        assert_eq!(map.action(key(KeyCode::PageUp)), Some(Action::PageUp));
+        assert_eq!(map.action(key(KeyCode::PageDown)), Some(Action::PageDown));
         assert_eq!(map.action(key(KeyCode::Char('s'))), Some(Action::Sort));
         let shift_s = KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT);
         assert_eq!(map.action(shift_s), Some(Action::ReverseSort));

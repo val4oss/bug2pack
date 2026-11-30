@@ -1,7 +1,7 @@
 //! The preview panel: the selected Bug, with its Comments as Threads.
 
 use b2p_app::SearchHit;
-use b2p_app::domain::{Bug, Openness, build_threads};
+use b2p_app::domain::{Bug, Openness, Role, build_threads};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -49,20 +49,38 @@ pub(super) fn render(
 
 /// Every line of the preview, already wrapped to `width` columns.
 fn content(model: &Model, hit: &SearchHit, width: usize) -> Vec<Line<'static>> {
-    let id = &hit.bug.id;
-    // The full Bug when it has been fetched, else what the search returned.
-    let bug = model.bugs.get(id).unwrap_or(&hit.bug);
+    bug_lines(model, &hit.bug, &hit.roles, width, false)
+}
+
+/// The lines describing a Bug, shared by the preview and the details view:
+/// its ID and summary, its fields, then its Comments as Threads, or why they
+/// are not there. `fallback` is what the search returned; the full Bug,
+/// fetched later, replaces it. With `detailed`, the tracker-specific fields
+/// and the Activity are added.
+pub(super) fn bug_lines(
+    model: &Model,
+    fallback: &Bug,
+    roles: &[Role],
+    width: usize,
+    detailed: bool,
+) -> Vec<Line<'static>> {
+    let id = &fallback.id;
+    let bug = model.bugs.get(id).unwrap_or(fallback);
 
     let mut lines = vec![Line::from(id.to_string()).fg(PRIMARY).bold()];
     for row in wrap(&one_line(&bug.summary), width) {
         lines.push(Line::from(row).bold());
     }
     lines.push(Line::default());
-    lines.extend(fields(hit, bug, width));
+    lines.extend(fields(roles, bug, width, detailed));
     lines.push(Line::default());
 
     if model.bugs.contains_key(id) {
         lines.extend(comments(bug, width));
+        if detailed {
+            lines.push(Line::default());
+            lines.extend(activity(bug, width));
+        }
     } else if let Some(reason) = model.failed.get(id) {
         let text = format!("Comments unavailable: {}", one_line(reason));
         for row in wrap(&text, width) {
@@ -85,8 +103,20 @@ enum Value {
 
 /// The labelled fields; absent ones are left out. The Status is a chip and
 /// the priority is coloured, as in the list.
-fn fields(hit: &SearchHit, bug: &Bug, width: usize) -> Vec<Line<'static>> {
+fn fields(
+    roles: &[Role],
+    bug: &Bug,
+    width: usize,
+    detailed: bool,
+) -> Vec<Line<'static>> {
     let plain = |text: String| Value::Text(text, Style::new());
+    // Labels computed from the Bug Tracker's own field names; they must
+    // outlive the rows that borrow them.
+    let extra_labels: Vec<String> = if detailed {
+        bug.extra.keys().map(|name| extra_label(name)).collect()
+    } else {
+        Vec::new()
+    };
     let mut rows: Vec<(&str, Value)> = Vec::new();
 
     let openness = match bug.status.openness() {
@@ -129,6 +159,12 @@ fn fields(hit: &SearchHit, bug: &Bug, width: usize) -> Vec<Line<'static>> {
         let date = updated.strftime("%Y-%m-%d").to_string();
         rows.push(("Updated", plain(date)));
     }
+    if detailed {
+        // The fields only this Bug Tracker has: product, component, ...
+        for (label, value) in extra_labels.iter().zip(bug.extra.values()) {
+            rows.push((label.as_str(), plain(one_line(value))));
+        }
+    }
     if !bug.cc.is_empty() {
         let cc: Vec<String> = bug.cc.iter().map(|c| one_line(c)).collect();
         rows.push(("CC", plain(cc.join(", "))));
@@ -149,9 +185,8 @@ fn fields(hit: &SearchHit, bug: &Bug, width: usize) -> Vec<Line<'static>> {
             )),
         ));
     }
-    if !hit.roles.is_empty() {
-        let roles: Vec<&str> =
-            hit.roles.iter().map(|r| role_name(*r)).collect();
+    if !roles.is_empty() {
+        let roles: Vec<&str> = roles.iter().map(|r| role_name(*r)).collect();
         rows.push(("Roles", plain(roles.join(", "))));
     }
 
@@ -198,6 +233,59 @@ fn fields(hit: &SearchHit, bug: &Bug, width: usize) -> Vec<Line<'static>> {
                     ]));
                 }
             }
+        }
+    }
+    lines
+}
+
+/// A tracker-specific field name as a label: capitalised, safe to draw and
+/// short enough for the label column.
+fn extra_label(name: &str) -> String {
+    let name = one_line(name);
+    let mut chars = name.chars();
+    let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+    first
+        .into_iter()
+        .chain(chars.map(String::from))
+        .take(LABEL_WIDTH)
+        .collect()
+}
+
+/// The Activity of a Bug, oldest first: when and who, then each change.
+fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        Line::from(format!("Activity ({})", bug.activity.len()))
+            .fg(PRIMARY)
+            .bold(),
+    ];
+    if bug.activity.is_empty() {
+        lines.push(Line::from("No change recorded").dim());
+    }
+    let shown = |value: &str| {
+        if value.is_empty() {
+            "(none)".to_owned()
+        } else {
+            one_line(value)
+        }
+    };
+    for entry in &bug.activity {
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled(
+            format!(
+                "{} · {}",
+                entry.when.strftime("%Y-%m-%d %H:%M"),
+                one_line(&entry.who)
+            ),
+            Style::new().bold(),
+        )));
+        let change = format!(
+            "{}: {} → {}",
+            one_line(&entry.field),
+            shown(&entry.old),
+            shown(&entry.new)
+        );
+        for row in wrap(&change, width.saturating_sub(2).max(1)) {
+            lines.push(Line::from(format!("  {row}")));
         }
     }
     lines
@@ -349,7 +437,7 @@ mod tests {
             roles: Vec::new(),
         };
         for width in [14, 20, 24, 40] {
-            let rows = plain(&fields(&hit, &bug, width));
+            let rows = plain(&fields(&hit.roles, &bug, width, false));
             let status: Vec<&String> = rows.iter().take(2).collect();
             let joined = status.iter().map(|r| r.trim()).collect::<Vec<_>>();
             let text = joined.join(" ");

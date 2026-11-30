@@ -3,6 +3,7 @@
 
 mod badge;
 mod bar;
+mod details;
 mod logo;
 mod preview;
 mod results;
@@ -49,6 +50,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
     match model.screen() {
         Screen::Search => search::render(model, frame, body),
         Screen::Results => results::render(model, frame, body),
+        Screen::Details => details::render(model, frame, body),
     }
     bar::render(model, frame, bottom);
 }
