@@ -1,6 +1,15 @@
 # bug2pack
 
-> Bug report to Package
+<div align="center">
+  <img 
+    src="docs/img/logo.png"
+    alt="bug2pack project logo"
+    width="128" height="128"
+  >
+  <p align="center">
+    Bur repport to Package.
+  </p>
+</div>
 
 A fast, keyboard-driven Terminal User Interface (TUI) written in Rust to
 streamline the daily workflow of package maintainers.
