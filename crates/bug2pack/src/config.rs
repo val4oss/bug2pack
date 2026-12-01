@@ -21,6 +21,26 @@ pub struct Config {
     /// Tracker-specific configurations.
     #[serde(default)]
     pub tracker: TrackerConfigs,
+    /// Cache settings.
+    #[serde(default)]
+    pub cache: CacheConfig,
+}
+
+/// Cache settings in `config.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct CacheConfig {
+    /// TTL for Bug details and Comments, in seconds.
+    #[serde(default)]
+    pub bug_ttl: Option<u64>,
+    /// TTL for search results, in seconds.
+    #[serde(default)]
+    pub search_ttl: Option<u64>,
+    /// TTL for Package build status, in seconds.
+    #[serde(default)]
+    pub build_ttl: Option<u64>,
+    /// TTL for Package versions and changelogs, in seconds.
+    #[serde(default)]
+    pub package_ttl: Option<u64>,
 }
 
 /// Tracker sections in `config.toml`.
@@ -51,6 +71,10 @@ pub struct ResolvedConfig {
     pub bz_api_key: Option<String>,
     /// Custom Bugzilla base URL, if configured.
     pub bz_url: Option<String>,
+    /// Cache policy with resolved TTLs.
+    pub cache_policy: b2p_app::CachePolicy,
+    /// Path to cache.db.
+    pub cache_path: PathBuf,
 }
 
 impl ResolvedConfig {
@@ -72,6 +96,21 @@ pub fn config_dir(
     let base = match xdg {
         Some(dir) => dir,
         None => PathBuf::from(home?).join(".config"),
+    };
+    Some(base.join("b2p"))
+}
+
+/// The directory holding cached data.
+pub fn cache_dir(
+    xdg_cache_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    let xdg = xdg_cache_home
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let base = match xdg {
+        Some(dir) => dir,
+        None => PathBuf::from(home?).join(".cache"),
     };
     Some(base.join("b2p"))
 }
@@ -112,10 +151,31 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         .or(bz_cfg.api_key)
         .or(config.api_key);
 
+    let mut cache_policy = b2p_app::CachePolicy::default();
+    if let Some(s) = config.cache.bug_ttl {
+        cache_policy.bug_ttl = std::time::Duration::from_secs(s);
+    }
+    if let Some(s) = config.cache.search_ttl {
+        cache_policy.search_ttl = std::time::Duration::from_secs(s);
+    }
+    if let Some(s) = config.cache.build_ttl {
+        cache_policy.build_ttl = std::time::Duration::from_secs(s);
+    }
+    if let Some(s) = config.cache.package_ttl {
+        cache_policy.package_ttl = std::time::Duration::from_secs(s);
+    }
+
+    let cache_path =
+        cache_dir(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("cache.db");
+
     Ok(ResolvedConfig {
         email,
         bz_api_key,
         bz_url: bz_cfg.url,
+        cache_policy,
+        cache_path,
     })
 }
 
@@ -190,6 +250,32 @@ mod tests {
         assert_eq!(
             cfg.bz_url.as_deref(),
             Some("https://custom.bugzilla.test/rest")
+        );
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn parses_cache_policy_overrides() {
+        let toml_str = r#"
+            [cache]
+            bug_ttl = 120
+            search_ttl = 60
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_cache_config.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(
+            cfg.cache_policy.bug_ttl,
+            std::time::Duration::from_secs(120)
+        );
+        assert_eq!(
+            cfg.cache_policy.search_ttl,
+            std::time::Duration::from_secs(60)
+        );
+        assert_eq!(
+            cfg.cache_policy.build_ttl,
+            std::time::Duration::from_secs(1200)
         );
         let _ = std::fs::remove_file(tmp);
     }

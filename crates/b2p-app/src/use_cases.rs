@@ -28,6 +28,16 @@ impl GetBug {
     pub async fn execute(&self, id: &BugId) -> Result<Bug, AppError> {
         self.registry.get(id.tracker())?.get_bug(id).await
     }
+
+    /// Fetch the Bug, bypassing any cache.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::NoTracker`] when no Bug Tracker handles the prefix,
+    /// otherwise whatever the Bug Tracker returns.
+    pub async fn execute_fresh(&self, id: &BugId) -> Result<Bug, AppError> {
+        self.registry.get(id.tracker())?.get_bug_fresh(id).await
+    }
 }
 
 /// The result of a search.
@@ -83,25 +93,50 @@ impl SearchBugs {
         &self,
         input: &str,
     ) -> Result<SearchOutcome, AppError> {
+        self.execute_internal(input, false).await
+    }
+
+    /// Classify `input` and run the matching search, bypassing any cache.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`SearchBugs::execute`].
+    pub async fn execute_fresh(
+        &self,
+        input: &str,
+    ) -> Result<SearchOutcome, AppError> {
+        self.execute_internal(input, true).await
+    }
+
+    async fn execute_internal(
+        &self,
+        input: &str,
+        fresh: bool,
+    ) -> Result<SearchOutcome, AppError> {
         let query = SearchQuery::classify(input, self.default_tracker)
             .ok_or_else(|| {
                 AppError::InvalidInput("the search is empty".into())
             })?;
         let query = match query {
             SearchQuery::BugId(id) => {
-                let bug = self.get_bug.execute(&id).await?;
+                let bug = if fresh {
+                    self.get_bug.execute_fresh(&id).await?
+                } else {
+                    self.get_bug.execute(&id).await?
+                };
                 return Ok(SearchOutcome::Bug(Box::new(bug)));
             }
             SearchQuery::Email(email) => TrackerQuery::Email(email),
             SearchQuery::Keywords(words) => TrackerQuery::Keywords(words),
         };
-        self.fan_out(&query).await
+        self.fan_out(&query, fresh).await
     }
 
     /// Ask every Bug Tracker and merge the answers.
     async fn fan_out(
         &self,
         query: &TrackerQuery,
+        fresh: bool,
     ) -> Result<SearchOutcome, AppError> {
         if self.registry.is_empty() {
             return Err(AppError::NoTrackerConfigured);
@@ -110,7 +145,12 @@ impl SearchBugs {
         let mut unavailable = Vec::new();
         let mut answered = false;
         for (kind, tracker) in self.registry.iter() {
-            match tracker.search(query).await {
+            let res = if fresh {
+                tracker.search_fresh(query).await
+            } else {
+                tracker.search(query).await
+            };
+            match res {
                 Ok(found) => {
                     answered = true;
                     hits.extend(found);

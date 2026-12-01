@@ -199,17 +199,24 @@ Goal: fast views, staleness shown, resilient to outages.
 
 - `b2p-store`: `cache.db` (`rusqlite`, bundled), single `entry` table of
   the TDD; recreated, not migrated, when its schema version changes.
+  Asynchronous execution via `tokio::task::spawn_blocking`.
+- `b2p-domain`: add `stale: bool` to `Bug` (and `SearchHit`).
 - `b2p-app`: caching decorators around `BugTracker` and `BuildService`
-  ports; TTL per kind (defaults of the TDD, configurable); stale data
-  served when the source is unreachable.
+  ports; configurable TTL per kind in `config.toml` (defaults: Bug/Comments
+  10m, Search 4m, Build status 20m, Package info 1h); stale data served
+  when the source is unreachable.
 - Re-fetch bypassing the cache before any update (used in Slice 6).
-- TUI: stale marker, refresh key (`r`), per-instance reachability in the
-  status bar.
+- TUI: stale marker (`[stale]`), refresh key (`r`), per-instance reachability
+  in the status bar.
+- Config & wiring: `[cache]` section in `config.toml` and documentation in
+  `README.md`.
 
 Done when:
 
 - Tests with fakes cover fresh hit, expired hit with source up, expired
   hit with source down (stale shown), miss with source down (error).
+- The `check_cache` contract passes for `b2p-store`.
+- Manual refresh (`r`) forces re-fetching the current view.
 - Deleting `cache.db` loses nothing but speed.
 
 ## Slice 4: Saved Searches

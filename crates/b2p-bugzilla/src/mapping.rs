@@ -137,6 +137,7 @@ pub fn map_bug(dto: BugDto) -> Bug {
         comments: Vec::new(),
         activity: Vec::new(),
         extra,
+        stale: false,
     }
 }
 

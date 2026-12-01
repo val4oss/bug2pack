@@ -66,4 +66,15 @@ pub trait BuildService: Send + Sync {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError>;
+
+    /// Read a Package in a Codestream, bypassing any cache.
+    ///
+    /// Default implementation delegates to [`BuildService::package_info`].
+    async fn package_info_fresh(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageInfo, AppError> {
+        self.package_info(package, codestream).await
+    }
 }

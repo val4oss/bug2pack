@@ -132,10 +132,14 @@ fn fields(
         Some(style) => Span::styled(chip, style),
         None => Span::raw(chip),
     };
-    rows.push((
-        "Status",
-        Value::Spans(vec![chip, Span::raw(format!("({openness})"))]),
-    ));
+    let mut status_spans = vec![chip, Span::raw(format!("({openness})"))];
+    if bug.stale {
+        status_spans.push(Span::styled(
+            " [stale]",
+            Style::new().fg(Color::Yellow).bold(),
+        ));
+    }
+    rows.push(("Status", Value::Spans(status_spans)));
 
     if let Some(resolution) = bug.resolution.as_deref() {
         rows.push(("Resolution", plain(one_line(resolution))));
@@ -474,6 +478,19 @@ mod tests {
         for detailed in [false, true] {
             let rows = plain(&fields(&[], &bug, 80, detailed));
             assert!(!rows.iter().any(|r| r.contains("Deadline")));
+        }
+    }
+
+    #[test]
+    fn stale_bug_shows_stale_marker() {
+        let mut bug = bug_with(Vec::new());
+        bug.stale = true;
+        for detailed in [false, true] {
+            let rows = plain(&fields(&[], &bug, 80, detailed));
+            assert!(
+                rows.iter().any(|r| r.contains("[stale]")),
+                "detailed {detailed}: {rows:?}"
+            );
         }
     }
 }

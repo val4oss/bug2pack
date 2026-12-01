@@ -14,7 +14,10 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(details) = model.details.as_ref() else {
         return;
     };
-    let block = panel(&format!("Bug {}", details.bug_id), true);
+    let is_stale = details.fallback.stale
+        || model.bugs.get(&details.bug_id).is_some_and(|b| b.stale);
+    let stale_marker = if is_stale { " [stale]" } else { "" };
+    let block = panel(&format!("Bug {}{stale_marker}", details.bug_id), true);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -95,6 +98,17 @@ mod tests {
         let model = opened("bsc#1000008").await;
         let shown = screen(&model, 100, 40);
         assert!(shown.contains("Deadline   2024-04-30"));
+    }
+
+    #[tokio::test]
+    async fn stale_bug_shows_stale_in_details_title_and_fields() {
+        let mut model = opened("bsc#1000008").await;
+        if let Some(details) = &mut model.details {
+            details.fallback.stale = true;
+        }
+        let shown = screen(&model, 100, 40);
+        assert!(shown.contains("Bug bsc#1000008 [stale]"));
+        assert!(shown.contains("[stale]"));
     }
 
     #[tokio::test]

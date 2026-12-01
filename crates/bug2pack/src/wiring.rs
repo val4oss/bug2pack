@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
-use b2p_app::{App, TrackerRegistry};
+use b2p_app::{App, Cache, CachingBugTracker, TrackerRegistry};
 use b2p_bugzilla::BugzillaAdapter;
-use b2p_fake::FakeBugTracker;
+use b2p_fake::{FakeBugTracker, InMemoryCache};
+use b2p_store::SqliteCache;
 use color_eyre::eyre::Result;
 
 use crate::config::ResolvedConfig;
@@ -17,16 +18,33 @@ const DEFAULT_TRACKER: Tracker = Tracker::Bugzilla;
 /// Build the application. With `mock`, every port is served by the fakes of
 /// `b2p-fake`, so nothing touches the network.
 pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
+    let cache: Arc<dyn Cache> = if mock {
+        Arc::new(InMemoryCache::new())
+    } else {
+        Arc::new(SqliteCache::open(&config.cache_path)?)
+    };
+
     let registry = if mock {
-        TrackerRegistry::new()
-            .with(Tracker::Bugzilla, Arc::new(FakeBugTracker::bundled()))
+        let fake = Arc::new(FakeBugTracker::bundled());
+        let caching = Arc::new(CachingBugTracker::new(
+            fake,
+            Arc::clone(&cache),
+            config.cache_policy.clone(),
+        ));
+        TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     } else {
         let base_url = config
             .bz_url
             .as_deref()
             .unwrap_or(b2p_bugzilla::DEFAULT_BASE_URL);
-        let adapter = BugzillaAdapter::new(base_url, config.bz_api_key.clone());
-        TrackerRegistry::new().with(Tracker::Bugzilla, Arc::new(adapter))
+        let adapter =
+            Arc::new(BugzillaAdapter::new(base_url, config.bz_api_key.clone()));
+        let caching = Arc::new(CachingBugTracker::new(
+            adapter,
+            Arc::clone(&cache),
+            config.cache_policy.clone(),
+        ));
+        TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     };
     Ok(App::new(Arc::new(registry), DEFAULT_TRACKER))
 }
@@ -35,24 +53,26 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn real_trackers_are_wired_when_mock_is_false() {
-        let cfg = ResolvedConfig {
+    fn test_config() -> ResolvedConfig {
+        ResolvedConfig {
             email: None,
             bz_api_key: None,
             bz_url: None,
-        };
+            cache_policy: b2p_app::CachePolicy::default(),
+            cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
+        }
+    }
+
+    #[test]
+    fn real_trackers_are_wired_when_mock_is_false() {
+        let cfg = test_config();
         let app = build(false, &cfg);
         assert!(app.is_ok());
     }
 
     #[tokio::test]
     async fn mock_mode_builds_an_app_on_fake_data() {
-        let cfg = ResolvedConfig {
-            email: None,
-            bz_api_key: None,
-            bz_url: None,
-        };
+        let cfg = test_config();
         let app = build(true, &cfg).unwrap();
         let bug = app
             .get_bug

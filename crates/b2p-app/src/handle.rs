@@ -25,6 +25,8 @@ pub enum Command {
         id: RequestId,
         /// The text typed by the Maintainer.
         input: String,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
     },
     /// Fetch one Bug (for example to open it from the list).
     OpenBug {
@@ -32,7 +34,51 @@ pub enum Command {
         id: RequestId,
         /// The Bug to fetch.
         bug_id: BugId,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
     },
+}
+
+impl Command {
+    /// Build a standard [`Command::Search`].
+    #[must_use]
+    pub const fn search(id: RequestId, input: String) -> Self {
+        Self::Search {
+            id,
+            input,
+            bypass_cache: false,
+        }
+    }
+
+    /// Build a [`Command::Search`] that bypasses any cache.
+    #[must_use]
+    pub const fn search_fresh(id: RequestId, input: String) -> Self {
+        Self::Search {
+            id,
+            input,
+            bypass_cache: true,
+        }
+    }
+
+    /// Build a standard [`Command::OpenBug`].
+    #[must_use]
+    pub const fn open_bug(id: RequestId, bug_id: BugId) -> Self {
+        Self::OpenBug {
+            id,
+            bug_id,
+            bypass_cache: false,
+        }
+    }
+
+    /// Build a [`Command::OpenBug`] that bypasses any cache.
+    #[must_use]
+    pub const fn open_bug_fresh(id: RequestId, bug_id: BugId) -> Self {
+        Self::OpenBug {
+            id,
+            bug_id,
+            bypass_cache: true,
+        }
+    }
 }
 
 /// What the application tells the TUI.
@@ -80,13 +126,29 @@ impl App {
     /// Run one command to completion and describe the result as an event.
     pub async fn handle(&self, command: Command) -> Event {
         match command {
-            Command::Search { id, input } => Event::SearchDone {
+            Command::Search {
                 id,
-                result: self.search.execute(&input).await,
+                input,
+                bypass_cache,
+            } => Event::SearchDone {
+                id,
+                result: if bypass_cache {
+                    self.search.execute_fresh(&input).await
+                } else {
+                    self.search.execute(&input).await
+                },
             },
-            Command::OpenBug { id, bug_id } => Event::BugLoaded {
+            Command::OpenBug {
                 id,
-                result: self.get_bug.execute(&bug_id).await.map(Box::new),
+                bug_id,
+                bypass_cache,
+            } => Event::BugLoaded {
+                id,
+                result: if bypass_cache {
+                    self.get_bug.execute_fresh(&bug_id).await.map(Box::new)
+                } else {
+                    self.get_bug.execute(&bug_id).await.map(Box::new)
+                },
             },
         }
     }

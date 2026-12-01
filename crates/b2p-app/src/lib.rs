@@ -3,6 +3,7 @@
 //! `b2p-domain` is re-exported as [`domain`] because `b2p-tui` may depend
 //! on this crate alone (ADR 0002) yet needs the domain types.
 
+pub mod caching;
 #[cfg(feature = "test-support")]
 pub mod contract;
 mod error;
@@ -12,6 +13,7 @@ mod registry;
 mod use_cases;
 
 pub use b2p_domain as domain;
+pub use caching::{CachePolicy, CachingBugTracker, CachingBuildService};
 pub use error::AppError;
 pub use handle::{App, AppHandle, Command, Event, RequestId, SendError};
 pub use ports::{

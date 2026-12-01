@@ -23,7 +23,7 @@ Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
 (`curl`). Press `F1` for the keys. The plan is in
 [docs/PLAN.md](docs/PLAN.md).
 
-## Configuration (planned)
+## Configuration
 
 | Setting | Environment | `~/.config/b2p/config.toml` |
 |---------|-------------|-----------------------------|
@@ -32,6 +32,21 @@ Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
 
 Environment variables take precedence over the config file. OBS/IBS access
 goes through your existing `osc` setup.
+
+### Cache
+
+Data is cached in `$XDG_CACHE_HOME/b2p/cache.db`. Time-to-live (TTL) defaults
+can be overridden in `~/.config/b2p/config.toml` (in seconds):
+
+```toml
+[cache]
+bug_ttl = 600      # 10 minutes
+search_ttl = 240   # 4 minutes
+build_ttl = 1200   # 20 minutes
+package_ttl = 3600 # 1 hour
+```
+
+Press `r` in the TUI to manually refresh the current view from upstream.
 
 ## Documentation
 

@@ -92,6 +92,31 @@ async fn deadline_is_shown_in_details_and_preview() {
 }
 
 #[tokio::test]
+async fn refresh_key_triggers_fresh_fetch() {
+    let mut model = searched("curl").await;
+    assert_eq!(model.screen(), Screen::Results);
+    let commands = update(&mut model, press(KeyCode::Char('r')));
+    assert!(
+        commands.iter().any(|c| match c {
+            b2p_app::Command::Search { bypass_cache, .. } => *bypass_cache,
+            _ => false,
+        }),
+        "r key on results should trigger search_fresh"
+    );
+
+    let mut model = searched("bsc#1000001").await;
+    assert_eq!(model.screen(), Screen::Details);
+    let commands = update(&mut model, press(KeyCode::Char('r')));
+    assert!(
+        commands.iter().any(|c| match c {
+            b2p_app::Command::OpenBug { bypass_cache, .. } => *bypass_cache,
+            _ => false,
+        }),
+        "r key on details should trigger open_bug_fresh"
+    );
+}
+
+#[tokio::test]
 async fn an_email_lists_bugs_with_the_matched_roles() {
     let model = searched("alice@example.com").await;
     assert_eq!(model.screen(), Screen::Results);

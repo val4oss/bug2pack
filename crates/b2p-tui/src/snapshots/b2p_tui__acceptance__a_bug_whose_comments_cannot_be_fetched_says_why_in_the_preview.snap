@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
+assertion_line: 364
 expression: shown
 ---
 "╭ Bugs (4) ────────────────────────────────────────────────────────────╮╭ Preview ─────────────────────────────────────╮"
@@ -31,4 +32,4 @@ expression: shown
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯"
-"4 Bugs found                                                                                                     F1 help"
+"4 Bugs found                                                                             SUSE Bugzilla: offline  F1 help"

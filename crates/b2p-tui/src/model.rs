@@ -148,6 +148,8 @@ pub struct Model {
     pub bug_requests: HashMap<RequestId, BugId>,
     /// Bugs that could not be fetched in full, with the reason.
     pub failed: HashMap<BugId, String>,
+    /// Trackers known to be unreachable.
+    pub offline_trackers: Vec<Tracker>,
     /// Counter behind [`Model::next_request_id`].
     last_request: u64,
 }
@@ -173,6 +175,7 @@ impl Model {
             bugs: HashMap::new(),
             bug_requests: HashMap::new(),
             failed: HashMap::new(),
+            offline_trackers: Vec::new(),
             last_request: 0,
         }
     }

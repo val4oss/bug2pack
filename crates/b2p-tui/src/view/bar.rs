@@ -53,6 +53,18 @@ fn left_line(model: &Model) -> Line<'static> {
 /// The mode, the loading indicator and the way to the help.
 fn right_line(model: &Model) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
+    for tracker in &model.offline_trackers {
+        let name = match tracker {
+            b2p_app::domain::Tracker::Bugzilla => "SUSE Bugzilla",
+            b2p_app::domain::Tracker::Jira => "SUSE Jira",
+            b2p_app::domain::Tracker::GitHub => "GitHub",
+        };
+        spans.push(Span::styled(
+            format!(" {name}: offline "),
+            Style::new().bg(Color::Red).fg(Color::White).bold(),
+        ));
+        spans.push(Span::raw(" "));
+    }
     if model.mock {
         spans.push(Span::styled(
             " MOCK ",
@@ -272,5 +284,15 @@ mod tests {
                 "{screen:?}: {hint:?} is too long"
             );
         }
+    }
+
+    #[test]
+    fn offline_tracker_is_announced_in_the_bar() {
+        let mut model = Model::new();
+        model
+            .offline_trackers
+            .push(b2p_app::domain::Tracker::Bugzilla);
+        let row = last_row(&model, 100);
+        assert!(row.contains("SUSE Bugzilla: offline"), "{row:?}");
     }
 }

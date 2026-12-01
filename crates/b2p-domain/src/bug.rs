@@ -99,6 +99,9 @@ pub struct Bug {
     /// Tracker-specific fields (Bugzilla product, GitHub labels, ...).
     #[serde(default)]
     pub extra: BTreeMap<String, String>,
+    /// Whether this data is stale because the tracker could not be reached.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 impl Bug {
@@ -123,6 +126,7 @@ impl Bug {
             comments: Vec::new(),
             activity: Vec::new(),
             extra: BTreeMap::new(),
+            stale: false,
         }
     }
 }

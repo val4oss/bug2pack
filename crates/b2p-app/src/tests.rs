@@ -270,16 +270,10 @@ async fn handle_answers_commands_with_matching_request_ids() {
     let mut handle = AppHandle::spawn(app(stub));
 
     handle
-        .send(Command::Search {
-            id: RequestId(1),
-            input: "five".into(),
-        })
+        .send(Command::search(RequestId(1), "five".into()))
         .unwrap();
     handle
-        .send(Command::OpenBug {
-            id: RequestId(2),
-            bug_id: BugId::Bugzilla(5),
-        })
+        .send(Command::open_bug(RequestId(2), BugId::Bugzilla(5)))
         .unwrap();
 
     let mut seen = Vec::new();
@@ -307,10 +301,7 @@ async fn handle_reports_errors_as_events() {
     stub.fail = Some(down("bugzilla"));
     let mut handle = AppHandle::spawn(app(stub));
     handle
-        .send(Command::OpenBug {
-            id: RequestId(9),
-            bug_id: BugId::Bugzilla(1),
-        })
+        .send(Command::open_bug(RequestId(9), BugId::Bugzilla(1)))
         .unwrap();
     assert_eq!(
         handle.next_event().await,
@@ -324,10 +315,7 @@ async fn handle_reports_errors_as_events() {
 #[tokio::test]
 async fn send_never_waits_and_reports_a_full_queue() {
     let mut handle = AppHandle::spawn_with_capacity(app(Stub::new("b")), 2);
-    let cmd = || Command::Search {
-        id: RequestId(0),
-        input: "x".into(),
-    };
+    let cmd = || Command::search(RequestId(0), "x".into());
     // The application task cannot run until we await, so the queue fills.
     assert_eq!(handle.send(cmd()), Ok(()));
     assert_eq!(handle.send(cmd()), Ok(()));

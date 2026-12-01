@@ -142,6 +142,19 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 model.notice = Some(Notice::info("One panel must stay shown"));
             }
         }
+        Action::Refresh => {
+            let text = model.search.input.text().trim().to_owned();
+            if !text.is_empty() {
+                let hit_id = results.selected_hit().map(|h| h.bug.id.clone());
+                let id = model.next_request_id();
+                model.search.pending = Some(id);
+                if let Some(hit_id) = hit_id {
+                    model.bugs.remove(&hit_id);
+                    model.failed.remove(&hit_id);
+                }
+                return vec![Command::search_fresh(id, text)];
+            }
+        }
         _ => {}
     }
     // Sorting, splitting and filtering can change the selected Bug.
@@ -190,6 +203,16 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             model.details = None;
         }
         Action::Help => open_help(model),
+        Action::Refresh => {
+            if let Some(details) = &model.details {
+                let id = details.bug_id.clone();
+                model.bugs.remove(&id);
+                model.failed.remove(&id);
+                let request = model.next_request_id();
+                model.bug_requests.insert(request, id.clone());
+                return vec![Command::open_bug_fresh(request, id)];
+            }
+        }
         scrolling => {
             if let Some(details) = model.details.as_ref() {
                 details.scroll.apply(scrolling);
@@ -319,10 +342,7 @@ fn request_details(model: &mut Model) -> Vec<Command> {
     }
     let request = model.next_request_id();
     model.bug_requests.insert(request, id.clone());
-    vec![Command::OpenBug {
-        id: request,
-        bug_id: id,
-    }]
+    vec![Command::open_bug(request, id)]
 }
 
 /// Send the search box content to the application.
@@ -336,7 +356,7 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     // A new request replaces a pending one: the old answer will be ignored.
     let id = model.next_request_id();
     model.search.pending = Some(id);
-    vec![Command::Search { id, input: text }]
+    vec![Command::search(id, text)]
 }
 
 fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
@@ -347,7 +367,13 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             }
             model.search.pending = None;
             match result {
-                Ok(outcome) => on_search_outcome(model, outcome),
+                Ok(outcome) => {
+                    if let SearchOutcome::Hits(ref hits) = outcome {
+                        model.offline_trackers =
+                            hits.unavailable.iter().map(|(t, _)| *t).collect();
+                    }
+                    on_search_outcome(model, outcome)
+                }
                 Err(e) => {
                     model.notice = Some(Notice::error(e.to_string()));
                     Vec::new()
@@ -361,9 +387,20 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             };
             match result {
                 Ok(bug) => {
+                    model.failed.remove(&bug_id);
+                    model.offline_trackers.retain(|t| *t != bug_id.tracker());
+                    if let Some(details) = &mut model.details
+                        && details.bug_id == bug_id
+                    {
+                        details.fallback = (*bug).clone();
+                    }
                     model.bugs.insert(bug_id, *bug);
                 }
                 Err(e) => {
+                    let tracker = bug_id.tracker();
+                    if !model.offline_trackers.contains(&tracker) {
+                        model.offline_trackers.push(tracker);
+                    }
                     model.failed.insert(bug_id, e.to_string());
                 }
             }
@@ -542,7 +579,7 @@ mod tests {
     fn enter_sends_a_search_and_waits_for_the_answer() {
         let mut model = typed("  curl crash ");
         let commands = update(&mut model, press(KeyCode::Enter));
-        let [Command::Search { id, input }] = commands.as_slice() else {
+        let [Command::Search { id, input, .. }] = commands.as_slice() else {
             panic!("expected one search, got {commands:?}");
         };
         assert_eq!(input, "curl crash");

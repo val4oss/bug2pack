@@ -50,4 +50,21 @@ pub trait BugTracker: Send + Sync {
     /// [`AppError::NotFound`] when the Bug does not exist or is hidden,
     /// plus the errors of [`BugTracker::search`].
     async fn get_bug(&self, id: &BugId) -> Result<Bug, AppError>;
+
+    /// Fetch one Bug, bypassing any cache.
+    ///
+    /// Default implementation delegates to [`BugTracker::get_bug`].
+    async fn get_bug_fresh(&self, id: &BugId) -> Result<Bug, AppError> {
+        self.get_bug(id).await
+    }
+
+    /// Search the tracker, bypassing any cache.
+    ///
+    /// Default implementation delegates to [`BugTracker::search`].
+    async fn search_fresh(
+        &self,
+        query: &TrackerQuery,
+    ) -> Result<Vec<SearchHit>, AppError> {
+        self.search(query).await
+    }
 }

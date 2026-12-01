@@ -7,6 +7,16 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+b2p-app = { path = "../b2p-app" }
+async-trait.workspace = true
+thiserror.workspace = true
+jiff.workspace = true
+rusqlite.workspace = true
+tokio = { workspace = true, features = ["sync", "rt"] }
+
+[dev-dependencies]
+b2p-app = { path = "../b2p-app", features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
