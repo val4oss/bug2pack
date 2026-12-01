@@ -1,6 +1,6 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
-assertion_line: 316
+assertion_line: 355
 expression: "screen(&model, 80, 24)"
 ---
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
@@ -12,6 +12,7 @@ expression: "screen(&model, 80, 24)"
 "│> bsc#1000098                                                                 │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 "  Bug ID: opens bsc#1000098                                                     "
+"  Status: ● All  ○ Open  ○ Closed                                               "
 "╭ Syntax ──────────────────────────────────────────────────────────────────────╮"
 "│  bsc#123456        a Bug on SUSE Bugzilla (also boo# and bnc#)               │"
 "│  123456            a bare number: the same, on the default Bug Tracker       │"
@@ -22,7 +23,6 @@ expression: "screen(&model, 80, 24)"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 "╭ Saved Searches ──────────────────────╮╭ Recent Searches ─────────────────────╮"
 "│  No saved searches configured        ││  1. bsc#1000098                      │"
-"│                                      ││                                      │"
 "│                                      ││                                      │"
 "│                                      ││                                      │"
 "╰──────────────────────────────────────╯╰──────────────────────────────────────╯"

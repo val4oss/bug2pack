@@ -30,6 +30,8 @@ pub enum Command {
         input: String,
         /// Whether to bypass any cache.
         bypass_cache: bool,
+        /// Query string to record in recent searches upon success.
+        record_as: Option<String>,
     },
     /// Run a structured query directly (for example from a Saved Search).
     SearchQuery {
@@ -39,6 +41,8 @@ pub enum Command {
         query: b2p_domain::SearchQuery,
         /// Whether to bypass any cache.
         bypass_cache: bool,
+        /// Query string to record in recent searches upon success.
+        record_as: Option<String>,
     },
     /// Fetch one Bug (for example to open it from the list).
     OpenBug {
@@ -61,11 +65,13 @@ pub enum Command {
 impl Command {
     /// Build a standard [`Command::Search`].
     #[must_use]
-    pub const fn search(id: RequestId, input: String) -> Self {
+    pub fn search(id: RequestId, input: String) -> Self {
+        let record = input.clone();
         Self::Search {
             id,
             input,
             bypass_cache: false,
+            record_as: Some(record),
         }
     }
 
@@ -76,6 +82,7 @@ impl Command {
             id,
             input,
             bypass_cache: true,
+            record_as: None,
         }
     }
 
@@ -89,6 +96,7 @@ impl Command {
             id,
             query,
             bypass_cache: false,
+            record_as: None,
         }
     }
 
@@ -102,7 +110,22 @@ impl Command {
             id,
             query,
             bypass_cache: true,
+            record_as: None,
         }
+    }
+
+    /// Attach a specific query string to record upon search success.
+    #[must_use]
+    pub fn with_record(mut self, record: impl Into<String>) -> Self {
+        let rec = Some(record.into());
+        match &mut self {
+            Self::Search { record_as, .. }
+            | Self::SearchQuery { record_as, .. } => {
+                *record_as = rec;
+            }
+            _ => {}
+        }
+        self
     }
 
     /// Build a standard [`Command::OpenBug`].
@@ -193,26 +216,40 @@ impl App {
                 id,
                 input,
                 bypass_cache,
-            } => Event::SearchDone {
-                id,
-                result: if bypass_cache {
+                record_as,
+            } => {
+                let result = if bypass_cache {
                     self.search.execute_fresh(&input).await
                 } else {
                     self.search.execute(&input).await
-                },
-            },
+                };
+                if let (Ok(_), Some(rec)) = (&result, record_as) {
+                    let _ = self
+                        .annotations
+                        .record_search(&rec, jiff::Timestamp::now())
+                        .await;
+                }
+                Event::SearchDone { id, result }
+            }
             Command::SearchQuery {
                 id,
                 query,
                 bypass_cache,
-            } => Event::SearchDone {
-                id,
-                result: if bypass_cache {
+                record_as,
+            } => {
+                let result = if bypass_cache {
                     self.search.execute_query_fresh(&query).await
                 } else {
                     self.search.execute_query(&query).await
-                },
-            },
+                };
+                if let (Ok(_), Some(rec)) = (&result, record_as) {
+                    let _ = self
+                        .annotations
+                        .record_search(&rec, jiff::Timestamp::now())
+                        .await;
+                }
+                Event::SearchDone { id, result }
+            }
             Command::OpenBug {
                 id,
                 bug_id,

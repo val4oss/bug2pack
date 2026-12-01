@@ -52,6 +52,60 @@ impl Status {
     }
 }
 
+/// A filter on a Bug's [`Status`] openness.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusFilter {
+    /// Any status (open or closed).
+    #[default]
+    All,
+    /// Only open bugs.
+    Open,
+    /// Only closed bugs.
+    Closed,
+}
+
+impl StatusFilter {
+    /// All possible filter options in display order.
+    pub const ALL: [Self; 3] = [Self::All, Self::Open, Self::Closed];
+
+    /// Label shown in the search view.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Open => "Open",
+            Self::Closed => "Closed",
+        }
+    }
+
+    /// Select the next option, wrapping around.
+    #[must_use]
+    pub fn next(self) -> Self {
+        let pos = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
+        Self::ALL[(pos + 1) % Self::ALL.len()]
+    }
+
+    /// Select the previous option, wrapping around.
+    #[must_use]
+    pub fn prev(self) -> Self {
+        let pos = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
+        Self::ALL[(pos + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    /// Whether this filter matches the given status.
+    #[must_use]
+    pub const fn matches(self, status: &Status) -> bool {
+        match self {
+            Self::All => true,
+            Self::Open => status.is_open(),
+            Self::Closed => !status.is_open(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,5 +116,33 @@ mod tests {
         assert_eq!(s.native(), "IN_PROGRESS");
         assert!(s.is_open());
         assert!(!Status::new("RESOLVED", Openness::Closed).is_open());
+    }
+
+    #[test]
+    fn status_filter_cycles_and_labels() {
+        let mut filter = StatusFilter::All;
+        assert_eq!(filter.label(), "All");
+        filter = filter.next();
+        assert_eq!(filter, StatusFilter::Open);
+        assert_eq!(filter.label(), "Open");
+        filter = filter.next();
+        assert_eq!(filter, StatusFilter::Closed);
+        assert_eq!(filter.label(), "Closed");
+        filter = filter.next();
+        assert_eq!(filter, StatusFilter::All);
+        let wrapped_prev = filter.prev();
+        assert_eq!(wrapped_prev, StatusFilter::Closed);
+    }
+
+    #[test]
+    fn status_filter_matches() {
+        let open = Status::new("NEW", Openness::Open);
+        let closed = Status::new("RESOLVED", Openness::Closed);
+        assert!(StatusFilter::All.matches(&open));
+        assert!(StatusFilter::All.matches(&closed));
+        assert!(StatusFilter::Open.matches(&open));
+        assert!(!StatusFilter::Open.matches(&closed));
+        assert!(!StatusFilter::Closed.matches(&open));
+        assert!(StatusFilter::Closed.matches(&closed));
     }
 }

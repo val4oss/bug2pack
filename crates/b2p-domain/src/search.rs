@@ -1,8 +1,8 @@
-//! [`SearchQuery`] and [`SavedSearch`].
+//! [`SearchQuery`], [`SavedSearch`] and [`RecentSearch`].
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BugId, Role, Tracker};
+use crate::{BugId, Role, RoleFilter, StatusFilter, Tracker};
 
 /// What the search box input means, detected automatically.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +64,134 @@ impl SavedSearch {
     }
 }
 
+/// A recent search query remembering the input text and active filters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentSearch {
+    /// The search text (e.g. Bug ID, email, or keywords).
+    pub text: String,
+    /// The role filter when searching by email.
+    pub role: RoleFilter,
+    /// The status openness filter.
+    pub status: StatusFilter,
+}
+
+impl RecentSearch {
+    /// Create a new recent search.
+    #[must_use]
+    pub fn new(
+        text: impl Into<String>,
+        role: RoleFilter,
+        status: StatusFilter,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            role,
+            status,
+        }
+    }
+
+    /// Format this search into a query string for display and storage.
+    ///
+    /// If role is `All` and status is `All`, returns just `text`.
+    /// Otherwise appends `(qualifiers)`.
+    #[must_use]
+    pub fn to_query_string(&self) -> String {
+        let mut qualifiers = Vec::new();
+        match self.status {
+            StatusFilter::All => {}
+            StatusFilter::Open => qualifiers.push("open"),
+            StatusFilter::Closed => qualifiers.push("closed"),
+        }
+        match self.role {
+            RoleFilter::All => {}
+            RoleFilter::Role(role) => qualifiers.push(match role {
+                Role::Assignee => "assignee",
+                Role::Reporter => "reporter",
+                Role::Cc => "cc",
+                Role::Needinfo => "needinfo",
+            }),
+        }
+        if qualifiers.is_empty() {
+            self.text.clone()
+        } else {
+            format!("{} ({})", self.text, qualifiers.join(", "))
+        }
+    }
+
+    /// Parse a query string, extracting any trailing `(...)` qualifiers.
+    #[must_use]
+    pub fn parse(s: &str) -> Self {
+        let s = s.trim();
+        if let Some(open_idx) =
+            s.rfind('(').filter(|&i| i > 0 && s.ends_with(')'))
+        {
+            let text = s[..open_idx].trim();
+            let inner = &s[open_idx + 1..s.len() - 1];
+            let mut role = RoleFilter::All;
+            let mut status = StatusFilter::All;
+            let mut valid = true;
+            let mut count = 0;
+
+            for part in inner.split(',') {
+                let p = part.trim().to_lowercase();
+                match p.as_str() {
+                    "open" | "status:open" => {
+                        status = StatusFilter::Open;
+                        count += 1;
+                    }
+                    "closed" | "close" | "status:closed" => {
+                        status = StatusFilter::Closed;
+                        count += 1;
+                    }
+                    "all" | "status:all" | "role:all" => {
+                        count += 1;
+                    }
+                    "assignee" | "role:assignee" => {
+                        role = RoleFilter::Role(Role::Assignee);
+                        count += 1;
+                    }
+                    "reporter" | "role:reporter" => {
+                        role = RoleFilter::Role(Role::Reporter);
+                        count += 1;
+                    }
+                    "cc" | "role:cc" => {
+                        role = RoleFilter::Role(Role::Cc);
+                        count += 1;
+                    }
+                    "needinfo" | "role:needinfo" => {
+                        role = RoleFilter::Role(Role::Needinfo);
+                        count += 1;
+                    }
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+
+            if valid && count > 0 && !text.is_empty() {
+                return Self {
+                    text: text.to_owned(),
+                    role,
+                    status,
+                };
+            }
+        }
+
+        Self {
+            text: s.to_owned(),
+            role: RoleFilter::All,
+            status: StatusFilter::All,
+        }
+    }
+}
+
+impl std::fmt::Display for RecentSearch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_query_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,5 +236,55 @@ mod tests {
     fn blank_input_is_nothing() {
         assert_eq!(classify(""), None);
         assert_eq!(classify("   "), None);
+    }
+
+    #[test]
+    fn recent_search_formats_and_parses() {
+        let plain =
+            RecentSearch::new("curl", RoleFilter::All, StatusFilter::All);
+        assert_eq!(plain.to_query_string(), "curl");
+        assert_eq!(RecentSearch::parse("curl"), plain);
+
+        let email_with_filters = RecentSearch::new(
+            "alice@example.com",
+            RoleFilter::Role(Role::Assignee),
+            StatusFilter::Open,
+        );
+        assert_eq!(
+            email_with_filters.to_query_string(),
+            "alice@example.com (open, assignee)"
+        );
+        assert_eq!(
+            RecentSearch::parse("alice@example.com (open, assignee)"),
+            email_with_filters
+        );
+
+        let with_role_only = RecentSearch::new(
+            "alice@example.com",
+            RoleFilter::Role(Role::Cc),
+            StatusFilter::All,
+        );
+        assert_eq!(with_role_only.to_query_string(), "alice@example.com (cc)");
+        assert_eq!(
+            RecentSearch::parse("alice@example.com (cc)"),
+            with_role_only
+        );
+
+        let with_status_only = RecentSearch::new(
+            "curl crash",
+            RoleFilter::All,
+            StatusFilter::Closed,
+        );
+        assert_eq!(with_status_only.to_query_string(), "curl crash (closed)");
+        assert_eq!(
+            RecentSearch::parse("curl crash (closed)"),
+            with_status_only
+        );
+
+        // Parentheses not matching any qualifier are kept as part of text.
+        let non_filter = RecentSearch::parse("bug (not a filter)");
+        assert_eq!(non_filter.text, "bug (not a filter)");
+        assert_eq!(non_filter.role, RoleFilter::All);
+        assert_eq!(non_filter.status, StatusFilter::All);
     }
 }

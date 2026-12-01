@@ -49,6 +49,7 @@ fn main() -> Result<()> {
             mock: cli.mock,
             anonymous: cfg.is_anonymous(),
             saved_searches: cfg.saved_searches,
+            search_default_role: cfg.search_default_role,
         },
     )?;
     tracing::info!("b2p stopped");

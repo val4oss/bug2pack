@@ -9,9 +9,11 @@
 //! random key sequences.
 
 use b2p_app::AppError;
-use b2p_app::domain::{Role, SavedSearch, SearchQuery};
+use b2p_app::domain::{
+    Role, RoleFilter, SavedSearch, SearchQuery, StatusFilter,
+};
 use b2p_fake::FakeBugTracker;
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::Settings;
 use crate::model::{Model, Screen, SearchFocus};
@@ -31,6 +33,10 @@ fn enter() -> Msg {
 
 fn esc() -> Msg {
     press(KeyCode::Esc)
+}
+
+fn ctrl_char(c: char) -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
 }
 
 /// The text of the bottom row of a screen.
@@ -139,6 +145,7 @@ async fn saved_searches_run_and_filter_roles() {
                 },
             ),
         ],
+        search_default_role: None,
     };
     let mut model = Model::with_settings(settings);
     drive(&mut model, [press(KeyCode::Tab)]).await;
@@ -170,6 +177,72 @@ async fn recent_searches_run_from_panel() {
 }
 
 #[tokio::test]
+async fn recent_searches_distinguish_by_role_and_status() {
+    let mut model = Model::new();
+
+    // 1. Search alice with default filters (All, All).
+    drive(
+        &mut model,
+        typing("alice@example.com").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(model.search.recent, vec!["alice@example.com"]);
+
+    // 2. Search alice with Role: Assignee, Status: Open.
+    drive(
+        &mut model,
+        [
+            press(KeyCode::Down),  // to Status
+            press(KeyCode::Right), // select Open
+            press(KeyCode::Down),  // to Role
+            press(KeyCode::Right), // select Assignee
+            enter(),
+        ],
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+
+    // Verify TWO distinct entries are stored in recent searches.
+    assert_eq!(
+        model.search.recent,
+        vec!["alice@example.com (open, assignee)", "alice@example.com"]
+    );
+
+    // 3. Replay the first recent search (open, assignee) from the panel.
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Recent);
+    assert_eq!(model.search.recent_selected, 0);
+
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(
+        results.rows().all(
+            |h| h.roles.contains(&Role::Assignee) && h.bug.status.is_open()
+        )
+    );
+
+    // 4. Return and replay the second recent search (All, All).
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+    drive(
+        &mut model,
+        [press(KeyCode::Tab), press(KeyCode::Down), enter()],
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert_eq!(results.rows().count(), 15);
+}
+
+#[tokio::test]
 async fn tab_and_backtab_navigate_between_panels() {
     let settings = Settings {
         mock: true,
@@ -181,6 +254,7 @@ async fn tab_and_backtab_navigate_between_panels() {
                 email: "alice@example.com".into(),
             },
         )],
+        search_default_role: None,
     };
     let mut model = Model::with_settings(settings);
     model.search.recent = vec!["curl".into()];
@@ -231,6 +305,102 @@ async fn keywords_list_the_matching_bugs() {
     assert!(summaries.iter().all(|s| s.to_lowercase().contains("curl")));
     // No Role column: nobody was searched for.
     assert!(!model.results.as_ref().unwrap().show_roles);
+}
+
+#[tokio::test]
+async fn email_search_filters_by_selected_role() {
+    let mut model = Model::new();
+    drive(
+        &mut model,
+        typing("alice@example.com")
+            .into_iter()
+            .chain([press(KeyCode::Down)]) // to Status
+            .chain([press(KeyCode::Down)]) // to Role
+            .chain([press(KeyCode::Right)]) // select Assignee
+            .chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(results.rows().all(|h| h.roles.contains(&Role::Assignee)));
+}
+
+#[tokio::test]
+async fn search_filters_by_status_open_and_closed() {
+    let mut model = Model::new();
+    // Search curl with status Open.
+    drive(
+        &mut model,
+        typing("curl")
+            .into_iter()
+            .chain([press(KeyCode::Down)])
+            .chain([press(KeyCode::Right)])
+            .chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(results.rows().all(|h| h.bug.status.is_open()));
+
+    // Go back and search with status Closed.
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+    drive(
+        &mut model,
+        [press(KeyCode::Down), press(KeyCode::Right), enter()],
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(results.rows().all(|h| !h.bug.status.is_open()));
+}
+
+#[tokio::test]
+async fn role_and_status_navigation_and_hotkeys() {
+    let mut model = Model::new();
+    drive(&mut model, typing("user@example.com")).await;
+    assert_eq!(model.search.focus, SearchFocus::Input);
+
+    drive(&mut model, [press(KeyCode::Down)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Status);
+
+    drive(&mut model, [press(KeyCode::Down)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Role);
+
+    drive(&mut model, [press(KeyCode::Up)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Status);
+
+    drive(&mut model, [press(KeyCode::Up)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Input);
+
+    assert_eq!(model.search.role_filter, RoleFilter::All);
+    drive(&mut model, [ctrl_char('r')]).await;
+    assert_eq!(model.search.role_filter, RoleFilter::Role(Role::Assignee));
+
+    assert_eq!(model.search.status_filter, StatusFilter::All);
+    drive(&mut model, [ctrl_char('s')]).await;
+    assert_eq!(model.search.status_filter, StatusFilter::Open);
+}
+
+#[tokio::test]
+async fn search_default_role_config_sets_default_role() {
+    let settings = Settings {
+        mock: true,
+        anonymous: false,
+        saved_searches: Vec::new(),
+        search_default_role: Some(Role::Assignee),
+    };
+    let mut model = Model::with_settings(settings);
+    assert_eq!(model.search.role_filter, RoleFilter::Role(Role::Assignee));
+
+    drive(
+        &mut model,
+        typing("alice@example.com").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(results.rows().all(|h| h.roles.contains(&Role::Assignee)));
 }
 
 #[tokio::test]

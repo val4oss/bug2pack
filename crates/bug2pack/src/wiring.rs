@@ -70,6 +70,7 @@ mod tests {
             cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
             annotations_path: std::env::temp_dir()
                 .join("b2p_test_wiring_ann.db"),
+            search_default_role: None,
             saved_searches: Vec::new(),
         }
     }

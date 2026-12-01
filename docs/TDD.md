@@ -166,7 +166,13 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     (`bsc`). Opens the Bug directly.
   - **Email**: any input containing `@`. Finds Bugs where that person is
     assignee, reporter, in CC, or has a Needinfo Request; the list shows which
-    role matched.
+    role matched. When an email is detected, a **Role filter** selector
+    appears just below (`Role: ● All ○ Assignee ○ Reporter ○ CC ○ Needinfo`).
+    The default role can be configured via `search_default_role` in
+    `config.toml` (or `B2P_SEARCH_DEFAULT_ROLE`).
+  - **Status filter**: always shown below the search box (`Status: ● All
+    ○ Open ○ Closed`). Filters search results by Bug openness (`Open` or
+    `Closed`).
   - **Keywords**: anything else. Full-text search on the summary.
   - Field qualifiers (`status:open tag:cve pkg:curl`) are for later; they will
     reuse the Rule grammar

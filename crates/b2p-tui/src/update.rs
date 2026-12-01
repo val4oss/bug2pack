@@ -2,7 +2,9 @@
 //! architecture). A pure function: it does no I/O, it returns the
 //! [`Command`]s the caller must send to the application.
 
-use b2p_app::domain::SearchQuery;
+use b2p_app::domain::{
+    RecentSearch, Role, RoleFilter, SearchQuery, StatusFilter,
+};
 use b2p_app::{Command, Event, SearchOutcome};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
@@ -14,6 +16,7 @@ use crate::model::{
     DetailsState, HelpState, Model, Notice, Screen, SearchFocus,
 };
 use crate::results::{Panel, ResultsState};
+use crate::view::is_email;
 
 /// Something that happened: input from the terminal or an answer from the
 /// application.
@@ -62,6 +65,12 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 fn on_search_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     match model.search.focus {
         SearchFocus::Input => on_search_input_key(model, key),
+        SearchFocus::Role if is_email(model) => on_search_role_key(model, key),
+        SearchFocus::Role => {
+            model.search.focus = SearchFocus::Input;
+            on_search_input_key(model, key)
+        }
+        SearchFocus::Status => on_search_status_key(model, key),
         SearchFocus::Saved => on_search_saved_key(model, key),
         SearchFocus::Recent => on_search_recent_key(model, key),
     }
@@ -71,6 +80,15 @@ fn on_search_input_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     match key.code {
+        KeyCode::Char('r') if ctrl => {
+            model.search.role_filter = model.search.role_filter.next();
+        }
+        KeyCode::Char('s') if ctrl => {
+            model.search.status_filter = model.search.status_filter.next();
+        }
+        KeyCode::Down => {
+            model.search.focus = SearchFocus::Status;
+        }
         KeyCode::Tab => {
             if !model.search.saved.is_empty() {
                 model.search.focus = SearchFocus::Saved;
@@ -85,26 +103,142 @@ fn on_search_input_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 model.search.focus = SearchFocus::Saved;
             }
         }
-        KeyCode::Down if model.search.input.text().is_empty() => {
-            if !model.search.saved.is_empty() {
-                model.search.focus = SearchFocus::Saved;
-            } else if !model.search.recent.is_empty() {
-                model.search.focus = SearchFocus::Recent;
-            }
-        }
         KeyCode::Char(c) if !ctrl && !alt => model.search.input.insert(c),
-        KeyCode::Char('u') if ctrl => model.search.input.clear(),
+        KeyCode::Char('u') if ctrl => {
+            model.search.input.clear();
+            model.search.role_filter = model.search.default_role.into();
+        }
         KeyCode::Char('a') if ctrl => model.search.input.home(),
         KeyCode::Char('e') if ctrl => model.search.input.end(),
         KeyCode::Left => model.search.input.left(),
         KeyCode::Right => model.search.input.right(),
         KeyCode::Home => model.search.input.home(),
         KeyCode::End => model.search.input.end(),
-        KeyCode::Backspace => model.search.input.backspace(),
-        KeyCode::Delete => model.search.input.delete(),
+        KeyCode::Backspace => {
+            model.search.input.backspace();
+            if !is_email(model) {
+                model.search.role_filter = model.search.default_role.into();
+            }
+        }
+        KeyCode::Delete => {
+            model.search.input.delete();
+            if !is_email(model) {
+                model.search.role_filter = model.search.default_role.into();
+            }
+        }
         _ => match model.keymap.action(key) {
             Some(Action::Quit) => model.should_quit = true,
             Some(Action::Back) => model.back(),
+            Some(Action::Open) => return submit_search(model),
+            Some(Action::Help) => open_help(model),
+            _ => {}
+        },
+    }
+    Vec::new()
+}
+
+fn on_search_role_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Left | KeyCode::Char('h') => {
+            model.search.role_filter = model.search.role_filter.prev();
+        }
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => {
+            model.search.role_filter = model.search.role_filter.next();
+        }
+        KeyCode::Char('1') => model.search.role_filter = RoleFilter::All,
+        KeyCode::Char('2') => {
+            model.search.role_filter = RoleFilter::Role(Role::Assignee);
+        }
+        KeyCode::Char('3') => {
+            model.search.role_filter = RoleFilter::Role(Role::Reporter);
+        }
+        KeyCode::Char('4') => {
+            model.search.role_filter = RoleFilter::Role(Role::Cc);
+        }
+        KeyCode::Char('5') => {
+            model.search.role_filter = RoleFilter::Role(Role::Needinfo);
+        }
+        KeyCode::Char('r') if ctrl => {
+            model.search.role_filter = model.search.role_filter.next();
+        }
+        KeyCode::Char('s') if ctrl => {
+            model.search.status_filter = model.search.status_filter.next();
+        }
+        KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+            model.search.focus = SearchFocus::Status;
+        }
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+            if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            } else if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            } else {
+                model.search.focus = SearchFocus::Input;
+            }
+        }
+        KeyCode::Enter => return submit_search(model),
+        KeyCode::Esc => model.search.focus = SearchFocus::Input,
+        KeyCode::Char(c) if !ctrl && !alt => {
+            model.search.focus = SearchFocus::Input;
+            model.search.input.insert(c);
+        }
+        _ => match model.keymap.action(key) {
+            Some(Action::Quit) => model.should_quit = true,
+            Some(Action::Back) => model.search.focus = SearchFocus::Input,
+            Some(Action::Open) => return submit_search(model),
+            Some(Action::Help) => open_help(model),
+            _ => {}
+        },
+    }
+    Vec::new()
+}
+
+fn on_search_status_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Left | KeyCode::Char('h') => {
+            model.search.status_filter = model.search.status_filter.prev();
+        }
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => {
+            model.search.status_filter = model.search.status_filter.next();
+        }
+        KeyCode::Char('1') => model.search.status_filter = StatusFilter::All,
+        KeyCode::Char('2') => model.search.status_filter = StatusFilter::Open,
+        KeyCode::Char('3') => {
+            model.search.status_filter = StatusFilter::Closed;
+        }
+        KeyCode::Char('r') if ctrl => {
+            model.search.role_filter = model.search.role_filter.next();
+        }
+        KeyCode::Char('s') if ctrl => {
+            model.search.status_filter = model.search.status_filter.next();
+        }
+        KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+            model.search.focus = SearchFocus::Input;
+        }
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+            if is_email(model) {
+                model.search.focus = SearchFocus::Role;
+            } else if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            } else if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            } else {
+                model.search.focus = SearchFocus::Input;
+            }
+        }
+        KeyCode::Enter => return submit_search(model),
+        KeyCode::Esc => model.search.focus = SearchFocus::Input,
+        KeyCode::Char(c) if !ctrl && !alt => {
+            model.search.focus = SearchFocus::Input;
+            model.search.input.insert(c);
+        }
+        _ => match model.keymap.action(key) {
+            Some(Action::Quit) => model.should_quit = true,
+            Some(Action::Back) => model.search.focus = SearchFocus::Input,
             Some(Action::Open) => return submit_search(model),
             Some(Action::Help) => open_help(model),
             _ => {}
@@ -128,6 +262,10 @@ fn on_search_saved_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         KeyCode::Up | KeyCode::Char('k') => {
             if model.search.saved_selected > 0 {
                 model.search.saved_selected -= 1;
+            } else if is_email(model) {
+                model.search.focus = SearchFocus::Role;
+            } else {
+                model.search.focus = SearchFocus::Status;
             }
         }
         KeyCode::Down | KeyCode::Char('j') => {
@@ -165,6 +303,10 @@ fn on_search_recent_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         KeyCode::Up | KeyCode::Char('k') => {
             if model.search.recent_selected > 0 {
                 model.search.recent_selected -= 1;
+            } else if is_email(model) {
+                model.search.focus = SearchFocus::Role;
+            } else {
+                model.search.focus = SearchFocus::Status;
             }
         }
         KeyCode::Down | KeyCode::Char('j') => {
@@ -248,6 +390,11 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             if let Some(hit_id) = hit_id {
                 model.bugs.remove(&hit_id);
                 model.failed.remove(&hit_id);
+            }
+            if let Some(query @ SearchQuery::Role { .. }) =
+                &model.search.last_query
+            {
+                return vec![Command::search_query_fresh(id, query.clone())];
             }
             let text = model.search.input.text().trim().to_owned();
             if !text.is_empty() {
@@ -447,19 +594,44 @@ fn request_details(model: &mut Model) -> Vec<Command> {
     vec![Command::open_bug(request, id)]
 }
 
+/// Construct the [`RecentSearch`] representation of the current search box
+/// state.
+fn recent_search_for(model: &Model) -> RecentSearch {
+    let text = model.search.input.text().trim().to_owned();
+    let role = if is_email(model) {
+        model.search.role_filter
+    } else {
+        RoleFilter::All
+    };
+    RecentSearch::new(text, role, model.search.status_filter)
+}
+
 /// Send the search box content to the application.
 fn submit_search(model: &mut Model) -> Vec<Command> {
     let text = model.search.input.text().trim().to_owned();
-    let Some(query) = SearchQuery::classify(&text, model.default_tracker)
+    let Some(classified) = SearchQuery::classify(&text, model.default_tracker)
     else {
         model.notice =
             Some(Notice::info("Type a Bug ID, an email or keywords first"));
         return Vec::new();
     };
-    model.search.last_query = Some(query);
+    let query = match classified {
+        SearchQuery::Email(email) => match model.search.role_filter {
+            RoleFilter::All => SearchQuery::Email(email),
+            RoleFilter::Role(role) => SearchQuery::Role { role, email },
+        },
+        other => other,
+    };
+    let record_str = recent_search_for(model).to_query_string();
+    model.search.focus = SearchFocus::Input;
+    model.search.last_query = Some(query.clone());
     let id = model.next_request_id();
     model.search.pending = Some(id);
-    vec![Command::search(id, text)]
+    if let SearchQuery::Role { .. } = &query {
+        vec![Command::search_query(id, query).with_record(record_str)]
+    } else {
+        vec![Command::search(id, text).with_record(record_str)]
+    }
 }
 
 /// Run the currently selected Saved Search.
@@ -477,7 +649,7 @@ fn submit_saved_search(model: &mut Model) -> Vec<Command> {
 
 /// Run the currently selected recent search.
 fn submit_recent_search(model: &mut Model) -> Vec<Command> {
-    let Some(query_str) = model
+    let Some(raw_str) = model
         .search
         .recent
         .get(model.search.recent_selected)
@@ -485,7 +657,10 @@ fn submit_recent_search(model: &mut Model) -> Vec<Command> {
     else {
         return Vec::new();
     };
-    model.search.input.set_text(&query_str);
+    let parsed = RecentSearch::parse(&raw_str);
+    model.search.input.set_text(&parsed.text);
+    model.search.role_filter = parsed.role;
+    model.search.status_filter = parsed.status;
     model.search.focus = SearchFocus::Input;
     submit_search(model)
 }
@@ -497,10 +672,10 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 return Vec::new(); // superseded by a newer search
             }
             model.search.pending = None;
-            let query_text = model.search.input.text().trim().to_owned();
-            if !query_text.is_empty() {
-                model.search.recent.retain(|q| q != &query_text);
-                model.search.recent.insert(0, query_text);
+            let query_str = recent_search_for(model).to_query_string();
+            if !query_str.is_empty() {
+                model.search.recent.retain(|q| q != &query_str);
+                model.search.recent.insert(0, query_str);
                 model.search.recent.truncate(10);
             }
             match result {
@@ -559,23 +734,39 @@ fn on_search_outcome(
     outcome: SearchOutcome,
 ) -> Vec<Command> {
     let mut commands = Vec::new();
-    match &outcome {
+    let outcome = match outcome {
         SearchOutcome::Bug(bug) => {
             // Already fetched in full: no second request is needed.
-            model.bugs.insert(bug.id.clone(), (**bug).clone());
-            model.details =
-                Some(DetailsState::new((**bug).clone(), Vec::new()));
+            model.bugs.insert(bug.id.clone(), (*bug).clone());
+            model.details = Some(DetailsState::new((*bug).clone(), Vec::new()));
             model.push(Screen::Details);
+            SearchOutcome::Bug(bug)
         }
-        SearchOutcome::Hits(found) => {
-            model.notice = Some(Notice::info(describe(&outcome)));
+        SearchOutcome::Hits(mut found) => {
+            // Apply Status filter (All, Open, Closed).
+            match model.search.status_filter {
+                StatusFilter::All => {}
+                StatusFilter::Open => {
+                    found.hits.retain(|hit| hit.bug.status.is_open());
+                }
+                StatusFilter::Closed => {
+                    found.hits.retain(|hit| !hit.bug.status.is_open());
+                }
+            }
+            // Apply Role filter if set.
+            if let RoleFilter::Role(role) = model.search.role_filter {
+                found.hits.retain(|hit| hit.roles.contains(&role));
+            }
+            let filtered = SearchOutcome::Hits(found.clone());
+            model.notice = Some(Notice::info(describe(&filtered)));
             if !found.hits.is_empty() {
-                model.results = Some(ResultsState::new(found.hits.clone()));
+                model.results = Some(ResultsState::new(found.hits));
                 model.push(Screen::Results);
                 commands = request_details(model);
             }
+            filtered
         }
-    }
+    };
     model.search.last = Some(outcome);
     commands
 }

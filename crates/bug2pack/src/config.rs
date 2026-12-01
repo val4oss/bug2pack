@@ -25,6 +25,10 @@ pub struct Config {
     /// Cache settings.
     #[serde(default)]
     pub cache: CacheConfig,
+    /// Default role for email searches ("all", "assignee", "reporter",
+    /// "cc", "needinfo").
+    #[serde(default)]
+    pub search_default_role: Option<String>,
     /// Saved Searches defined by the user.
     #[serde(default)]
     pub saved_search: Vec<SavedSearchConfig>,
@@ -90,6 +94,8 @@ pub struct ResolvedConfig {
     pub cache_path: PathBuf,
     /// Path to annotations.db.
     pub annotations_path: PathBuf,
+    /// Default role filter for searches.
+    pub search_default_role: Option<Role>,
     /// Saved Searches (built-ins + user configured).
     pub saved_searches: Vec<SavedSearch>,
 }
@@ -237,6 +243,13 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         ));
     }
 
+    let search_default_role = std::env::var("B2P_SEARCH_DEFAULT_ROLE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or(config.search_default_role)
+        .as_deref()
+        .and_then(parse_role);
+
     for s in config.saved_search {
         if let Some(query) = SearchQuery::classify(&s.query, Tracker::Bugzilla)
         {
@@ -251,8 +264,20 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         cache_policy,
         cache_path,
         annotations_path,
+        search_default_role,
         saved_searches,
     })
+}
+
+/// Parse a configured role filter string. "all" (or invalid) maps to `None`.
+fn parse_role(s: &str) -> Option<Role> {
+    match s.trim().to_lowercase().as_str() {
+        "assignee" => Some(Role::Assignee),
+        "reporter" => Some(Role::Reporter),
+        "cc" => Some(Role::Cc),
+        "needinfo" => Some(Role::Needinfo),
+        _ => None,
+    }
 }
 
 /// Load the application configuration from the standard XDG path.
@@ -404,5 +429,34 @@ mod tests {
         assert_eq!(cfg.saved_searches.len(), 1);
         assert_eq!(cfg.saved_searches[0].name, "custom query");
         let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn parses_search_default_role() {
+        let toml_str = r#"
+            search_default_role = "assignee"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_role_cfg.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.search_default_role, Some(Role::Assignee));
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn default_role_defaults_to_none_when_all_or_omitted() {
+        let toml_str = r#"
+            search_default_role = "all"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_role_all.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.search_default_role, None);
+        let _ = std::fs::remove_file(tmp);
+
+        let default_cfg = load_from(None).unwrap();
+        assert_eq!(default_cfg.search_default_role, None);
     }
 }

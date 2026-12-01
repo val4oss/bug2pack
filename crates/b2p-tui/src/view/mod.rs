@@ -11,6 +11,8 @@ mod results;
 mod search;
 mod text;
 
+pub(crate) use search::is_email;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Style};

@@ -1,14 +1,28 @@
 //! The search screen: input box, detection feedback and syntax examples.
 
-use b2p_app::domain::SearchQuery;
+use b2p_app::domain::{RecentSearch, RoleFilter, SearchQuery, StatusFilter};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
-use ratatui::text::Line;
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{INFO, PRIMARY, UNFOCUSED, logo, panel};
 use crate::model::{Model, SearchFocus};
+
+/// Colour of the Role selector (not PRIMARY green, not INFO cyan).
+pub(crate) const ROLE_COLOR: Color = Color::Magenta;
+
+/// Colour of the Status selector (not PRIMARY green, not INFO cyan).
+pub(crate) const STATUS_COLOR: Color = Color::Yellow;
+
+/// Whether the current search input text is an email address.
+pub(crate) fn is_email(model: &Model) -> bool {
+    matches!(
+        SearchQuery::classify(model.search.input.text(), model.default_tracker),
+        Some(SearchQuery::Email(_) | SearchQuery::Role { .. })
+    )
+}
 
 /// What each kind of input does, shown under the box.
 const EXAMPLES: [(&str, &str); 6] = [
@@ -27,23 +41,108 @@ const EXAMPLES: [(&str, &str); 6] = [
 ];
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
+    let show_role = is_email(model);
+    let options_height = if show_role { 2 } else { 1 };
     let examples_height = u16::try_from(EXAMPLES.len()).unwrap_or(0) + 2;
     let layout = Layout::vertical([
         Constraint::Length(logo::HEIGHT),
         Constraint::Length(1),
         Constraint::Length(3),
         Constraint::Length(1),
+        Constraint::Length(options_height),
         // The Syntax box gives way first when the terminal is short.
         Constraint::Max(examples_height),
         Constraint::Fill(1),
     ]);
-    let [header, _, input, detection, examples, lists] = area.layout(&layout);
+    let [header, _, input, detection, options, examples, lists] =
+        area.layout(&layout);
 
     logo::render(frame, header);
     render_input(model, frame, input);
     frame.render_widget(detection_line(model), detection);
+    render_options(model, frame, options, show_role);
     render_examples(frame, examples);
     render_lists(model, frame, lists);
+}
+
+fn render_options(
+    model: &Model,
+    frame: &mut Frame,
+    area: Rect,
+    show_role: bool,
+) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let mut lines = vec![status_line(model)];
+    if show_role {
+        lines.push(role_line(model));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn role_line(model: &Model) -> Line<'static> {
+    let focused = model.search.focus == SearchFocus::Role;
+    let prefix = if focused { "> Role:   " } else { "  Role:   " };
+    let prefix_style = if focused {
+        Style::new().fg(ROLE_COLOR).bold()
+    } else {
+        Style::new().fg(ROLE_COLOR)
+    };
+
+    let mut spans = vec![Span::styled(prefix, prefix_style)];
+    for (i, filter) in RoleFilter::ALL.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let is_selected = *filter == model.search.role_filter;
+        let symbol = if is_selected { "●" } else { "○" };
+        let label = filter.label();
+        let text = format!("{symbol} {label}");
+        let style = if is_selected {
+            if focused {
+                Style::new().fg(ROLE_COLOR).bold()
+            } else {
+                Style::new().fg(ROLE_COLOR)
+            }
+        } else {
+            Style::new().fg(Color::DarkGray)
+        };
+        spans.push(Span::styled(text, style));
+    }
+    Line::from(spans)
+}
+
+fn status_line(model: &Model) -> Line<'static> {
+    let focused = model.search.focus == SearchFocus::Status;
+    let prefix = if focused { "> Status: " } else { "  Status: " };
+    let prefix_style = if focused {
+        Style::new().fg(STATUS_COLOR).bold()
+    } else {
+        Style::new().fg(STATUS_COLOR)
+    };
+
+    let mut spans = vec![Span::styled(prefix, prefix_style)];
+    for (i, filter) in StatusFilter::ALL.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let is_selected = *filter == model.search.status_filter;
+        let symbol = if is_selected { "●" } else { "○" };
+        let label = filter.label();
+        let text = format!("{symbol} {label}");
+        let style = if is_selected {
+            if focused {
+                Style::new().fg(STATUS_COLOR).bold()
+            } else {
+                Style::new().fg(STATUS_COLOR)
+            }
+        } else {
+            Style::new().fg(Color::DarkGray)
+        };
+        spans.push(Span::styled(text, style));
+    }
+    Line::from(spans)
 }
 
 /// Width of the `> ` prompt drawn at the start of the box.
@@ -160,16 +259,53 @@ fn render_recent(model: &Model, frame: &mut Frame, area: Rect) {
         .enumerate()
         .map(|(i, q)| {
             let selected = focused && i == model.search.recent_selected;
-            let (marker, style) = if selected {
-                ("> ", Style::new().fg(PRIMARY).bold())
-            } else {
-                ("  ", Style::new())
-            };
-            Line::from(format!("{marker}{:<3}{q}", format!("{}.", i + 1)))
-                .style(style)
+            recent_line(i, q, selected)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn recent_line(i: usize, q: &str, selected: bool) -> Line<'static> {
+    let (marker, style) = if selected {
+        ("> ", Style::new().fg(PRIMARY).bold())
+    } else {
+        ("  ", Style::new())
+    };
+    let num = format!("{}.", i + 1);
+    let parsed = RecentSearch::parse(q);
+    if parsed.role == RoleFilter::All && parsed.status == StatusFilter::All {
+        return Line::from(format!("{marker}{num:<3}{q}")).style(style);
+    }
+    let mut spans = vec![
+        Span::styled(format!("{marker}{num:<3}{}", parsed.text), style),
+        Span::raw(" ("),
+    ];
+    let mut has_status = false;
+    match parsed.status {
+        StatusFilter::All => {}
+        StatusFilter::Open => {
+            spans.push(Span::styled("open", Style::new().fg(STATUS_COLOR)));
+            has_status = true;
+        }
+        StatusFilter::Closed => {
+            spans.push(Span::styled("closed", Style::new().fg(STATUS_COLOR)));
+            has_status = true;
+        }
+    }
+    if let RoleFilter::Role(role) = parsed.role {
+        if has_status {
+            spans.push(Span::raw(", "));
+        }
+        let label = match role {
+            b2p_app::domain::Role::Assignee => "assignee",
+            b2p_app::domain::Role::Reporter => "reporter",
+            b2p_app::domain::Role::Cc => "cc",
+            b2p_app::domain::Role::Needinfo => "needinfo",
+        };
+        spans.push(Span::styled(label, Style::new().fg(ROLE_COLOR)));
+    }
+    spans.push(Span::raw(")"));
+    Line::from(spans)
 }
 
 fn render_saved(model: &Model, frame: &mut Frame, area: Rect) {
@@ -206,8 +342,10 @@ fn render_saved(model: &Model, frame: &mut Frame, area: Rect) {
 #[cfg(test)]
 mod tests {
     use b2p_app::RequestId;
+    use b2p_app::domain::{RoleFilter, StatusFilter};
     use ratatui::layout::Position;
 
+    use super::{ROLE_COLOR, STATUS_COLOR};
     use crate::model::{Model, Notice};
     use ratatui::style::Color;
 
@@ -314,17 +452,59 @@ mod tests {
 
     // The header takes rows 0 to 3 and row 4 is blank, so the Search box
     // starts on row 5 and its first inner row, where the prompt is, is row
-    // 6. The one-line detection feedback is on row 8 and the Syntax box
-    // starts on row 9; it is 8 rows tall (6 examples and 2 borders), so it
-    // ends on row 16.
+    // 6. The one-line detection feedback is on row 8, the one-line Status
+    // options are on row 9, and the Syntax box starts on row 10; it is 8 rows
+    // tall (6 examples and 2 borders), so it ends on row 17.
     const SEARCH_TOP: usize = 5;
     const SEARCH_BOTTOM: usize = 7;
-    const SYNTAX_TOP: usize = 9;
-    const SYNTAX_BOTTOM: usize = 16;
+    const SYNTAX_TOP: usize = 10;
+    const SYNTAX_BOTTOM: usize = 17;
     const SEARCH_CORNER: (u16, u16) = (0, 5);
     const PROMPT: (u16, u16) = (1, 6);
     const DETECTION: (u16, u16) = (2, 8);
-    const SYNTAX_CORNER: (u16, u16) = (0, 9);
+    const SYNTAX_CORNER: (u16, u16) = (0, 10);
+
+    #[test]
+    fn the_role_and_status_colours_are_neither_primary_nor_cyan() {
+        assert_ne!(ROLE_COLOR, PRIMARY);
+        assert_ne!(ROLE_COLOR, INFO);
+        assert_ne!(STATUS_COLOR, PRIMARY);
+        assert_ne!(STATUS_COLOR, INFO);
+        assert_ne!(ROLE_COLOR, STATUS_COLOR);
+    }
+
+    #[test]
+    fn status_line_is_always_shown_and_role_line_appears_on_email() {
+        let empty = Model::new();
+        let empty_screen = screen(&empty);
+        assert!(empty_screen.contains("Status: ● All  ○ Open  ○ Closed"));
+        assert!(!empty_screen.contains("Role:"));
+
+        let keywords = typed("curl crash");
+        let kw_screen = screen(&keywords);
+        assert!(kw_screen.contains("Status: ● All  ○ Open  ○ Closed"));
+        assert!(!kw_screen.contains("Role:"));
+
+        let email = typed("alice@example.com");
+        let email_screen = screen(&email);
+        assert!(email_screen.contains("Status: ● All  ○ Open  ○ Closed"));
+        assert!(email_screen.contains(
+            "Role:   ● All  ○ Assignee  ○ Reporter  ○ CC  ○ Needinfo"
+        ));
+    }
+
+    #[test]
+    fn role_and_status_selectors_show_fill_in_and_empty_circles() {
+        let mut model = typed("alice@example.com");
+        model.search.role_filter =
+            RoleFilter::Role(b2p_app::domain::Role::Assignee);
+        model.search.status_filter = StatusFilter::Open;
+        let shown = screen(&model);
+        assert!(shown.contains(
+            "Role:   ○ All  ● Assignee  ○ Reporter  ○ CC  ○ Needinfo"
+        ));
+        assert!(shown.contains("Status: ○ All  ● Open  ○ Closed"));
+    }
 
     /// The rows of a rendered screen, without the quotes `TestBackend`
     /// puts around each one.
@@ -378,8 +558,9 @@ mod tests {
 
     #[test]
     fn a_short_terminal_shrinks_the_syntax_box_before_the_search_box() {
-        // Header (4) + blank (1) + Search box (3) + detection (1) + bar (1).
-        for height in 10..=30 {
+        // Header (4) + blank (1) + Search box (3) + detection (1)
+        // + options (1) + bar (1).
+        for height in 11..=30 {
             let model = typed("curl");
             let shown = render(80, height, |f| view(&model, f));
             let rows: Vec<&str> = shown.lines().collect();

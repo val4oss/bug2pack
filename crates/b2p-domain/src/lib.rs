@@ -21,8 +21,8 @@ pub use package::{
     ChangelogReference, Codestream, Package, ParsePackageError,
     ReferenceTarget, extract_cves, extract_references,
 };
-pub use role::Role;
+pub use role::{Role, RoleFilter};
 pub use rule::{Candidate, Rule, RuleError};
-pub use search::{SavedSearch, SearchQuery};
-pub use status::{Openness, Status};
+pub use search::{RecentSearch, SavedSearch, SearchQuery};
+pub use status::{Openness, Status, StatusFilter};
 pub use thread::{Thread, ThreadEntry, build_threads};

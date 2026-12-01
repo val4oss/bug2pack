@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use b2p_domain::{Bug, BugId, SearchQuery, Tracker};
-use jiff::Timestamp;
 
 use crate::{
     AnnotationStore, AppError, SearchHit, TrackerQuery, TrackerRegistry,
@@ -108,11 +107,7 @@ impl SearchBugs {
         &self,
         input: &str,
     ) -> Result<SearchOutcome, AppError> {
-        let outcome = self.execute_internal(input, false).await?;
-        if let Some(store) = &self.annotations {
-            let _ = store.record_search(input, Timestamp::now()).await;
-        }
-        Ok(outcome)
+        self.execute_internal(input, false).await
     }
 
     /// Classify `input` and run the matching search, bypassing any cache.
@@ -124,11 +119,7 @@ impl SearchBugs {
         &self,
         input: &str,
     ) -> Result<SearchOutcome, AppError> {
-        let outcome = self.execute_internal(input, true).await?;
-        if let Some(store) = &self.annotations {
-            let _ = store.record_search(input, Timestamp::now()).await;
-        }
-        Ok(outcome)
+        self.execute_internal(input, true).await
     }
 
     /// Run a structured [`SearchQuery`].

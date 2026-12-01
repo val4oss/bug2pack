@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use b2p_app::domain::{Bug, BugId, Role, Tracker};
+use b2p_app::domain::{Bug, BugId, Role, RoleFilter, StatusFilter, Tracker};
 use b2p_app::{RequestId, SearchOutcome};
 
 use crate::input::TextInput;
@@ -60,12 +60,16 @@ impl Notice {
     }
 }
 
-/// Which panel has focus on the search screen.
+/// Which control or panel has focus on the search screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchFocus {
     /// The search text input box.
     #[default]
     Input,
+    /// The role selector line.
+    Role,
+    /// The status selector line.
+    Status,
     /// The saved searches panel.
     Saved,
     /// The recent searches panel.
@@ -84,7 +88,7 @@ pub struct SearchState {
     pub last: Option<SearchOutcome>,
     /// The last executed query, for refreshing.
     pub last_query: Option<b2p_app::domain::SearchQuery>,
-    /// Which panel currently has keyboard focus.
+    /// Which control or panel currently has keyboard focus.
     pub focus: SearchFocus,
     /// Configured and built-in Saved Searches.
     pub saved: Vec<b2p_app::domain::SavedSearch>,
@@ -94,6 +98,12 @@ pub struct SearchState {
     pub recent: Vec<String>,
     /// Selected index in `recent`.
     pub recent_selected: usize,
+    /// Default role filter configured for searches.
+    pub default_role: Option<Role>,
+    /// Selected role filter.
+    pub role_filter: RoleFilter,
+    /// Selected status filter.
+    pub status_filter: StatusFilter,
 }
 
 /// The Bug shown on the details screen.
@@ -132,6 +142,8 @@ pub struct Settings {
     pub anonymous: bool,
     /// Available Saved Searches.
     pub saved_searches: Vec<b2p_app::domain::SavedSearch>,
+    /// Configured default role filter.
+    pub search_default_role: Option<Role>,
 }
 
 /// The help overlay, while it is open.
@@ -215,6 +227,8 @@ impl Model {
             ..Self::new()
         };
         model.search.saved = settings.saved_searches;
+        model.search.default_role = settings.search_default_role;
+        model.search.role_filter = settings.search_default_role.into();
         model
     }
 

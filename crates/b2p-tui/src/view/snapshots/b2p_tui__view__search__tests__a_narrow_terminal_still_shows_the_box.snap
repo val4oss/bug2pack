@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
+assertion_line: 382
 expression: "render(36, 14, |f| view(&model, f))"
 ---
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                "
@@ -11,8 +12,8 @@ expression: "render(36, 14, |f| view(&model, f))"
 "│> curl crash                      │"
 "╰──────────────────────────────────╯"
 "  Keywords: search in the summaries "
+"  Status: ● All  ○ Open  ○ Closed   "
 "╭ Syntax ──────────────────────────╮"
 "│  bsc#123456        a Bug on SUSE │"
-"│  123456            a bare number:│"
 "╰──────────────────────────────────╯"
 "Enter search · Ctrl-U clear ·F1 help"

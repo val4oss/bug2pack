@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
+assertion_line: 381
 expression: "screen(&typed(\"alice@example.com\"))"
 ---
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
@@ -11,6 +12,8 @@ expression: "screen(&typed(\"alice@example.com\"))"
 "│> alice@example.com                                                           │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 "  Email: Bugs where this person is involved                                     "
+"  Status: ● All  ○ Open  ○ Closed                                               "
+"  Role:   ● All  ○ Assignee  ○ Reporter  ○ CC  ○ Needinfo                       "
 "╭ Syntax ──────────────────────────────────────────────────────────────────────╮"
 "│  bsc#123456        a Bug on SUSE Bugzilla (also boo# and bnc#)               │"
 "│  123456            a bare number: the same, on the default Bug Tracker       │"
@@ -19,8 +22,6 @@ expression: "screen(&typed(\"alice@example.com\"))"
 "│  jane@example.com  Bugs where Jane is assignee, reporter, in CC              │"
 "│  curl crash        Bugs whose summary contains these words                   │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
-"                                                                                "
-"                                                                                "
 "                                                                                "
 "                                                                                "
 "                                                                                "
