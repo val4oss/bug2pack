@@ -11,7 +11,7 @@ use ratatui::widgets::Paragraph;
 use super::badge::{priority_style, status_style};
 use super::results::role_name;
 use super::text::{one_line, sanitize, width as text_width, wrap};
-use super::{PRIMARY, panel, spinner};
+use super::{INFO, PRIMARY, panel, spinner};
 use crate::model::Model;
 use crate::results::{Panel, ResultsState};
 
@@ -271,7 +271,10 @@ fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
     ];
     if bug.activity.is_empty() {
         lines.push(Line::from("No change recorded").dim());
+        return lines;
     }
+    lines.push(Line::default());
+
     let shown = |value: &str| {
         if value.is_empty() {
             "(none)".to_owned()
@@ -279,25 +282,96 @@ fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
             one_line(value)
         }
     };
+
+    let pipe_style = Style::new().fg(Color::DarkGray);
+    let mut last_header = None;
+
     for entry in &bug.activity {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{} · {}",
-                entry.when.strftime("%Y-%m-%d %H:%M"),
-                one_line(&entry.who)
-            ),
-            Style::new().bold(),
-        )));
+        let same_group = last_header.is_some_and(|(w, who)| {
+            w == &entry.when && who == entry.who.as_str()
+        });
+
+        if !same_group {
+            let when_str = entry.when.strftime("%Y-%m-%d %H:%M").to_string();
+            let who_str = one_line(&entry.who);
+            lines.push(Line::from(vec![
+                Span::styled(when_str, Style::new().fg(INFO)),
+                Span::styled(" · ", Style::new().fg(Color::DarkGray)),
+                Span::styled(who_str, Style::new().fg(PRIMARY).bold()),
+            ]));
+            last_header = Some((&entry.when, &entry.who));
+        }
+
         let change = format!(
             "{}: {} → {}",
             one_line(&entry.field),
             shown(&entry.old),
             shown(&entry.new)
         );
-        for row in wrap(&change, width.saturating_sub(2).max(1)) {
-            lines.push(Line::from(format!("  {row}")));
+        for row in wrap(&change, width.saturating_sub(4).max(1)) {
+            lines.push(Line::from(vec![
+                Span::styled("  | ", pipe_style),
+                Span::raw(row),
+            ]));
         }
+    }
+    lines
+}
+
+/// Format the author and date of a comment header with colors.
+fn format_comment_header(
+    first: Vec<Span<'static>>,
+    lead_width: usize,
+    author: String,
+    date: String,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let full_width = lead_width + text_width(&author) + 3 + text_width(&date);
+    if full_width <= width {
+        let mut line = first;
+        line.push(Span::styled(author, Style::new().fg(PRIMARY).bold()));
+        line.push(Span::styled(" · ", Style::new().fg(Color::DarkGray)));
+        line.push(Span::styled(date, Style::new().fg(INFO)));
+        return vec![Line::from(line)];
+    }
+
+    let room = width.saturating_sub(lead_width).max(1);
+    let who = format!("{author} · {date}");
+    let pad = " ".repeat(lead_width);
+    let mut lines = Vec::new();
+    let mut passed_sep = false;
+
+    for (i, piece) in wrap(&who, room).into_iter().enumerate() {
+        let mut spans = if i == 0 {
+            first.clone()
+        } else {
+            vec![Span::raw(pad.clone())]
+        };
+
+        if let Some((left, right)) = piece.split_once(" · ") {
+            if !left.is_empty() {
+                spans.push(Span::styled(
+                    left.to_owned(),
+                    Style::new().fg(PRIMARY).bold(),
+                ));
+            }
+            spans.push(Span::styled(" · ", Style::new().fg(Color::DarkGray)));
+            if !right.is_empty() {
+                spans.push(Span::styled(
+                    right.to_owned(),
+                    Style::new().fg(INFO),
+                ));
+            }
+            passed_sep = true;
+        } else if piece == "·" {
+            spans.push(Span::styled("·", Style::new().fg(Color::DarkGray)));
+            passed_sep = true;
+        } else if !passed_sep {
+            spans.push(Span::styled(piece, Style::new().fg(PRIMARY).bold()));
+        } else {
+            spans.push(Span::styled(piece, Style::new().fg(INFO)));
+        }
+        lines.push(Line::from(spans));
     }
     lines
 }
@@ -330,33 +404,30 @@ fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
                 lead_width += text_width(PRIVATE_MARKER);
             }
 
-            // Author and date wrap under the start of the author.
-            let who = format!(
-                "{} · {}",
-                one_line(&c.author),
-                c.date.strftime("%Y-%m-%d %H:%M")
-            );
-            let room = width.saturating_sub(lead_width).max(1);
-            for (i, piece) in wrap(&who, room).into_iter().enumerate() {
-                let bold = Style::new().bold();
-                if i == 0 {
-                    let mut line = first.clone();
-                    line.push(Span::styled(piece, bold));
-                    lines.push(Line::from(line));
-                } else {
-                    let pad = " ".repeat(lead_width);
-                    lines.push(Line::from(Span::styled(
-                        format!("{pad}{piece}"),
-                        bold,
-                    )));
-                }
-            }
+            let author = one_line(&c.author);
+            let date = c.date.strftime("%Y-%m-%d %H:%M").to_string();
+            lines.extend(format_comment_header(
+                first, lead_width, author, date, width,
+            ));
 
             let body_indent = format!("{indent}  ");
             let body_width =
                 width.saturating_sub(body_indent.chars().count()).max(1);
-            for row in wrap(&sanitize(&c.text), body_width) {
-                lines.push(Line::from(format!("{body_indent}{row}")));
+            for paragraph in sanitize(&c.text).split('\n') {
+                let trimmed = paragraph.trim();
+                let is_reply = trimmed.to_lowercase().starts_with("(in reply")
+                    || trimmed.starts_with('>');
+                let style = if is_reply {
+                    Style::new().fg(Color::DarkGray)
+                } else {
+                    Style::new()
+                };
+                for row in wrap(paragraph, body_width) {
+                    lines.push(Line::from(vec![
+                        Span::raw(body_indent.clone()),
+                        Span::styled(row, style),
+                    ]));
+                }
             }
         }
     }
@@ -366,6 +437,7 @@ fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
 #[cfg(test)]
 mod tests {
     use b2p_app::domain::{Bug, BugId, Comment, Openness, Status};
+    use jiff::Timestamp;
     use jiff::civil::Date;
 
     use super::*;
@@ -492,5 +564,81 @@ mod tests {
                 "detailed {detailed}: {rows:?}"
             );
         }
+    }
+
+    #[test]
+    fn activity_renders_with_cyan_dates_primary_authors_and_pipes() {
+        use b2p_app::domain::ActivityEntry;
+        let mut bug = bug_with(Vec::new());
+        let ts = Timestamp::UNIX_EPOCH;
+        bug.activity = vec![
+            ActivityEntry {
+                who: "alice@example.com".into(),
+                when: ts,
+                field: "status".into(),
+                old: "NEW".into(),
+                new: "IN_PROGRESS".into(),
+            },
+            ActivityEntry {
+                who: "alice@example.com".into(),
+                when: ts,
+                field: "priority".into(),
+                old: "P3".into(),
+                new: "P2".into(),
+            },
+        ];
+        let lines = activity(&bug, 80);
+        let header = &lines[2];
+        assert_eq!(header.spans[0].style.fg, Some(INFO));
+        assert_eq!(header.spans[2].style.fg, Some(PRIMARY));
+
+        let change1 = lines[3].to_string();
+        let change2 = lines[4].to_string();
+        assert!(change1.starts_with("  | status: NEW → IN_PROGRESS"));
+        assert!(change2.starts_with("  | priority: P3 → P2"));
+    }
+
+    #[test]
+    fn comments_render_replies_in_gray_and_author_in_primary() {
+        let mut c = comment(1, false, Some(0));
+        c.author = "alice@example.com".into();
+        c.text = concat!(
+            "(In reply to bob from comment #0)\n",
+            "> quote\n",
+            "actual response",
+        )
+        .into();
+        let bug = bug_with(vec![c]);
+        let lines = comments(&bug, 80);
+
+        let header = &lines[2];
+        let author_span = header
+            .spans
+            .iter()
+            .find(|s| s.content == "alice@example.com")
+            .unwrap();
+        assert_eq!(author_span.style.fg, Some(PRIMARY));
+        let date_span = header
+            .spans
+            .iter()
+            .find(|s| s.content == "1970-01-01 00:00")
+            .unwrap();
+        assert_eq!(date_span.style.fg, Some(INFO));
+
+        let reply_hdr = &lines[3];
+        assert!(
+            reply_hdr
+                .to_string()
+                .contains("(In reply to bob from comment #0)")
+        );
+        assert_eq!(reply_hdr.spans[1].style.fg, Some(Color::DarkGray));
+
+        let quote_line = &lines[4];
+        assert!(quote_line.to_string().contains("> quote"));
+        assert_eq!(quote_line.spans[1].style.fg, Some(Color::DarkGray));
+
+        let resp_line = &lines[5];
+        assert!(resp_line.to_string().contains("actual response"));
+        assert_eq!(resp_line.spans[1].style.fg, None);
     }
 }
