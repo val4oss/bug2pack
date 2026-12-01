@@ -139,5 +139,10 @@ pub async fn assert_key_sent(server: &MockServer) {
             "missing {KEY_PARAM} query parameter in {}",
             req.url
         );
+        let has_accept = req
+            .headers
+            .get("accept")
+            .is_some_and(|v| v.as_bytes() == b"application/json");
+        assert!(has_accept, "missing Accept: application/json header");
     }
 }

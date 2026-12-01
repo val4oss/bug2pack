@@ -20,6 +20,7 @@ async fn recorded_bug_is_served_when_the_key_is_present() {
             rest_url(&server)
         ))
         .header(KEY_HEADER, API_KEY)
+        .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
         .unwrap();

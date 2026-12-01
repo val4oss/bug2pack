@@ -79,9 +79,13 @@ impl BugzillaAdapter {
         method: reqwest::Method,
         endpoint: &str,
     ) -> reqwest::RequestBuilder {
-        let url =
-            format!("{}/{}", self.base_url, endpoint.trim_start_matches('/'));
-        let mut req = self.client.request(method, url);
+        let base = self.base_url.trim_end_matches('/');
+        let path = endpoint.trim_start_matches('/');
+        let url = format!("{base}/{path}");
+        let mut req = self
+            .client
+            .request(method, url)
+            .header(reqwest::header::ACCEPT, "application/json");
         if let Some(key) = &self.api_key {
             // Header is used by Bugzilla >= 5.1.2; query param by < 5.1.2.
             req = req.header(KEY_HEADER, key).query(&[(KEY_PARAM, key)]);
@@ -89,7 +93,7 @@ impl BugzillaAdapter {
         req
     }
 
-    async fn send_and_parse<T: serde::de::DeserializeOwned>(
+    async fn send_and_parse<T: serde::de::DeserializeOwned + Default>(
         &self,
         req: reqwest::RequestBuilder,
     ) -> Result<T, AppError> {
@@ -132,9 +136,13 @@ impl BugzillaAdapter {
             });
         }
 
+        if body.trim().is_empty() {
+            return Ok(T::default());
+        }
+
         serde_json::from_str::<T>(&body).map_err(|e| AppError::Unreachable {
             service: self.name.clone(),
-            reason: format!("invalid response JSON: {e}"),
+            reason: format!("invalid response JSON (HTTP {status}): {e}"),
         })
     }
 

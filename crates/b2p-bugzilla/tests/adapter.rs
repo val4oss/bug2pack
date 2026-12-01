@@ -273,3 +273,110 @@ async fn port_contract_suite_passes() {
     check_bug_tracker(&adapter, &expectations).await;
     assert_key_sent(&server).await;
 }
+
+#[tokio::test]
+async fn empty_response_body_on_search_returns_empty_list() {
+    let server = mock_server().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/bug"))
+        .and(wiremock::matchers::query_param("summary", "nothing"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_bytes(vec![]),
+        )
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Keywords("nothing".into()))
+        .await
+        .expect("empty body should deserialize to empty list");
+
+    assert!(hits.is_empty());
+    assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn http_204_no_content_on_search_returns_empty_list() {
+    let server = mock_server().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/bug"))
+        .and(wiremock::matchers::query_param("summary", "nocontent"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Keywords("nocontent".into()))
+        .await
+        .expect("204 should deserialize to empty list");
+
+    assert!(hits.is_empty());
+    assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn email_search_handles_empty_body_subqueries() {
+    let server = mock_server().await;
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "bob@example.com",
+        "bug_example.json",
+    )
+    .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/bug"))
+        .and(wiremock::matchers::query_param(
+            "creator",
+            "bob@example.com",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_bytes(vec![]),
+        )
+        .mount(&server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/bug"))
+        .and(wiremock::matchers::query_param("cc", "bob@example.com"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/bug"))
+        .and(wiremock::matchers::query_param("v1", "bob@example.com"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_bytes(vec![]),
+        )
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Email("bob@example.com".into()))
+        .await
+        .expect("email search should succeed despite empty subquery bodies");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].bug.id, BugId::Bugzilla(1_000_001));
+    assert_eq!(hits[0].roles, vec![Role::Assignee]);
+    assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn adapter_normalizes_trailing_slash_in_base_url() {
+    let server = mock_server().await;
+    mount_query(&server, "bug", "summary", "curl", "bug_example.json").await;
+
+    let url_with_slash = format!("{}/", rest_url(&server));
+    let adapter = BugzillaAdapter::new(url_with_slash, Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Keywords("curl".into()))
+        .await
+        .expect("search with trailing slash base URL should succeed");
+
+    assert_eq!(hits.len(), 1);
+    assert_key_sent(&server).await;
+}

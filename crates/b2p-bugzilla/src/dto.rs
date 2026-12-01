@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 /// The wrapper returned by `GET /rest/bug` and search endpoints.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BugsResponse {
     /// The matching Bugs.
     #[serde(default)]
@@ -100,7 +100,7 @@ pub struct FlagDto {
 }
 
 /// The response returned by `GET /rest/bug/{id}/comment`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct CommentsResponse {
     /// Map of bug ID string to comments list.
     #[serde(default)]
@@ -137,7 +137,7 @@ pub struct CommentDto {
 }
 
 /// The response returned by `GET /rest/bug/{id}/history`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct HistoryResponse {
     /// History per requested Bug.
     #[serde(default)]
