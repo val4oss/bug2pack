@@ -16,6 +16,7 @@
       "cc": ["carol@example.org"],
       "creation_time": "2024-03-01T09:00:00Z",
       "last_change_time": "2024-03-04T09:00:00Z",
+      "deadline": "2024-04-15",
       "flags": []
     }
   ],

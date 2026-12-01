@@ -366,7 +366,7 @@ their structure.
   normalised to `bsc#`. It is the key for all Annotations and cached Bug data.
 - **Bug**: a common core shared by all Bug Trackers:
   - `id: BugId`, `summary`, `status: Status`, `resolution`, `priority`,
-    `severity`, `assignee`, `reporter`, `created`, `updated`, `cc`,
+    `severity`, `assignee`, `reporter`, `created`, `updated`, `deadline`, `cc`,
     `cves: Vec<Cve>`, `needinfo: Vec<NeedinfoRequest>`,
     `comments: Vec<Comment>`, `activity: Vec<ActivityEntry>`
   - `extra`: tracker-specific fields (Bugzilla product/component, Jira epic,

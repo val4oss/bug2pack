@@ -67,6 +67,9 @@ pub struct BugDto {
     /// Last change timestamp (ISO-8601 string).
     #[serde(default)]
     pub last_change_time: Option<String>,
+    /// Deadline date string, e.g. "2024-05-01" or empty/null when unset.
+    #[serde(default)]
+    pub deadline: Option<String>,
     /// CC list emails.
     #[serde(default)]
     pub cc: Vec<String>,
@@ -205,6 +208,7 @@ mod tests {
         assert_eq!(b.status, "NEW");
         assert_eq!(b.is_open, Some(true));
         assert_eq!(b.assigned_to.as_deref(), Some("alice@example.com"));
+        assert_eq!(b.deadline.as_deref(), Some("2024-04-15"));
     }
 
     #[test]

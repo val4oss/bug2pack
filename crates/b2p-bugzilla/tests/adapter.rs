@@ -6,6 +6,7 @@ use b2p_app::contract::{BugTrackerExpectations, check_bug_tracker};
 use b2p_app::{AppError, BugTracker, TrackerQuery};
 use b2p_bugzilla::BugzillaAdapter;
 use b2p_domain::{BugId, Role};
+use jiff::civil::Date;
 use support::{
     API_KEY, assert_key_never_in_url, mock_server, mount_anonymous,
     mount_error, mount_query, mount_recorded, rest_url,
@@ -34,6 +35,7 @@ async fn get_bug_fetches_details_comments_and_history() {
     assert_eq!(bug.comments[1].replies_to, Some(0));
     assert_eq!(bug.activity.len(), 1);
     assert_eq!(bug.activity[0].field, "status");
+    assert_eq!(bug.deadline, Some(Date::constant(2024, 4, 15)));
 
     assert_key_never_in_url(&server).await;
 }

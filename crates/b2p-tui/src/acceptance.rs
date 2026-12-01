@@ -70,6 +70,28 @@ async fn searching_a_bug_id_opens_it() {
 }
 
 #[tokio::test]
+async fn deadline_is_shown_in_details_and_preview() {
+    let model = searched("bsc#1000008").await;
+    assert_eq!(model.screen(), Screen::Details);
+    let details_screen = screen(&model, 100, 30);
+    assert!(details_screen.contains("Deadline   2024-04-30"));
+
+    let mut model = searched("alice@example.com").await;
+    assert_eq!(model.screen(), Screen::Results);
+    while model
+        .results
+        .as_ref()
+        .and_then(|r| r.selected_hit())
+        .map(|h| h.bug.id.to_string())
+        != Some("bsc#1000008".into())
+    {
+        drive(&mut model, [press(KeyCode::Char('j'))]).await;
+    }
+    let preview_screen = screen(&model, 120, 30);
+    assert!(preview_screen.contains("Deadline   2024-04-30"));
+}
+
+#[tokio::test]
 async fn an_email_lists_bugs_with_the_matched_roles() {
     let model = searched("alice@example.com").await;
     assert_eq!(model.screen(), Screen::Results);

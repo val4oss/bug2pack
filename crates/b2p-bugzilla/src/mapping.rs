@@ -7,6 +7,7 @@ use b2p_domain::{
     ActivityEntry, Bug, BugId, Comment, Cve, NeedinfoRequest, Openness, Status,
 };
 use jiff::Timestamp;
+use jiff::civil::Date;
 use regex::Regex;
 
 use crate::dto::{BugDto, CommentDto, HistoryItemDto};
@@ -25,6 +26,12 @@ static REPLY_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// Parse a Bugzilla date string into a [`Timestamp`].
 pub fn parse_timestamp(s: &str) -> Option<Timestamp> {
     s.parse::<Timestamp>().ok()
+}
+
+/// Parse a Bugzilla date string into a [`Date`].
+pub fn parse_date(s: &str) -> Option<Date> {
+    let date_str = s.split('T').next().unwrap_or(s);
+    date_str.parse::<Date>().ok()
 }
 
 /// Determine whether a Bugzilla status denotes an open or closed Bug.
@@ -119,6 +126,11 @@ pub fn map_bug(dto: BugDto) -> Bug {
         reporter: dto.creator.filter(|s| !s.is_empty()),
         created: dto.creation_time.as_deref().and_then(parse_timestamp),
         updated: dto.last_change_time.as_deref().and_then(parse_timestamp),
+        deadline: dto
+            .deadline
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .and_then(parse_date),
         cc: dto.cc,
         cves,
         needinfo,
@@ -197,6 +209,18 @@ mod tests {
             "SUSE Linux Enterprise Server 15 SP6"
         );
         assert_eq!(bug.extra.get("component").unwrap(), "Network");
+        assert_eq!(bug.deadline, Some(Date::constant(2024, 4, 15)));
+    }
+
+    #[test]
+    fn parses_dates_in_various_formats() {
+        assert_eq!(parse_date("2024-05-01"), Some(Date::constant(2024, 5, 1)));
+        assert_eq!(
+            parse_date("2024-05-01T12:00:00Z"),
+            Some(Date::constant(2024, 5, 1))
+        );
+        assert_eq!(parse_date(""), None);
+        assert_eq!(parse_date("invalid-date"), None);
     }
 
     #[test]

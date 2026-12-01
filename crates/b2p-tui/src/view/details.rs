@@ -91,6 +91,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deadline_is_shown_in_details_when_present() {
+        let model = opened("bsc#1000008").await;
+        let shown = screen(&model, 100, 40);
+        assert!(shown.contains("Deadline   2024-04-30"));
+    }
+
+    #[tokio::test]
     async fn threads_private_comments_and_activity_are_all_there() {
         let mut model = cve_bug().await;
         update(&mut model, press(KeyCode::Char('G')));

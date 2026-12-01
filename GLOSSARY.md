@@ -43,6 +43,11 @@ Why a **Closed** **Bug** was closed, as its **Bug Tracker** names it (e.g.
 `FIXED`, `WONTFIX`).
 _Avoid_: Reason, outcome
 
+**Deadline**:
+The date by which work on a **Bug** is expected to be completed, when its
+**Bug Tracker** records one.
+_Avoid_: Due date
+
 **Comment**:
 A message posted on a **Bug**, optionally replying to an earlier Comment.
 _Avoid_: Note (a Note is never posted)

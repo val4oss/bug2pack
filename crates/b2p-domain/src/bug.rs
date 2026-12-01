@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::{BugId, Cve, Status};
@@ -77,6 +78,9 @@ pub struct Bug {
     pub created: Option<Timestamp>,
     /// Last change time.
     pub updated: Option<Timestamp>,
+    /// Deadline date, when the tracker records one.
+    #[serde(default)]
+    pub deadline: Option<Date>,
     /// People following the Bug.
     #[serde(default)]
     pub cc: Vec<String>,
@@ -112,6 +116,7 @@ impl Bug {
             reporter: None,
             created: None,
             updated: None,
+            deadline: None,
             cc: Vec::new(),
             cves: Vec::new(),
             needinfo: Vec::new(),
@@ -149,7 +154,9 @@ mod tests {
         );
         bug.cves = vec!["CVE-2024-1234".parse().unwrap()];
         bug.created = Some(Timestamp::UNIX_EPOCH);
+        bug.deadline = Some(Date::constant(2024, 4, 15));
         let json = serde_json::to_string(&bug).unwrap();
+        assert!(json.contains(r#""deadline":"2024-04-15""#));
         assert_eq!(serde_json::from_str::<Bug>(&json).unwrap(), bug);
     }
 

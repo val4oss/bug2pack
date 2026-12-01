@@ -162,6 +162,10 @@ fn fields(
         let date = updated.strftime("%Y-%m-%d").to_string();
         rows.push(("Updated", plain(date)));
     }
+    if let Some(deadline) = bug.deadline {
+        let date = deadline.to_string();
+        rows.push(("Deadline", plain(date)));
+    }
     if detailed {
         // The fields only this Bug Tracker has: product, component, ...
         for (label, value) in extra_labels.iter().zip(bug.extra.values()) {
@@ -358,6 +362,7 @@ fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
 #[cfg(test)]
 mod tests {
     use b2p_app::domain::{Bug, BugId, Comment, Openness, Status};
+    use jiff::civil::Date;
 
     use super::*;
 
@@ -446,6 +451,29 @@ mod tests {
             let text = joined.join(" ");
             assert!(text.contains("NEW"), "width {width}: {rows:?}");
             assert!(text.contains("(open)"), "width {width}: {rows:?}");
+        }
+    }
+
+    #[test]
+    fn deadline_is_shown_in_preview_and_details_when_present() {
+        let mut bug = bug_with(Vec::new());
+        bug.deadline = Some(Date::constant(2024, 6, 30));
+
+        for detailed in [false, true] {
+            let rows = plain(&fields(&[], &bug, 80, detailed));
+            let has_deadline = rows
+                .iter()
+                .any(|r| r.contains("Deadline") && r.contains("2024-06-30"));
+            assert!(has_deadline, "detailed {detailed}: {rows:?}");
+        }
+    }
+
+    #[test]
+    fn deadline_is_omitted_when_absent() {
+        let bug = bug_with(Vec::new());
+        for detailed in [false, true] {
+            let rows = plain(&fields(&[], &bug, 80, detailed));
+            assert!(!rows.iter().any(|r| r.contains("Deadline")));
         }
     }
 }
