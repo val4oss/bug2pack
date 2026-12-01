@@ -259,7 +259,81 @@ async fn blank_input_and_empty_registry_are_typed_errors() {
 }
 
 fn app(stub: Stub) -> App {
-    App::new(bugzilla(stub), Tracker::Bugzilla)
+    App::new(
+        bugzilla(stub),
+        Arc::new(StubAnnotations::default()),
+        Tracker::Bugzilla,
+    )
+}
+
+#[derive(Default)]
+struct StubAnnotations {
+    searches: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl AnnotationStore for StubAnnotations {
+    async fn tags(&self, _: &BugId) -> Result<Vec<b2p_domain::Tag>, AppError> {
+        Ok(Vec::new())
+    }
+    async fn add_tag(&self, _: &b2p_domain::Tag) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn remove_tag(&self, _: &BugId, _: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn notes(
+        &self,
+        _: &BugId,
+    ) -> Result<Vec<b2p_domain::Note>, AppError> {
+        Ok(Vec::new())
+    }
+    async fn save_note(&self, _: &b2p_domain::Note) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn delete_note(
+        &self,
+        _: &BugId,
+        _: jiff::Timestamp,
+    ) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn package_links(
+        &self,
+        _: &BugId,
+    ) -> Result<Vec<b2p_domain::PackageLink>, AppError> {
+        Ok(Vec::new())
+    }
+    async fn add_package_link(
+        &self,
+        _: &b2p_domain::PackageLink,
+    ) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn remove_package_link(
+        &self,
+        _: &BugId,
+        _: &b2p_domain::Package,
+    ) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn recent_searches(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<String>, AppError> {
+        let list = self.searches.lock().unwrap();
+        Ok(list.iter().take(limit).cloned().collect())
+    }
+    async fn record_search(
+        &self,
+        query: &str,
+        _: jiff::Timestamp,
+    ) -> Result<(), AppError> {
+        let mut list = self.searches.lock().unwrap();
+        list.retain(|q| q != query);
+        list.insert(0, query.to_owned());
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -286,6 +360,9 @@ async fn handle_answers_commands_with_matching_request_ids() {
             Some(Event::BugLoaded { id, result }) => {
                 assert_eq!(result.map(|b| b.summary), Ok("five".into()));
                 seen.push(id);
+            }
+            Some(Event::RecentSearchesLoaded { .. }) => {
+                panic!("unexpected event")
             }
             None => panic!("application stopped"),
         }
@@ -323,4 +400,56 @@ async fn send_never_waits_and_reports_a_full_queue() {
     // After yielding, the queue drains and sending works again.
     assert!(handle.next_event().await.is_some());
     assert_eq!(handle.send(cmd()), Ok(()));
+}
+
+#[tokio::test]
+async fn role_query_filters_hits_to_requested_role() {
+    let mut stub = Stub::new("bugzilla");
+    let hit_assignee = hit(1, &[Role::Assignee]);
+    let hit_cc = hit(2, &[Role::Cc]);
+    stub.hits = vec![hit_assignee, hit_cc];
+
+    let registry = bugzilla(stub);
+    let uc = SearchBugs::new(registry, Tracker::Bugzilla);
+    let outcome = uc
+        .execute_query(&b2p_domain::SearchQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+        })
+        .await
+        .expect("search succeeds");
+
+    match outcome {
+        SearchOutcome::Hits(found) => {
+            assert_eq!(found.hits.len(), 1);
+            assert_eq!(found.hits[0].bug.id, BugId::Bugzilla(1));
+            assert_eq!(found.hits[0].roles, vec![Role::Assignee]);
+        }
+        _ => panic!("expected hits"),
+    }
+}
+
+#[tokio::test]
+async fn handle_answers_load_recent_searches() {
+    let stub = Stub::new("bugzilla");
+    let annotations = Arc::new(StubAnnotations::default());
+    annotations
+        .record_search("recent_term", jiff::Timestamp::now())
+        .await
+        .unwrap();
+
+    let app = App::new(bugzilla(stub), annotations, Tracker::Bugzilla);
+    let mut handle = AppHandle::spawn(app);
+
+    handle
+        .send(Command::load_recent_searches(RequestId(42), 10))
+        .unwrap();
+
+    match handle.next_event().await {
+        Some(Event::RecentSearchesLoaded { id, result }) => {
+            assert_eq!(id, RequestId(42));
+            assert_eq!(result.unwrap(), vec!["recent_term"]);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }

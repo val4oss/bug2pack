@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
+assertion_line: 372
 expression: "screen(&model, 80, 24)"
 ---
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
@@ -19,10 +20,10 @@ expression: "screen(&model, 80, 24)"
 "│  jane@example.com  Bugs where Jane is assignee, reporter, in CC              │"
 "│  curl crash        Bugs whose summary contains these words                   │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
-"                                                                                "
-"                                                                                "
-"                                                                                "
-"                                                                                "
-"                                                                                "
-"                                                                                "
+"╭ Saved Searches ──────────────────────╮╭ Recent Searches ─────────────────────╮"
+"│  No saved searches configured        ││  1. curl                             │"
+"│                                      ││                                      │"
+"│                                      ││                                      │"
+"│                                      ││                                      │"
+"╰──────────────────────────────────────╯╰──────────────────────────────────────╯"
 "Error: fake bugzilla is unreachable: injected                            F1 help"

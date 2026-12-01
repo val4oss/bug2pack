@@ -228,13 +228,16 @@ Goal: the Maintainer's daily lists are one key away.
 - `b2p-bugzilla`: Needinfo search (flag requestee).
 - `b2p-store`: `annotations.db` with `rusqlite_migration`, first migration
   creates `recent_search`.
-- Search view: Saved Searches and recent searches.
+- Search view: Saved Searches and recent searches panels with Tab/BackTab
+  focus navigation and arrow selection.
 
 Done when:
 
 - Built-ins appear only with an email; custom Saved Searches run.
 - Migration tests: an empty DB and a DB at every earlier schema version
   migrate to the latest without data loss.
+- Acceptance tests verify Tab navigation, role filtering on built-ins,
+  and recent search recording and replay.
 
 ## Slice 5: Annotations, Groups and Rules
 

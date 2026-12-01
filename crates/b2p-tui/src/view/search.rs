@@ -7,8 +7,8 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
-use super::{INFO, PRIMARY, logo, panel};
-use crate::model::Model;
+use super::{INFO, PRIMARY, UNFOCUSED, logo, panel};
+use crate::model::{Model, SearchFocus};
 
 /// What each kind of input does, shown under the box.
 const EXAMPLES: [(&str, &str); 6] = [
@@ -37,12 +37,13 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         Constraint::Max(examples_height),
         Constraint::Fill(1),
     ]);
-    let [header, _, input, detection, examples, _] = area.layout(&layout);
+    let [header, _, input, detection, examples, lists] = area.layout(&layout);
 
     logo::render(frame, header);
     render_input(model, frame, input);
     frame.render_widget(detection_line(model), detection);
     render_examples(frame, examples);
+    render_lists(model, frame, lists);
 }
 
 /// Width of the `> ` prompt drawn at the start of the box.
@@ -52,7 +53,8 @@ const PROMPT_WIDTH: u16 = 2;
 /// is longer than the box, with the terminal cursor placed after the text
 /// before the cursor.
 fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
-    let block = panel("Search", true);
+    let focused = model.search.focus == SearchFocus::Input;
+    let block = panel("Search", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -61,10 +63,12 @@ fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
         Constraint::Fill(1),
     ]);
     let [prompt, field] = inner.layout(&split);
-    frame.render_widget(
-        Line::from("> ").style(Style::new().fg(PRIMARY).bold()),
-        prompt,
-    );
+    let prompt_style = if focused {
+        Style::new().fg(PRIMARY).bold()
+    } else {
+        Style::new().fg(UNFOCUSED)
+    };
+    frame.render_widget(Line::from("> ").style(prompt_style), prompt);
 
     let input = &model.search.input;
     // `Line::width` is the display width: wide characters count for two.
@@ -75,10 +79,10 @@ fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
     frame
         .render_widget(Paragraph::new(input.text()).scroll((0, scroll)), field);
 
-    let x = u16::try_from(cursor)
-        .unwrap_or(u16::MAX)
-        .saturating_sub(scroll);
-    if field.width > 0 && field.height > 0 {
+    if focused && field.width > 0 && field.height > 0 {
+        let x = u16::try_from(cursor)
+            .unwrap_or(u16::MAX)
+            .saturating_sub(scroll);
         frame.set_cursor_position(Position::new(
             field.x.saturating_add(x.min(field.width - 1)),
             field.y,
@@ -94,6 +98,9 @@ fn detection_line(model: &Model) -> Line<'static> {
         Some(SearchQuery::BugId(id)) => format!("Bug ID: opens {id}"),
         Some(SearchQuery::Email(_)) => {
             "Email: Bugs where this person is involved".to_owned()
+        }
+        Some(SearchQuery::Role { role, .. }) => {
+            format!("Role: {role:?}")
         }
         // A `#` suggests a mistyped Bug ID rather than words.
         Some(SearchQuery::Keywords(_)) if text.contains('#') => {
@@ -115,6 +122,85 @@ fn render_examples(frame: &mut Frame, area: Rect) {
         .collect();
     let block = panel("Syntax", false);
     frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn render_lists(model: &Model, frame: &mut Frame, area: Rect) {
+    if area.height < 4 || area.width < 10 {
+        return;
+    }
+    if model.search.recent.is_empty() && model.search.saved.is_empty() {
+        return;
+    }
+    let split = Layout::horizontal([
+        Constraint::Percentage(50),
+        Constraint::Percentage(50),
+    ]);
+    let [saved_area, recent_area] = area.layout(&split);
+    render_saved(model, frame, saved_area);
+    render_recent(model, frame, recent_area);
+}
+
+fn render_recent(model: &Model, frame: &mut Frame, area: Rect) {
+    let focused = model.search.focus == SearchFocus::Recent;
+    let block = panel("Recent Searches", focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    if model.search.recent.is_empty() {
+        let empty = Line::from("  No recent searches yet")
+            .style(Style::new().fg(UNFOCUSED));
+        frame.render_widget(Paragraph::new(vec![empty]), inner);
+        return;
+    }
+
+    let lines: Vec<Line> = model
+        .search
+        .recent
+        .iter()
+        .enumerate()
+        .map(|(i, q)| {
+            let selected = focused && i == model.search.recent_selected;
+            let (marker, style) = if selected {
+                ("> ", Style::new().fg(PRIMARY).bold())
+            } else {
+                ("  ", Style::new())
+            };
+            Line::from(format!("{marker}{:<3}{q}", format!("{}.", i + 1)))
+                .style(style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn render_saved(model: &Model, frame: &mut Frame, area: Rect) {
+    let focused = model.search.focus == SearchFocus::Saved;
+    let block = panel("Saved Searches", focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    if model.search.saved.is_empty() {
+        let empty = Line::from("  No saved searches configured")
+            .style(Style::new().fg(UNFOCUSED));
+        frame.render_widget(Paragraph::new(vec![empty]), inner);
+        return;
+    }
+
+    let lines: Vec<Line> = model
+        .search
+        .saved
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let selected = focused && i == model.search.saved_selected;
+            let (marker, style) = if selected {
+                ("> ", Style::new().fg(PRIMARY).bold())
+            } else {
+                ("  ", Style::new())
+            };
+            Line::from(format!("{marker}{}", s.name)).style(style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 #[cfg(test)]

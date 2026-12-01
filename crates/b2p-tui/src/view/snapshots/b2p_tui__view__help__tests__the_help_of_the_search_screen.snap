@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/help.rs
+assertion_line: 103
 expression: shown
 ---
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                                                "
@@ -11,14 +12,15 @@ expression: shown
 "│> curl                                                                                            │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 "  Keywords: search in the summaries                                                                 "
-"╭ Syntax ──────────────────────────────────────────────────────────────────────────────────────────╮"
-"│  bsc#123456 ╭ Help ────────────────────────────────────────────────────────────────╮             │"
-"│  123456     │Search                                                                │             │"
-"│  jsc#PED-123│  type                A Bug ID, an email or keywords                  │             │"
-"│  gh#owner/re│  Enter               Run the search                                  │             │"
-"│  jane@exampl│  Ctrl-U              Clear the box                                   │             │"
-"│  curl crash │  Ctrl-A, Ctrl-E      Start, end of the line                          │             │"
-"╰─────────────│  ←/→, Home, End      Move the cursor                                 │─────────────╯"
+"╭ Syntax ─────╭ Help ────────────────────────────────────────────────────────────────╮─────────────╮"
+"│  bsc#123456 │Search                                                                │             │"
+"│  123456     │  type                A Bug ID, an email or keywords                  │             │"
+"│  jsc#PED-123│  Enter               Run the search                                  │             │"
+"│  gh#owner/re│  Tab / Shift-Tab     Switch panel (Input, Saved, Recent)             │             │"
+"│  jane@exampl│  j/↓, k/↑            Select Saved / Recent search                    │             │"
+"│  curl crash │  Ctrl-U              Clear the box                                   │             │"
+"╰─────────────│  Ctrl-A, Ctrl-E      Start, end of the line                          │─────────────╯"
+"              │  ←/→, Home, End      Move the cursor                                 │              "
 "              │  Backspace, Delete   Erase a character                               │              "
 "              │  Esc                 Quit                                            │              "
 "              │                                                                      │              "
@@ -26,7 +28,6 @@ expression: shown
 "              │  ?/F1                Show or hide this help (F1 in a text box)       │              "
 "              │  Ctrl-C              Quit                                            │              "
 "              ╰──────────────────────────────────────────────────────────────────────╯              "
-"                                                                                                    "
 "                                                                                                    "
 "                                                                                                    "
 "                                                                                                    "

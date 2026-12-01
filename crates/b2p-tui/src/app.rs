@@ -104,6 +104,13 @@ pub(crate) async fn event_loop<B: Backend>(
     mut handle: AppHandle,
     model: &mut Model,
 ) -> Result<(), TuiError> {
+    let init_req = model.next_request_id();
+    if let Err(e) =
+        handle.send(b2p_app::Command::load_recent_searches(init_req, 10))
+    {
+        tracing::warn!(error = %e, "initial load_recent_searches not sent");
+    }
+
     // Wakes the loop to turn the spinner; only listened to while loading, so
     // an idle terminal is not redrawn.
     let mut ticker = tokio::time::interval(TICK);

@@ -9,7 +9,10 @@ use b2p_domain::{Bug, BugId, Tracker};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
-use crate::{AppError, GetBug, SearchBugs, SearchOutcome, TrackerRegistry};
+use crate::{
+    AnnotationStore, AppError, GetBug, SearchBugs, SearchOutcome,
+    TrackerRegistry,
+};
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
 /// answer to a request it has since replaced.
@@ -28,6 +31,15 @@ pub enum Command {
         /// Whether to bypass any cache.
         bypass_cache: bool,
     },
+    /// Run a structured query directly (for example from a Saved Search).
+    SearchQuery {
+        /// Request identifier.
+        id: RequestId,
+        /// The query to execute.
+        query: b2p_domain::SearchQuery,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
+    },
     /// Fetch one Bug (for example to open it from the list).
     OpenBug {
         /// Request identifier.
@@ -36,6 +48,13 @@ pub enum Command {
         bug_id: BugId,
         /// Whether to bypass any cache.
         bypass_cache: bool,
+    },
+    /// Load recent searches.
+    LoadRecentSearches {
+        /// Request identifier.
+        id: RequestId,
+        /// Maximum number of searches to load.
+        limit: usize,
     },
 }
 
@@ -60,6 +79,32 @@ impl Command {
         }
     }
 
+    /// Build a standard [`Command::SearchQuery`].
+    #[must_use]
+    pub const fn search_query(
+        id: RequestId,
+        query: b2p_domain::SearchQuery,
+    ) -> Self {
+        Self::SearchQuery {
+            id,
+            query,
+            bypass_cache: false,
+        }
+    }
+
+    /// Build a [`Command::SearchQuery`] that bypasses any cache.
+    #[must_use]
+    pub const fn search_query_fresh(
+        id: RequestId,
+        query: b2p_domain::SearchQuery,
+    ) -> Self {
+        Self::SearchQuery {
+            id,
+            query,
+            bypass_cache: true,
+        }
+    }
+
     /// Build a standard [`Command::OpenBug`].
     #[must_use]
     pub const fn open_bug(id: RequestId, bug_id: BugId) -> Self {
@@ -79,12 +124,18 @@ impl Command {
             bypass_cache: true,
         }
     }
+
+    /// Build a [`Command::LoadRecentSearches`].
+    #[must_use]
+    pub const fn load_recent_searches(id: RequestId, limit: usize) -> Self {
+        Self::LoadRecentSearches { id, limit }
+    }
 }
 
 /// What the application tells the TUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
-    /// A [`Command::Search`] finished.
+    /// A [`Command::Search`] or [`Command::SearchQuery`] finished.
     SearchDone {
         /// Request identifier of the command.
         id: RequestId,
@@ -98,6 +149,13 @@ pub enum Event {
         /// The Bug, or why it could not be fetched.
         result: Result<Box<Bug>, AppError>,
     },
+    /// A [`Command::LoadRecentSearches`] finished.
+    RecentSearchesLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The recent search queries loaded.
+        result: Result<Vec<String>, AppError>,
+    },
 }
 
 /// The use cases the application runs.
@@ -107,6 +165,8 @@ pub struct App {
     pub get_bug: GetBug,
     /// Search by Bug ID, email or keywords.
     pub search: SearchBugs,
+    /// Local annotations and recent searches.
+    pub annotations: Arc<dyn AnnotationStore>,
 }
 
 impl App {
@@ -115,11 +175,14 @@ impl App {
     #[must_use]
     pub fn new(
         registry: Arc<TrackerRegistry>,
+        annotations: Arc<dyn AnnotationStore>,
         default_tracker: Tracker,
     ) -> Self {
         Self {
             get_bug: GetBug::new(Arc::clone(&registry)),
-            search: SearchBugs::new(registry, default_tracker),
+            search: SearchBugs::new(registry, default_tracker)
+                .with_annotations(Arc::clone(&annotations)),
+            annotations,
         }
     }
 
@@ -138,6 +201,18 @@ impl App {
                     self.search.execute(&input).await
                 },
             },
+            Command::SearchQuery {
+                id,
+                query,
+                bypass_cache,
+            } => Event::SearchDone {
+                id,
+                result: if bypass_cache {
+                    self.search.execute_query_fresh(&query).await
+                } else {
+                    self.search.execute_query(&query).await
+                },
+            },
             Command::OpenBug {
                 id,
                 bug_id,
@@ -150,6 +225,12 @@ impl App {
                     self.get_bug.execute(&bug_id).await.map(Box::new)
                 },
             },
+            Command::LoadRecentSearches { id, limit } => {
+                Event::RecentSearchesLoaded {
+                    id,
+                    result: self.annotations.recent_searches(limit).await,
+                }
+            }
         }
     }
 }

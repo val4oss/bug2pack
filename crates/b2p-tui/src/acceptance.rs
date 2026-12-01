@@ -9,10 +9,12 @@
 //! random key sequences.
 
 use b2p_app::AppError;
+use b2p_app::domain::{Role, SavedSearch, SearchQuery};
 use b2p_fake::FakeBugTracker;
 use ratatui::crossterm::event::KeyCode;
 
-use crate::model::{Model, Screen};
+use crate::Settings;
+use crate::model::{Model, Screen, SearchFocus};
 use crate::testing::{
     check_invariants, drive, drive_with, press, render, test_app_with, typing,
 };
@@ -114,6 +116,94 @@ async fn refresh_key_triggers_fresh_fetch() {
         }),
         "r key on details should trigger open_bug_fresh"
     );
+}
+
+#[tokio::test]
+async fn saved_searches_run_and_filter_roles() {
+    let settings = Settings {
+        mock: true,
+        anonymous: false,
+        saved_searches: vec![
+            SavedSearch::new(
+                "Assigned to me",
+                SearchQuery::Role {
+                    role: Role::Assignee,
+                    email: "alice@example.com".into(),
+                },
+            ),
+            SavedSearch::new(
+                "Needinfo on me",
+                SearchQuery::Role {
+                    role: Role::Needinfo,
+                    email: "alice@example.com".into(),
+                },
+            ),
+        ],
+    };
+    let mut model = Model::with_settings(settings);
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Saved);
+    assert_eq!(model.search.saved_selected, 0);
+
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(results.rows().all(|h| h.roles.contains(&Role::Assignee)));
+}
+
+#[tokio::test]
+async fn recent_searches_run_from_panel() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(model.search.recent, vec!["curl"]);
+
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Recent);
+
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+    assert!(screen(&model, 120, 30).contains("Bugs (4)"));
+}
+
+#[tokio::test]
+async fn tab_and_backtab_navigate_between_panels() {
+    let settings = Settings {
+        mock: true,
+        anonymous: false,
+        saved_searches: vec![SavedSearch::new(
+            "Assigned to me",
+            SearchQuery::Role {
+                role: Role::Assignee,
+                email: "alice@example.com".into(),
+            },
+        )],
+    };
+    let mut model = Model::with_settings(settings);
+    model.search.recent = vec!["curl".into()];
+
+    assert_eq!(model.search.focus, SearchFocus::Input);
+
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Saved);
+
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Recent);
+
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Input);
+
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Recent);
+
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Saved);
+
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Input);
 }
 
 #[tokio::test]

@@ -1,15 +1,24 @@
 //! [`SearchQuery`] and [`SavedSearch`].
 
-use crate::{BugId, Tracker};
+use serde::{Deserialize, Serialize};
+
+use crate::{BugId, Role, Tracker};
 
 /// What the search box input means, detected automatically.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SearchQuery {
     /// A Bug ID: opens that Bug directly.
     BugId(BugId),
     /// An email: Bugs where the person is assignee, reporter, in CC or has
     /// a Needinfo Request.
     Email(String),
+    /// Bugs where the person has a specific Role (e.g. built-in searches).
+    Role {
+        /// The role required.
+        role: Role,
+        /// The email address.
+        email: String,
+    },
     /// Anything else: full-text search on the summary.
     Keywords(String),
 }
@@ -36,12 +45,23 @@ impl SearchQuery {
 }
 
 /// A named query sent to a Bug Tracker; it decides which Bugs are fetched.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedSearch {
     /// Name shown to the Maintainer; Groups refer to it.
     pub name: String,
     /// The query.
     pub query: SearchQuery,
+}
+
+impl SavedSearch {
+    /// Create a new [`SavedSearch`].
+    #[must_use]
+    pub fn new(name: impl Into<String>, query: SearchQuery) -> Self {
+        Self {
+            name: name.into(),
+            query,
+        }
+    }
 }
 
 #[cfg(test)]

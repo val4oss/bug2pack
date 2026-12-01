@@ -104,6 +104,14 @@ impl TextInput {
         self.cursor = 0;
     }
 
+    /// Replace all content with `text` and place the cursor at the end.
+    pub fn set_text(&mut self, text: &str) {
+        self.clear();
+        for c in text.chars() {
+            self.insert(c);
+        }
+    }
+
     /// Byte index of the character before the cursor, if any.
     fn previous_boundary(&self) -> Option<usize> {
         self.text[..self.cursor]

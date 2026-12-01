@@ -3,8 +3,11 @@
 use std::sync::Arc;
 
 use b2p_domain::{Bug, BugId, SearchQuery, Tracker};
+use jiff::Timestamp;
 
-use crate::{AppError, SearchHit, TrackerQuery, TrackerRegistry};
+use crate::{
+    AnnotationStore, AppError, SearchHit, TrackerQuery, TrackerRegistry,
+};
 
 /// Fetch one Bug from the Bug Tracker its Bug ID names.
 #[derive(Clone)]
@@ -64,6 +67,7 @@ pub struct SearchBugs {
     registry: Arc<TrackerRegistry>,
     get_bug: GetBug,
     default_tracker: Tracker,
+    annotations: Option<Arc<dyn AnnotationStore>>,
 }
 
 impl SearchBugs {
@@ -78,7 +82,18 @@ impl SearchBugs {
             get_bug: GetBug::new(Arc::clone(&registry)),
             registry,
             default_tracker,
+            annotations: None,
         }
+    }
+
+    /// Attach an [`AnnotationStore`] to record typed searches.
+    #[must_use]
+    pub fn with_annotations(
+        mut self,
+        annotations: Arc<dyn AnnotationStore>,
+    ) -> Self {
+        self.annotations = Some(annotations);
+        self
     }
 
     /// Classify `input` and run the matching search.
@@ -93,7 +108,11 @@ impl SearchBugs {
         &self,
         input: &str,
     ) -> Result<SearchOutcome, AppError> {
-        self.execute_internal(input, false).await
+        let outcome = self.execute_internal(input, false).await?;
+        if let Some(store) = &self.annotations {
+            let _ = store.record_search(input, Timestamp::now()).await;
+        }
+        Ok(outcome)
     }
 
     /// Classify `input` and run the matching search, bypassing any cache.
@@ -105,7 +124,35 @@ impl SearchBugs {
         &self,
         input: &str,
     ) -> Result<SearchOutcome, AppError> {
-        self.execute_internal(input, true).await
+        let outcome = self.execute_internal(input, true).await?;
+        if let Some(store) = &self.annotations {
+            let _ = store.record_search(input, Timestamp::now()).await;
+        }
+        Ok(outcome)
+    }
+
+    /// Run a structured [`SearchQuery`].
+    ///
+    /// # Errors
+    ///
+    /// Same as [`SearchBugs::execute`].
+    pub async fn execute_query(
+        &self,
+        query: &SearchQuery,
+    ) -> Result<SearchOutcome, AppError> {
+        self.execute_query_internal(query, false).await
+    }
+
+    /// Run a structured [`SearchQuery`], bypassing any cache.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`SearchBugs::execute`].
+    pub async fn execute_query_fresh(
+        &self,
+        query: &SearchQuery,
+    ) -> Result<SearchOutcome, AppError> {
+        self.execute_query_internal(query, true).await
     }
 
     async fn execute_internal(
@@ -117,19 +164,43 @@ impl SearchBugs {
             .ok_or_else(|| {
                 AppError::InvalidInput("the search is empty".into())
             })?;
-        let query = match query {
+        self.execute_query_internal(&query, fresh).await
+    }
+
+    async fn execute_query_internal(
+        &self,
+        query: &SearchQuery,
+        fresh: bool,
+    ) -> Result<SearchOutcome, AppError> {
+        match query {
             SearchQuery::BugId(id) => {
                 let bug = if fresh {
-                    self.get_bug.execute_fresh(&id).await?
+                    self.get_bug.execute_fresh(id).await?
                 } else {
-                    self.get_bug.execute(&id).await?
+                    self.get_bug.execute(id).await?
                 };
-                return Ok(SearchOutcome::Bug(Box::new(bug)));
+                Ok(SearchOutcome::Bug(Box::new(bug)))
             }
-            SearchQuery::Email(email) => TrackerQuery::Email(email),
-            SearchQuery::Keywords(words) => TrackerQuery::Keywords(words),
-        };
-        self.fan_out(&query, fresh).await
+            SearchQuery::Email(email) => {
+                let tq = TrackerQuery::Email(email.clone());
+                self.fan_out(&tq, fresh).await
+            }
+            SearchQuery::Role { role, email } => {
+                let tq = TrackerQuery::Email(email.clone());
+                let outcome = self.fan_out(&tq, fresh).await?;
+                match outcome {
+                    SearchOutcome::Hits(mut found) => {
+                        found.hits.retain(|hit| hit.roles.contains(role));
+                        Ok(SearchOutcome::Hits(found))
+                    }
+                    other => Ok(other),
+                }
+            }
+            SearchQuery::Keywords(words) => {
+                let tq = TrackerQuery::Keywords(words.clone());
+                self.fan_out(&tq, fresh).await
+            }
+        }
     }
 
     /// Ask every Bug Tracker and merge the answers.

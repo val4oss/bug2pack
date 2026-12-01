@@ -28,7 +28,8 @@ pub(crate) fn test_app() -> App {
 pub(crate) fn test_app_with(tracker: FakeBugTracker) -> App {
     let registry =
         TrackerRegistry::new().with(Tracker::Bugzilla, Arc::new(tracker));
-    App::new(Arc::new(registry), Tracker::Bugzilla)
+    let annotations = Arc::new(b2p_fake::InMemoryAnnotationStore::new());
+    App::new(Arc::new(registry), annotations, Tracker::Bugzilla)
 }
 
 /// [`test_app`] running behind a handle. Must be called inside a Tokio

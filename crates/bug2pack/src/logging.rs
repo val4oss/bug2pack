@@ -172,7 +172,11 @@ mod tests {
             "Configured key is [REDACTED] for tracker"
         );
 
-        let raw = "Sending request to https://bugzilla/rest/bug?api_key=query_secret with header X-BUGZILLA-API-KEY: other_secret";
+        let raw = concat!(
+            "Sending request to https://bugzilla/rest/bug?",
+            "api_key=query_secret with header ",
+            "X-BUGZILLA-API-KEY: other_secret"
+        );
         let redacted = redact_text(raw, &secrets);
 
         assert!(!redacted.contains("query_secret"));

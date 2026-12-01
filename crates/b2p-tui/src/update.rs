@@ -10,7 +10,9 @@ use ratatui::crossterm::event::{
 
 use crate::input::TextInput;
 use crate::keymap::Action;
-use crate::model::{DetailsState, HelpState, Model, Notice, Screen};
+use crate::model::{
+    DetailsState, HelpState, Model, Notice, Screen, SearchFocus,
+};
 use crate::results::{Panel, ResultsState};
 
 /// Something that happened: input from the terminal or an answer from the
@@ -56,28 +58,125 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
 }
 
-/// Keys on the search screen. The box always has the focus, so printable
-/// keys are typed (`q` types a `q`); only then do editing keys and, last,
-/// the key bindings apply.
+/// Keys on the search screen. Dispatches based on which panel has focus.
 fn on_search_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match model.search.focus {
+        SearchFocus::Input => on_search_input_key(model, key),
+        SearchFocus::Saved => on_search_saved_key(model, key),
+        SearchFocus::Recent => on_search_recent_key(model, key),
+    }
+}
+
+fn on_search_input_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
-    let input = &mut model.search.input;
     match key.code {
-        KeyCode::Char(c) if !ctrl && !alt => input.insert(c),
-        KeyCode::Char('u') if ctrl => input.clear(),
-        KeyCode::Char('a') if ctrl => input.home(),
-        KeyCode::Char('e') if ctrl => input.end(),
-        KeyCode::Left => input.left(),
-        KeyCode::Right => input.right(),
-        KeyCode::Home => input.home(),
-        KeyCode::End => input.end(),
-        KeyCode::Backspace => input.backspace(),
-        KeyCode::Delete => input.delete(),
+        KeyCode::Tab => {
+            if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            } else if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            }
+        }
+        KeyCode::BackTab => {
+            if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            } else if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            }
+        }
+        KeyCode::Down if model.search.input.text().is_empty() => {
+            if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            } else if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            }
+        }
+        KeyCode::Char(c) if !ctrl && !alt => model.search.input.insert(c),
+        KeyCode::Char('u') if ctrl => model.search.input.clear(),
+        KeyCode::Char('a') if ctrl => model.search.input.home(),
+        KeyCode::Char('e') if ctrl => model.search.input.end(),
+        KeyCode::Left => model.search.input.left(),
+        KeyCode::Right => model.search.input.right(),
+        KeyCode::Home => model.search.input.home(),
+        KeyCode::End => model.search.input.end(),
+        KeyCode::Backspace => model.search.input.backspace(),
+        KeyCode::Delete => model.search.input.delete(),
         _ => match model.keymap.action(key) {
             Some(Action::Quit) => model.should_quit = true,
             Some(Action::Back) => model.back(),
             Some(Action::Open) => return submit_search(model),
+            Some(Action::Help) => open_help(model),
+            _ => {}
+        },
+    }
+    Vec::new()
+}
+
+fn on_search_saved_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Tab => {
+            if !model.search.recent.is_empty() {
+                model.search.focus = SearchFocus::Recent;
+            } else {
+                model.search.focus = SearchFocus::Input;
+            }
+        }
+        KeyCode::BackTab | KeyCode::Esc => {
+            model.search.focus = SearchFocus::Input;
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            if model.search.saved_selected > 0 {
+                model.search.saved_selected -= 1;
+            }
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if model.search.saved_selected + 1 < model.search.saved.len() {
+                model.search.saved_selected += 1;
+            }
+        }
+        KeyCode::Enter => return submit_saved_search(model),
+        _ => match model.keymap.action(key) {
+            Some(Action::Quit) => model.should_quit = true,
+            Some(Action::Back) => model.search.focus = SearchFocus::Input,
+            Some(Action::Open) => return submit_saved_search(model),
+            Some(Action::Help) => open_help(model),
+            _ => {}
+        },
+    }
+    Vec::new()
+}
+
+fn on_search_recent_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Tab => {
+            model.search.focus = SearchFocus::Input;
+        }
+        KeyCode::BackTab => {
+            if !model.search.saved.is_empty() {
+                model.search.focus = SearchFocus::Saved;
+            } else {
+                model.search.focus = SearchFocus::Input;
+            }
+        }
+        KeyCode::Esc => {
+            model.search.focus = SearchFocus::Input;
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            if model.search.recent_selected > 0 {
+                model.search.recent_selected -= 1;
+            }
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if model.search.recent_selected + 1 < model.search.recent.len() {
+                model.search.recent_selected += 1;
+            }
+        }
+        KeyCode::Enter => return submit_recent_search(model),
+        _ => match model.keymap.action(key) {
+            Some(Action::Quit) => model.should_quit = true,
+            Some(Action::Back) => model.search.focus = SearchFocus::Input,
+            Some(Action::Open) => return submit_recent_search(model),
             Some(Action::Help) => open_help(model),
             _ => {}
         },
@@ -143,16 +242,19 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
         }
         Action::Refresh => {
+            let hit_id = results.selected_hit().map(|h| h.bug.id.clone());
+            let id = model.next_request_id();
+            model.search.pending = Some(id);
+            if let Some(hit_id) = hit_id {
+                model.bugs.remove(&hit_id);
+                model.failed.remove(&hit_id);
+            }
             let text = model.search.input.text().trim().to_owned();
             if !text.is_empty() {
-                let hit_id = results.selected_hit().map(|h| h.bug.id.clone());
-                let id = model.next_request_id();
-                model.search.pending = Some(id);
-                if let Some(hit_id) = hit_id {
-                    model.bugs.remove(&hit_id);
-                    model.failed.remove(&hit_id);
-                }
                 return vec![Command::search_fresh(id, text)];
+            }
+            if let Some(query) = &model.search.last_query {
+                return vec![Command::search_query_fresh(id, query.clone())];
             }
         }
         _ => {}
@@ -348,15 +450,44 @@ fn request_details(model: &mut Model) -> Vec<Command> {
 /// Send the search box content to the application.
 fn submit_search(model: &mut Model) -> Vec<Command> {
     let text = model.search.input.text().trim().to_owned();
-    if SearchQuery::classify(&text, model.default_tracker).is_none() {
+    let Some(query) = SearchQuery::classify(&text, model.default_tracker)
+    else {
         model.notice =
             Some(Notice::info("Type a Bug ID, an email or keywords first"));
         return Vec::new();
-    }
-    // A new request replaces a pending one: the old answer will be ignored.
+    };
+    model.search.last_query = Some(query);
     let id = model.next_request_id();
     model.search.pending = Some(id);
     vec![Command::search(id, text)]
+}
+
+/// Run the currently selected Saved Search.
+fn submit_saved_search(model: &mut Model) -> Vec<Command> {
+    let Some(saved) =
+        model.search.saved.get(model.search.saved_selected).cloned()
+    else {
+        return Vec::new();
+    };
+    model.search.last_query = Some(saved.query.clone());
+    let id = model.next_request_id();
+    model.search.pending = Some(id);
+    vec![Command::search_query(id, saved.query)]
+}
+
+/// Run the currently selected recent search.
+fn submit_recent_search(model: &mut Model) -> Vec<Command> {
+    let Some(query_str) = model
+        .search
+        .recent
+        .get(model.search.recent_selected)
+        .cloned()
+    else {
+        return Vec::new();
+    };
+    model.search.input.set_text(&query_str);
+    model.search.focus = SearchFocus::Input;
+    submit_search(model)
 }
 
 fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
@@ -366,6 +497,12 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 return Vec::new(); // superseded by a newer search
             }
             model.search.pending = None;
+            let query_text = model.search.input.text().trim().to_owned();
+            if !query_text.is_empty() {
+                model.search.recent.retain(|q| q != &query_text);
+                model.search.recent.insert(0, query_text);
+                model.search.recent.truncate(10);
+            }
             match result {
                 Ok(outcome) => {
                     if let SearchOutcome::Hits(ref hits) = outcome {
@@ -379,6 +516,12 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     Vec::new()
                 }
             }
+        }
+        Event::RecentSearchesLoaded { result, .. } => {
+            if let Ok(recent) = result {
+                model.search.recent = recent;
+            }
+            Vec::new()
         }
         Event::BugLoaded { id, result } => {
             // An answer to a request we no longer track is ignored.

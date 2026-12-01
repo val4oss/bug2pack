@@ -60,6 +60,18 @@ impl Notice {
     }
 }
 
+/// Which panel has focus on the search screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchFocus {
+    /// The search text input box.
+    #[default]
+    Input,
+    /// The saved searches panel.
+    Saved,
+    /// The recent searches panel.
+    Recent,
+}
+
 /// State of the search screen.
 #[derive(Debug, Clone, Default)]
 pub struct SearchState {
@@ -70,6 +82,18 @@ pub struct SearchState {
     pub pending: Option<RequestId>,
     /// The outcome of the last finished search, for the list view.
     pub last: Option<SearchOutcome>,
+    /// The last executed query, for refreshing.
+    pub last_query: Option<b2p_app::domain::SearchQuery>,
+    /// Which panel currently has keyboard focus.
+    pub focus: SearchFocus,
+    /// Configured and built-in Saved Searches.
+    pub saved: Vec<b2p_app::domain::SavedSearch>,
+    /// Selected index in `saved`.
+    pub saved_selected: usize,
+    /// Most recent searches loaded from storage.
+    pub recent: Vec<String>,
+    /// Selected index in `recent`.
+    pub recent_selected: usize,
 }
 
 /// The Bug shown on the details screen.
@@ -100,12 +124,14 @@ impl DetailsState {
 }
 
 /// What the TUI is told when it starts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
     /// Running on fake data (`b2p --mock`): the status bar says so.
     pub mock: bool,
     /// Running without an API key: the status bar shows a read-only banner.
     pub anonymous: bool,
+    /// Available Saved Searches.
+    pub saved_searches: Vec<b2p_app::domain::SavedSearch>,
 }
 
 /// The help overlay, while it is open.
@@ -183,11 +209,13 @@ impl Model {
     /// The state at startup for the given settings.
     #[must_use]
     pub fn with_settings(settings: Settings) -> Self {
-        Self {
+        let mut model = Self {
             mock: settings.mock,
             anonymous: settings.anonymous,
             ..Self::new()
-        }
+        };
+        model.search.saved = settings.saved_searches;
+        model
     }
 
     /// Is an answer awaited? The spinner turns, and the event loop wakes up

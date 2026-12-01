@@ -48,6 +48,21 @@ package_ttl = 3600 # 1 hour
 
 Press `r` in the TUI to manually refresh the current view from upstream.
 
+### Saved Searches
+
+Configure custom Saved Searches in `config.toml`:
+
+```toml
+[[saved_search]]
+name = "Core packages"
+query = "curl openssh"
+```
+
+When `email` is configured (or via `B2P_EMAIL`), built-in searches
+(*Assigned to me*, *Needinfo on me*, *Reported by me*, *CC'd*) appear
+automatically at the top of the search view. Use `Tab` / `Shift-Tab` to
+navigate between the search input, Saved Searches, and Recent searches.
+
 ## Documentation
 
 - [Technical Design Document](docs/TDD.md)

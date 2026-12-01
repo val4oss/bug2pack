@@ -32,6 +32,7 @@ tracing-appender = "0.2"
 # TLS is enabled by the adapter that needs it; tests talk to a local mock.
 reqwest = { version = "0.13", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

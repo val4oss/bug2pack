@@ -151,6 +151,7 @@ mod tests {
         let model = Model::with_settings(Settings {
             mock: true,
             anonymous: false,
+            ..Default::default()
         });
         let row = last_row(&model, 100);
         assert!(row.ends_with(" MOCK  F1 help"), "{row:?}");
@@ -168,6 +169,7 @@ mod tests {
         let model = Model::with_settings(Settings {
             mock: false,
             anonymous: true,
+            ..Default::default()
         });
         let row = last_row(&model, 100);
         assert!(row.ends_with(" READ-ONLY  F1 help"), "{row:?}");
@@ -183,6 +185,7 @@ mod tests {
         let model = Model::with_settings(Settings {
             mock: true,
             anonymous: false,
+            ..Default::default()
         });
         // 24 columns for the left plus 14 for the right.
         assert!(last_row(&model, 38).ends_with("F1 help"));
@@ -273,6 +276,7 @@ mod tests {
         let model = Model::with_settings(Settings {
             mock: true,
             anonymous: false,
+            ..Default::default()
         });
         let right = right_line(&model).width();
         for screen in [Screen::Search, Screen::Results, Screen::Details] {

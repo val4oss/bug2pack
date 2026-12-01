@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use b2p_app::domain::{Role, SavedSearch, SearchQuery, Tracker};
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +25,18 @@ pub struct Config {
     /// Cache settings.
     #[serde(default)]
     pub cache: CacheConfig,
+    /// Saved Searches defined by the user.
+    #[serde(default)]
+    pub saved_search: Vec<SavedSearchConfig>,
+}
+
+/// A saved search entry in `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SavedSearchConfig {
+    /// Name shown to the Maintainer.
+    pub name: String,
+    /// The query string.
+    pub query: String,
 }
 
 /// Cache settings in `config.toml`.
@@ -75,6 +88,10 @@ pub struct ResolvedConfig {
     pub cache_policy: b2p_app::CachePolicy,
     /// Path to cache.db.
     pub cache_path: PathBuf,
+    /// Path to annotations.db.
+    pub annotations_path: PathBuf,
+    /// Saved Searches (built-ins + user configured).
+    pub saved_searches: Vec<SavedSearch>,
 }
 
 impl ResolvedConfig {
@@ -111,6 +128,19 @@ pub fn cache_dir(
     let base = match xdg {
         Some(dir) => dir,
         None => PathBuf::from(home?).join(".cache"),
+    };
+    Some(base.join("b2p"))
+}
+
+/// The directory holding precious data (annotations, recent searches).
+pub fn data_dir(
+    xdg_data_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    let xdg = xdg_data_home.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = match xdg {
+        Some(dir) => dir,
+        None => PathBuf::from(home?).join(".local").join("share"),
     };
     Some(base.join("b2p"))
 }
@@ -170,12 +200,58 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("cache.db");
 
+    let annotations_path =
+        data_dir(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("annotations.db");
+
+    let mut saved_searches = Vec::new();
+    if let Some(ref user_email) = email {
+        saved_searches.push(SavedSearch::new(
+            "Assigned to me",
+            SearchQuery::Role {
+                role: Role::Assignee,
+                email: user_email.clone(),
+            },
+        ));
+        saved_searches.push(SavedSearch::new(
+            "Needinfo on me",
+            SearchQuery::Role {
+                role: Role::Needinfo,
+                email: user_email.clone(),
+            },
+        ));
+        saved_searches.push(SavedSearch::new(
+            "Reported by me",
+            SearchQuery::Role {
+                role: Role::Reporter,
+                email: user_email.clone(),
+            },
+        ));
+        saved_searches.push(SavedSearch::new(
+            "CC'd",
+            SearchQuery::Role {
+                role: Role::Cc,
+                email: user_email.clone(),
+            },
+        ));
+    }
+
+    for s in config.saved_search {
+        if let Some(query) = SearchQuery::classify(&s.query, Tracker::Bugzilla)
+        {
+            saved_searches.push(SavedSearch::new(s.name, query));
+        }
+    }
+
     Ok(ResolvedConfig {
         email,
         bz_api_key,
         bz_url: bz_cfg.url,
         cache_policy,
         cache_path,
+        annotations_path,
+        saved_searches,
     })
 }
 
@@ -195,7 +271,8 @@ fn check_permissions(path: &Path) {
         let mode = meta.permissions().mode();
         if mode & 0o077 != 0 {
             tracing::warn!(
-                "config file {} is readable by others ({:04o}); consider `chmod 600`",
+                "config file {} is readable by others ({:04o}); \
+                 consider `chmod 600`",
                 path.display(),
                 mode & 0o777
             );
@@ -277,6 +354,55 @@ mod tests {
             cfg.cache_policy.build_ttl,
             std::time::Duration::from_secs(1200)
         );
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn data_dir_respects_xdg() {
+        assert_eq!(
+            data_dir(os("/data"), os("/home/user")),
+            Some(PathBuf::from("/data/b2p"))
+        );
+        assert_eq!(
+            data_dir(None, os("/home/user")),
+            Some(PathBuf::from("/home/user/.local/share/b2p"))
+        );
+    }
+
+    #[test]
+    fn built_in_saved_searches_appear_with_email() {
+        let toml_str = r#"
+            email = "dev@example.com"
+            [[saved_search]]
+            name = "custom kernel"
+            query = "kernel"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_saved_search.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.saved_searches.len(), 5);
+        assert_eq!(cfg.saved_searches[0].name, "Assigned to me");
+        assert_eq!(cfg.saved_searches[1].name, "Needinfo on me");
+        assert_eq!(cfg.saved_searches[2].name, "Reported by me");
+        assert_eq!(cfg.saved_searches[3].name, "CC'd");
+        assert_eq!(cfg.saved_searches[4].name, "custom kernel");
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn built_in_saved_searches_omitted_without_email() {
+        let toml_str = r#"
+            [[saved_search]]
+            name = "custom query"
+            query = "crash"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_no_email_saved.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.saved_searches.len(), 1);
+        assert_eq!(cfg.saved_searches[0].name, "custom query");
         let _ = std::fs::remove_file(tmp);
     }
 }

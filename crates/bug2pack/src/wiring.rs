@@ -4,10 +4,12 @@
 use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
-use b2p_app::{App, Cache, CachingBugTracker, TrackerRegistry};
+use b2p_app::{
+    AnnotationStore, App, Cache, CachingBugTracker, TrackerRegistry,
+};
 use b2p_bugzilla::BugzillaAdapter;
-use b2p_fake::{FakeBugTracker, InMemoryCache};
-use b2p_store::SqliteCache;
+use b2p_fake::{FakeBugTracker, InMemoryAnnotationStore, InMemoryCache};
+use b2p_store::{SqliteAnnotationStore, SqliteCache};
 use color_eyre::eyre::Result;
 
 use crate::config::ResolvedConfig;
@@ -22,6 +24,12 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         Arc::new(InMemoryCache::new())
     } else {
         Arc::new(SqliteCache::open(&config.cache_path)?)
+    };
+
+    let annotations: Arc<dyn AnnotationStore> = if mock {
+        Arc::new(InMemoryAnnotationStore::new())
+    } else {
+        Arc::new(SqliteAnnotationStore::open(&config.annotations_path)?)
     };
 
     let registry = if mock {
@@ -46,7 +54,7 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     };
-    Ok(App::new(Arc::new(registry), DEFAULT_TRACKER))
+    Ok(App::new(Arc::new(registry), annotations, DEFAULT_TRACKER))
 }
 
 #[cfg(test)]
@@ -60,6 +68,9 @@ mod tests {
             bz_url: None,
             cache_policy: b2p_app::CachePolicy::default(),
             cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
+            annotations_path: std::env::temp_dir()
+                .join("b2p_test_wiring_ann.db"),
+            saved_searches: Vec::new(),
         }
     }
 

@@ -48,6 +48,7 @@ fn main() -> Result<()> {
         b2p_tui::Settings {
             mock: cli.mock,
             anonymous: cfg.is_anonymous(),
+            saved_searches: cfg.saved_searches,
         },
     )?;
     tracing::info!("b2p stopped");

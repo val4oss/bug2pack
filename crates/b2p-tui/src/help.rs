@@ -103,6 +103,8 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
             [
                 fixed("type", "A Bug ID, an email or keywords"),
                 bound_in_box(k, &[Open], "Run the search"),
+                fixed("Tab / Shift-Tab", "Switch panel (Input, Saved, Recent)"),
+                fixed("j/↓, k/↑", "Select Saved / Recent search"),
                 fixed("Ctrl-U", "Clear the box"),
                 fixed("Ctrl-A, Ctrl-E", "Start, end of the line"),
                 fixed("←/→, Home, End", "Move the cursor"),
