@@ -13,7 +13,9 @@ use b2p_app::domain::{
     Role, RoleFilter, SavedSearch, SearchQuery, StatusFilter,
 };
 use b2p_fake::FakeBugTracker;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::Settings;
 use crate::model::{Model, Screen, SearchFocus};
@@ -783,4 +785,120 @@ async fn nothing_hostile_reaches_a_terminal_cell_on_any_screen() {
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     drive_with(&app, &mut model, [Msg::Key(ctrl_c)]).await;
     assert!(model.should_quit);
+}
+
+fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Msg {
+    Msg::Mouse(MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+/// Draw, so that the regions exist, then press at `from`, drag to `to`, and
+/// release; draw again and return what was copied.
+fn select(
+    model: &mut Model,
+    size: (u16, u16),
+    from: (u16, u16),
+    to: (u16, u16),
+) -> Option<(String, String)> {
+    screen(model, size.0, size.1);
+    let left = MouseButton::Left;
+    update(model, mouse(MouseEventKind::Down(left), from.0, from.1));
+    update(model, mouse(MouseEventKind::Drag(left), to.0, to.1));
+    update(model, mouse(MouseEventKind::Up(left), to.0, to.1));
+    screen(model, size.0, size.1);
+    model.take_copied()
+}
+
+#[tokio::test]
+async fn a_selection_in_recent_searches_stays_in_that_box() {
+    let mut model = Model::new();
+    let query = SearchQuery::Keywords("alice".into());
+    model.search.saved = vec![SavedSearch::new("Mine", query)];
+    model.search.recent = vec!["curl".into(), "crash".into()];
+    let text = screen(&model, 100, 40);
+    let row = |needle: &str| {
+        let y = text.lines().position(|l| l.contains(needle)).unwrap();
+        u16::try_from(y).unwrap()
+    };
+    let (first, second) = (row("1. curl"), row("2. crash"));
+
+    // From the recent box, dragged far left over the saved box and down
+    // past the end of the screen.
+    let copied = select(&mut model, (100, 40), (52, first), (0, 39));
+
+    let (label, text) = copied.unwrap();
+    assert_eq!(label, "Recent Searches");
+    assert!(text.contains("curl") && text.contains("crash"));
+    assert!(!text.contains("Mine") && !text.contains("Saved"));
+    assert!(!text.contains('│') && !text.contains('╭'));
+    assert!(second > first);
+}
+
+#[tokio::test]
+async fn each_part_of_a_bug_is_selected_on_its_own() {
+    let mut model = searched("bsc#1000001").await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    let whole = screen(&model, 100, 60);
+    let line = |needle: &str| {
+        let y = whole.lines().position(|l| l.contains(needle)).unwrap();
+        u16::try_from(y).unwrap()
+    };
+    let fields = select(&mut model, (100, 60), (2, 3), (99, 4)).unwrap();
+    assert_eq!(fields.0, "Bug fields");
+    assert!(!fields.1.contains("Comments ("));
+
+    let y = line("#1 ");
+    let comment = select(&mut model, (100, 60), (2, y), (99, y + 1)).unwrap();
+    assert_eq!(comment.0, "Comment #1");
+    assert!(!comment.1.contains("#2 "));
+    assert!(!comment.1.contains("Comments ("));
+}
+
+#[tokio::test]
+async fn a_click_without_a_drag_selects_and_copies_nothing() {
+    let mut model = Model::new();
+    model.search.recent = vec!["curl".into()];
+    assert!(select(&mut model, (100, 40), (52, 20), (52, 20)).is_none());
+    assert!(model.selection.is_none());
+}
+
+#[tokio::test]
+async fn a_key_press_clears_the_selection() {
+    let mut model = Model::new();
+    model.search.recent = vec!["curl".into()];
+    select(&mut model, (100, 40), (52, 20), (60, 21));
+    assert!(model.selection.is_some());
+    update(&mut model, press(KeyCode::Char('x')));
+    assert!(model.selection.is_none());
+}
+
+#[tokio::test]
+async fn leftover_filters_do_not_hide_the_bugs_of_other_searches() {
+    let mut model = Model::new();
+    model.search.role_filter = RoleFilter::Role(Role::Reporter);
+    model.search.status_filter = StatusFilter::Closed;
+
+    // Keywords have no Role, and a Saved Search brings its own query.
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert!(model.results.as_ref().is_some_and(|r| !r.is_empty()));
+    drive(&mut model, [esc()]).await;
+
+    model.search.saved = vec![SavedSearch::new(
+        "Alice",
+        SearchQuery::Email("alice@example.com".into()),
+    )];
+    model.search.focus = SearchFocus::Saved;
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+    assert!(model.results.as_ref().is_some_and(|r| !r.is_empty()));
+    // A Saved Search is not a Recent Search.
+    assert!(
+        !model.search.recent.contains(&"curl (closed)".to_owned())
+            || model.search.recent.len() == 1
+    );
 }

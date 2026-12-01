@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{INFO, PRIMARY, UNFOCUSED, logo, panel};
-use crate::model::{Model, SearchFocus};
+use crate::model::{Model, SearchFocus, Zone};
 
 /// Colour of the Role selector (not PRIMARY green, not INFO cyan).
 pub(crate) const ROLE_COLOR: Color = Color::Magenta;
@@ -61,7 +61,7 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     render_input(model, frame, input);
     frame.render_widget(detection_line(model), detection);
     render_options(model, frame, options, show_role);
-    render_examples(frame, examples);
+    render_examples(model, frame, examples);
     render_lists(model, frame, lists);
 }
 
@@ -156,6 +156,7 @@ fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
     let block = panel("Search", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    model.register(inner, "Search", Zone::Plain);
 
     let split = Layout::horizontal([
         Constraint::Length(PROMPT_WIDTH),
@@ -212,7 +213,7 @@ fn detection_line(model: &Model) -> Line<'static> {
     Line::from(format!("  {kind}")).style(Style::new().fg(INFO))
 }
 
-fn render_examples(frame: &mut Frame, area: Rect) {
+fn render_examples(model: &Model, frame: &mut Frame, area: Rect) {
     let lines: Vec<Line> = EXAMPLES
         .iter()
         .map(|(example, meaning)| {
@@ -220,6 +221,7 @@ fn render_examples(frame: &mut Frame, area: Rect) {
         })
         .collect();
     let block = panel("Syntax", false);
+    model.register(block.inner(area), "Syntax", Zone::Plain);
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -244,6 +246,7 @@ fn render_recent(model: &Model, frame: &mut Frame, area: Rect) {
     let block = panel("Recent Searches", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    model.register(inner, "Recent Searches", Zone::Plain);
 
     if model.search.recent.is_empty() {
         let empty = Line::from("  No recent searches yet")
@@ -313,6 +316,7 @@ fn render_saved(model: &Model, frame: &mut Frame, area: Rect) {
     let block = panel("Saved Searches", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    model.register(inner, "Saved Searches", Zone::Plain);
 
     if model.search.saved.is_empty() {
         let empty = Line::from("  No saved searches configured")

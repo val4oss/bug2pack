@@ -326,6 +326,17 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - A command palette to quickly access commands and actions within the TUI.
 - `:` is reserved for it from the start.
 
+### Mouse selection
+
+The TUI captures the mouse, so that a selection never spills over the
+neighbouring columns of a terminal line. Each draw records the boxes that can
+be selected: the search box, *Saved Searches*, *Recent Searches*, *Syntax*,
+the Bug list and, in the preview and the details, the fields, each Comment
+and the Activity. A drag starts in one of them and is clamped to it; on
+release the selected cells of the last draw are copied to the system
+clipboard with OSC 52. Any key press clears the selection, and the wheel
+scrolls the preview and the details.
+
 ### Tokens Keymap
 
 ![08-tokens-keymap](./img/08-tokens-keymap.png)

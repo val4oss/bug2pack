@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod acceptance;
 mod app;
+mod clipboard;
 #[cfg(test)]
 mod fuzz;
 mod help;
@@ -26,7 +27,7 @@ pub use input::TextInput;
 pub use keymap::{Action, Keymap};
 pub use model::{
     DetailsState, HelpState, Model, Notice, NoticeKind, Screen, SearchFocus,
-    SearchState, Settings,
+    SearchState, SelectionBounds, Settings, TextSelection, Zone,
 };
 pub use results::{Column, DisplayRow, Panel, ResultsState, Sort, SplitBy};
 pub use scroll::Scroller;

@@ -7,8 +7,8 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 use super::panel;
-use super::preview::bug_lines;
-use crate::model::Model;
+use super::preview::{bug_content, register_segments};
+use crate::model::{Model, Zone};
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(details) = model.details.as_ref() else {
@@ -32,16 +32,14 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         );
         lines.push(Line::default());
     }
-    lines.extend(bug_lines(
-        model,
-        &details.fallback,
-        &details.roles,
-        width,
-        true,
-    ));
+    let shift = lines.len();
+    let (rows, segments) =
+        bug_content(model, &details.fallback, &details.roles, width, true);
+    lines.extend(rows);
 
     let scroll = details.scroll.fit(lines.len(), inner.height);
     frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
+    register_segments(model, &segments, inner, scroll, shift, Zone::Details);
 }
 
 #[cfg(test)]

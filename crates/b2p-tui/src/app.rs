@@ -7,13 +7,17 @@ use std::time::Duration;
 use b2p_app::AppHandle;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
-use ratatui::crossterm::event::{self, Event as TermEvent};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event as TermEvent,
+};
+use ratatui::crossterm::execute;
 use thiserror::Error;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
 
-use crate::model::{Model, Settings};
+use crate::clipboard::osc52;
+use crate::model::{Model, Notice, Settings};
 use crate::update::{Msg, update};
 use crate::view::view;
 
@@ -47,9 +51,15 @@ pub fn run(
     let input = spawn_input_reader()?;
     let mut terminal =
         ratatui::try_init().map_err(|e| TuiError::Terminal(e.to_string()))?;
+    // Capture the mouse so that a selection stays inside its box.
+    if let Err(e) = execute!(io::stdout(), EnableMouseCapture) {
+        tracing::warn!(error = %e, "mouse capture not enabled");
+    }
     let mut model = Model::with_settings(settings);
     let result =
         runtime.block_on(event_loop(&mut terminal, input, handle, &mut model));
+    // Nothing to do if it fails: the terminal is being restored anyway.
+    let _ = execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }
@@ -60,6 +70,7 @@ pub fn run(
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableMouseCapture);
         ratatui::restore();
         previous(info);
     }));
@@ -96,6 +107,15 @@ fn spawn_input_reader() -> io::Result<mpsc::Receiver<io::Result<TermEvent>>> {
     Ok(rx)
 }
 
+/// Put `text` in the system clipboard.
+fn copy_to_clipboard(text: &str) {
+    use std::io::Write;
+    let mut out = io::stdout();
+    if let Err(e) = out.write_all(osc52(text).as_bytes()).and(out.flush()) {
+        tracing::warn!(error = %e, "clipboard not written");
+    }
+}
+
 /// The loop itself, generic over the backend and the input channel so that
 /// tests can drive it with a `TestBackend` and scripted events.
 pub(crate) async fn event_loop<B: Backend>(
@@ -120,10 +140,17 @@ pub(crate) async fn event_loop<B: Backend>(
             .draw(|frame| view(model, frame))
             .map_err(|e| TuiError::Terminal(e.to_string()))?;
 
+        if let Some((label, text)) = model.take_copied() {
+            copy_to_clipboard(&text);
+            model.notice = Some(Notice::info(format!("Copied {label}")));
+            continue;
+        }
+
         let msg = tokio::select! {
             event = input.recv() => match event {
                 Some(Ok(TermEvent::Key(key))) => Msg::Key(key),
-                // Resize, focus, mouse: nothing to do but redraw.
+                Some(Ok(TermEvent::Mouse(mouse))) => Msg::Mouse(mouse),
+                // Resize, focus: nothing to do but redraw.
                 Some(Ok(_)) => continue,
                 Some(Err(e)) => return Err(e.into()),
                 None => break,

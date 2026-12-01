@@ -1,9 +1,11 @@
 //! The state of the TUI (the Model of the Elm architecture).
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use b2p_app::domain::{Bug, BugId, Role, RoleFilter, StatusFilter, Tracker};
 use b2p_app::{RequestId, SearchOutcome};
+use ratatui::layout::Rect;
 
 use crate::input::TextInput;
 use crate::keymap::Keymap;
@@ -104,6 +106,11 @@ pub struct SearchState {
     pub role_filter: RoleFilter,
     /// Selected status filter.
     pub status_filter: StatusFilter,
+    /// The Status filter of the search under way: the one chosen when it
+    /// was sent, not the one chosen since. Saved Searches use none.
+    pub pending_status: StatusFilter,
+    /// What the search under way adds to the Recent Searches, if anything.
+    pub pending_record: Option<String>,
 }
 
 /// The Bug shown on the details screen.
@@ -146,6 +153,138 @@ pub struct Settings {
     pub search_default_role: Option<Role>,
 }
 
+/// A rectangular region on screen that constrains text selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectionBounds {
+    /// Column of the top-left cell.
+    pub x: u16,
+    /// Row of the top-left cell.
+    pub y: u16,
+    /// Width in columns.
+    pub width: u16,
+    /// Height in rows.
+    pub height: u16,
+}
+
+impl SelectionBounds {
+    /// Create new bounds.
+    #[must_use]
+    pub const fn new(x: u16, y: u16, width: u16, height: u16) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Whether the cell at `(col, row)` is within these bounds.
+    #[must_use]
+    pub const fn contains(&self, col: u16, row: u16) -> bool {
+        col >= self.x
+            && col < self.x.saturating_add(self.width)
+            && row >= self.y
+            && row < self.y.saturating_add(self.height)
+    }
+
+    /// Clamp a column to fall within these bounds.
+    #[must_use]
+    pub const fn clamp_col(&self, col: u16) -> u16 {
+        if col < self.x {
+            self.x
+        } else {
+            let max_x = self.x.saturating_add(self.width).saturating_sub(1);
+            if col > max_x { max_x } else { col }
+        }
+    }
+
+    /// Clamp a row to fall within these bounds.
+    #[must_use]
+    pub const fn clamp_row(&self, row: u16) -> u16 {
+        if row < self.y {
+            self.y
+        } else {
+            let max_y = self.y.saturating_add(self.height).saturating_sub(1);
+            if row > max_y { max_y } else { row }
+        }
+    }
+}
+
+/// An in-progress or completed text selection bounded to a specific region.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextSelection {
+    /// Bounding rectangle that constrains this selection.
+    pub bounds: SelectionBounds,
+    /// Anchor cell `(col, row)` where the mouse was pressed.
+    pub anchor: (u16, u16),
+    /// Current cell `(col, row)` dragged to.
+    pub current: (u16, u16),
+    /// Whether the user is actively dragging.
+    pub dragging: bool,
+    /// Name of the selected box or element (for status feedback).
+    pub label: String,
+}
+
+impl TextSelection {
+    /// Create a new selection starting at `(col, row)`.
+    #[must_use]
+    pub fn new(
+        bounds: SelectionBounds,
+        col: u16,
+        row: u16,
+        label: impl Into<String>,
+    ) -> Self {
+        let clamped = (bounds.clamp_col(col), bounds.clamp_row(row));
+        Self {
+            bounds,
+            anchor: clamped,
+            current: clamped,
+            dragging: true,
+            label: label.into(),
+        }
+    }
+
+    /// Return `(start, end)` ordered top-left to bottom-right.
+    #[must_use]
+    pub const fn ordered_points(&self) -> ((u16, u16), (u16, u16)) {
+        let (ax, ay) = self.anchor;
+        let (cx, cy) = self.current;
+        if ay < cy || (ay == cy && ax <= cx) {
+            ((ax, ay), (cx, cy))
+        } else {
+            ((cx, cy), (ax, ay))
+        }
+    }
+
+    /// Whether this selection covers more than a zero-character click.
+    #[must_use]
+    pub const fn has_range(&self) -> bool {
+        self.anchor.0 != self.current.0 || self.anchor.1 != self.current.1
+    }
+}
+
+/// What a [`Region`] scrolls with the mouse wheel, if anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// Not scrollable.
+    Plain,
+    /// Part of the preview panel.
+    Preview,
+    /// Part of the details screen.
+    Details,
+}
+
+/// A box or element the last draw made selectable with the mouse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Region {
+    /// Where it is on screen.
+    pub bounds: SelectionBounds,
+    /// Its name, for the notice after a copy.
+    pub label: String,
+    /// What the wheel scrolls over it.
+    pub zone: Zone,
+}
+
 /// The help overlay, while it is open.
 #[derive(Debug, Clone, Default)]
 pub struct HelpState {
@@ -168,6 +307,14 @@ pub struct Model {
     pub search: SearchState,
     /// The message in the bottom bar, if any.
     pub notice: Option<Notice>,
+    /// The active mouse text selection, if any.
+    pub selection: Option<TextSelection>,
+    /// The selectable regions of the last draw; the view fills them in.
+    regions: RefCell<Vec<Region>>,
+    /// Set when the selection is final: the next draw extracts its text.
+    copy_requested: Cell<bool>,
+    /// The text the last draw extracted, waiting for the event loop.
+    copied: RefCell<Option<(String, String)>>,
     /// The Bugs of the last search that found some.
     pub results: Option<ResultsState>,
     /// The Bug of the details screen, while it is open.
@@ -204,6 +351,10 @@ impl Model {
             default_tracker: Tracker::Bugzilla,
             search: SearchState::default(),
             notice: None,
+            selection: None,
+            regions: RefCell::new(Vec::new()),
+            copy_requested: Cell::new(false),
+            copied: RefCell::new(None),
             results: None,
             details: None,
             help: None,
@@ -216,6 +367,61 @@ impl Model {
             offline_trackers: Vec::new(),
             last_request: 0,
         }
+    }
+
+    /// Forget the regions; the view calls this before it draws.
+    pub(crate) fn clear_regions(&self) {
+        self.regions.borrow_mut().clear();
+    }
+
+    /// Make `area` selectable under `label`. Empty areas are ignored.
+    pub(crate) fn register(&self, area: Rect, label: &str, zone: Zone) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
+        self.regions.borrow_mut().push(Region {
+            bounds: SelectionBounds::new(
+                area.x,
+                area.y,
+                area.width,
+                area.height,
+            ),
+            label: label.to_owned(),
+            zone,
+        });
+    }
+
+    /// The region at a cell; the smallest one when they overlap.
+    #[must_use]
+    pub fn region_at(&self, col: u16, row: u16) -> Option<Region> {
+        self.regions
+            .borrow()
+            .iter()
+            .filter(|r| r.bounds.contains(col, row))
+            .min_by_key(|r| {
+                u32::from(r.bounds.width) * u32::from(r.bounds.height)
+            })
+            .cloned()
+    }
+
+    /// Ask the next draw to extract the selected text.
+    pub(crate) fn request_copy(&self) {
+        self.copy_requested.set(true);
+    }
+
+    /// Whether the next draw must extract the selected text.
+    pub(crate) fn copy_requested(&self) -> bool {
+        self.copy_requested.replace(false)
+    }
+
+    /// Store the extracted `text` of the region `label`.
+    pub(crate) fn set_copied(&self, label: String, text: String) {
+        *self.copied.borrow_mut() = Some((label, text));
+    }
+
+    /// Take the extracted `(label, text)`, if a draw produced one.
+    pub fn take_copied(&self) -> Option<(String, String)> {
+        self.copied.borrow_mut().take()
     }
 
     /// The state at startup for the given settings.

@@ -9,6 +9,7 @@ mod logo;
 mod preview;
 mod results;
 mod search;
+mod select;
 mod text;
 
 pub(crate) use search::is_email;
@@ -56,6 +57,7 @@ pub(crate) fn spinner(model: &Model) -> &'static str {
 
 /// Draw the visible screen, the bottom bar, and the help over them.
 pub fn view(model: &Model, frame: &mut Frame) {
+    model.clear_regions();
     let layout = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
     let [body, bottom] = frame.area().layout(&layout);
     match model.screen() {
@@ -65,6 +67,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
     }
     bar::render(model, frame, bottom);
     help::render(model, frame, body);
+    select::apply(model, frame);
 }
 
 #[cfg(test)]

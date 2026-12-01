@@ -12,7 +12,7 @@ use super::badge::{priority_style, status_style};
 use super::results::role_name;
 use super::text::{one_line, sanitize, width as text_width, wrap};
 use super::{INFO, PRIMARY, panel, spinner};
-use crate::model::Model;
+use crate::model::{Model, Zone};
 use crate::results::{Panel, ResultsState};
 
 /// Width of the label column of the fields.
@@ -37,7 +37,7 @@ pub(super) fn render(
         return;
     };
 
-    let lines = content(model, hit, usize::from(inner.width));
+    let (lines, segments) = content(model, hit, usize::from(inner.width));
     // Clamp the scroll to the content and remember the result, so that
     // scrolling up from the end moves at once.
     let hidden = lines.len().saturating_sub(usize::from(inner.height));
@@ -45,25 +45,61 @@ pub(super) fn render(
     let scroll = results.preview_scroll.get().min(max_scroll);
     results.preview_scroll.set(scroll);
     frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
+    register_segments(model, &segments, inner, scroll, 0, Zone::Preview);
 }
 
-/// Every line of the preview, already wrapped to `width` columns.
-fn content(model: &Model, hit: &SearchHit, width: usize) -> Vec<Line<'static>> {
-    bug_lines(model, &hit.bug, &hit.roles, width, false)
+/// Every line of the preview, already wrapped to `width` columns, and the
+/// parts that can be selected on their own.
+fn content(
+    model: &Model,
+    hit: &SearchHit,
+    width: usize,
+) -> (Vec<Line<'static>>, Segments) {
+    bug_content(model, &hit.bug, &hit.roles, width, false)
+}
+
+/// A part of the content that is selected on its own: the range of its lines
+/// (start included, end excluded) and its name.
+pub(super) type Segments = Vec<(usize, usize, String)>;
+
+/// Make the visible part of each segment selectable. `shift` is the number
+/// of lines the caller put before the content.
+pub(super) fn register_segments(
+    model: &Model,
+    segments: &Segments,
+    inner: Rect,
+    scroll: u16,
+    shift: usize,
+    zone: Zone,
+) {
+    let first = usize::from(scroll);
+    let last = first + usize::from(inner.height);
+    for (start, end, label) in segments {
+        let (start, end) = (start + shift, end + shift);
+        let (from, to) = (start.max(first), end.min(last));
+        if from >= to {
+            continue;
+        }
+        let y = inner.y + u16::try_from(from - first).unwrap_or(0);
+        let height = u16::try_from(to - from).unwrap_or(0);
+        model.register(Rect::new(inner.x, y, inner.width, height), label, zone);
+    }
 }
 
 /// The lines describing a Bug, shared by the preview and the details view:
 /// its ID and summary, its fields, then its Comments as Threads, or why they
 /// are not there. `fallback` is what the search returned; the full Bug,
 /// fetched later, replaces it. With `detailed`, the tracker-specific fields
-/// and the Activity are added.
-pub(super) fn bug_lines(
+/// and the Activity are added. Also returned are the parts that can be
+/// selected on their own: the fields, each Comment, and the Activity.
+pub(super) fn bug_content(
     model: &Model,
     fallback: &Bug,
     roles: &[Role],
     width: usize,
     detailed: bool,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, Segments) {
+    let mut segments: Segments = Vec::new();
     let id = &fallback.id;
     let bug = model.bugs.get(id).unwrap_or(fallback);
 
@@ -73,13 +109,20 @@ pub(super) fn bug_lines(
     }
     lines.push(Line::default());
     lines.extend(fields(roles, bug, width, detailed));
+    segments.push((0, lines.len(), "Bug fields".to_owned()));
     lines.push(Line::default());
 
     if model.bugs.contains_key(id) {
-        lines.extend(comments(bug, width));
+        let base = lines.len();
+        let (rows, parts) = comments(bug, width);
+        lines.extend(rows);
+        segments
+            .extend(parts.into_iter().map(|(a, b, l)| (a + base, b + base, l)));
         if detailed {
             lines.push(Line::default());
+            let start = lines.len();
             lines.extend(activity(bug, width));
+            segments.push((start, lines.len(), "Activity".to_owned()));
         }
     } else if let Some(reason) = model.failed.get(id) {
         let text = format!("Comments unavailable: {}", one_line(reason));
@@ -92,7 +135,7 @@ pub(super) fn bug_lines(
                 .yellow(),
         );
     }
-    lines
+    (lines, segments)
 }
 
 /// What a field shows: text to wrap, or a short piece already styled.
@@ -380,7 +423,8 @@ fn format_comment_header(
 ///
 /// The `[private]` marker comes right after the Comment number, so that no
 /// amount of wrapping or clipping can hide it.
-fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
+fn comments(bug: &Bug, width: usize) -> (Vec<Line<'static>>, Segments) {
+    let mut parts: Segments = Vec::new();
     let mut lines = vec![
         Line::from(format!("Comments ({})", bug.comments.len()))
             .fg(PRIMARY)
@@ -390,6 +434,7 @@ fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
         lines.push(Line::default());
         for entry in thread.entries() {
             let c = entry.comment;
+            let start = lines.len();
             let indent = " ".repeat(2 * entry.depth.min(MAX_INDENT_LEVEL));
             let arrow = if entry.depth > 0 { "↳ " } else { "" };
 
@@ -429,9 +474,10 @@ fn comments(bug: &Bug, width: usize) -> Vec<Line<'static>> {
                     ]));
                 }
             }
+            parts.push((start, lines.len(), format!("Comment #{}", c.number)));
         }
     }
-    lines
+    (lines, parts)
 }
 
 #[cfg(test)]
@@ -473,7 +519,7 @@ mod tests {
         let bug =
             bug_with(vec![comment(0, false, None), comment(1, true, Some(0))]);
         for width in [12, 20, 30, 52, 80] {
-            let rows = plain(&comments(&bug, width));
+            let rows = plain(&comments(&bug, width).0);
             let marked: Vec<&String> =
                 rows.iter().filter(|r| r.contains("[private]")).collect();
             assert_eq!(marked.len(), 1, "width {width}: {rows:?}");
@@ -488,7 +534,11 @@ mod tests {
     #[test]
     fn a_public_comment_is_never_marked() {
         let bug = bug_with(vec![comment(0, false, None)]);
-        assert!(!plain(&comments(&bug, 60)).join("\n").contains("[private]"));
+        assert!(
+            !plain(&comments(&bug, 60).0)
+                .join("\n")
+                .contains("[private]")
+        );
     }
 
     #[test]
@@ -497,7 +547,7 @@ mod tests {
         for n in 1..=9 {
             list.push(comment(n, false, Some(n - 1)));
         }
-        let rows = plain(&comments(&bug_with(list), 200));
+        let rows = plain(&comments(&bug_with(list), 200).0);
         let header = |n: u32| {
             rows.iter()
                 .find(|r| r.contains(&format!("#{n} ")))
@@ -609,7 +659,7 @@ mod tests {
         )
         .into();
         let bug = bug_with(vec![c]);
-        let lines = comments(&bug, 80);
+        let lines = comments(&bug, 80).0;
 
         let header = &lines[2];
         let author_span = header

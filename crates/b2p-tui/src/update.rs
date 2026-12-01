@@ -7,13 +7,15 @@ use b2p_app::domain::{
 };
 use b2p_app::{Command, Event, SearchOutcome};
 use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
 };
 
 use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
-    DetailsState, HelpState, Model, Notice, Screen, SearchFocus,
+    DetailsState, HelpState, Model, Notice, Screen, SearchFocus, TextSelection,
+    Zone,
 };
 use crate::results::{Panel, ResultsState};
 use crate::view::is_email;
@@ -24,6 +26,8 @@ use crate::view::is_email;
 pub enum Msg {
     /// A key was pressed.
     Key(KeyEvent),
+    /// The mouse moved, was pressed, released or scrolled.
+    Mouse(MouseEvent),
     /// The application answered a command.
     App(Event),
     /// Time passed while something was loading: turn the spinner.
@@ -34,6 +38,10 @@ pub enum Msg {
 pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
     match msg {
         Msg::Key(key) => on_key(model, key),
+        Msg::Mouse(mouse) => {
+            on_mouse(model, mouse);
+            Vec::new()
+        }
         Msg::App(event) => on_app_event(model, event),
         Msg::Tick => {
             if model.is_loading() {
@@ -44,13 +52,85 @@ pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
     }
 }
 
+/// Lines moved by one notch of the mouse wheel.
+const WHEEL_LINES: u16 = 3;
+
+/// Select text inside the box under the pointer, and copy it on release.
+/// The selection is clamped to the box, so it never spills into the
+/// neighbouring columns.
+fn on_mouse(model: &mut Model, mouse: MouseEvent) {
+    if model.help.is_some() {
+        return;
+    }
+    let (col, row) = (mouse.column, mouse.row);
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            model.selection = model.region_at(col, row).map(|region| {
+                TextSelection::new(region.bounds, col, row, region.label)
+            });
+        }
+        MouseEventKind::Drag(MouseButton::Left) => {
+            if let Some(sel) = model.selection.as_mut()
+                && sel.dragging
+            {
+                sel.current =
+                    (sel.bounds.clamp_col(col), sel.bounds.clamp_row(row));
+            }
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            let Some(sel) = model.selection.as_mut() else {
+                return;
+            };
+            sel.dragging = false;
+            if sel.has_range() {
+                model.request_copy();
+            } else {
+                model.selection = None;
+            }
+        }
+        MouseEventKind::ScrollUp => wheel(model, col, row, false),
+        MouseEventKind::ScrollDown => wheel(model, col, row, true),
+        _ => {}
+    }
+}
+
+/// Scroll the preview or the details under the pointer.
+fn wheel(model: &mut Model, col: u16, row: u16, down: bool) {
+    let Some(region) = model.region_at(col, row) else {
+        return;
+    };
+    model.selection = None;
+    match region.zone {
+        Zone::Details => {
+            if let Some(details) = model.details.as_ref() {
+                let action = if down { Action::Down } else { Action::Up };
+                for _ in 0..WHEEL_LINES {
+                    details.scroll.apply(action);
+                }
+            }
+        }
+        Zone::Preview => {
+            if let Some(results) = model.results.as_ref() {
+                let now = results.preview_scroll.get();
+                results.preview_scroll.set(if down {
+                    now.saturating_add(WHEEL_LINES)
+                } else {
+                    now.saturating_sub(WHEEL_LINES)
+                });
+            }
+        }
+        Zone::Plain => {}
+    }
+}
+
 fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     // A release would act a second time; a repeat (a held key) is a press.
     if key.kind == KeyEventKind::Release {
         return Vec::new();
     }
-    // A notice lasts until the next key press.
+    // A notice and a selection last until the next key press.
     model.notice = None;
+    model.selection = None;
     if model.help.is_some() {
         return on_help_key(model, key);
     }
@@ -627,6 +707,8 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     model.search.last_query = Some(query.clone());
     let id = model.next_request_id();
     model.search.pending = Some(id);
+    model.search.pending_status = model.search.status_filter;
+    model.search.pending_record = Some(record_str.clone());
     if let SearchQuery::Role { .. } = &query {
         vec![Command::search_query(id, query).with_record(record_str)]
     } else {
@@ -644,6 +726,8 @@ fn submit_saved_search(model: &mut Model) -> Vec<Command> {
     model.search.last_query = Some(saved.query.clone());
     let id = model.next_request_id();
     model.search.pending = Some(id);
+    model.search.pending_status = StatusFilter::All;
+    model.search.pending_record = None;
     vec![Command::search_query(id, saved.query)]
 }
 
@@ -672,8 +756,10 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 return Vec::new(); // superseded by a newer search
             }
             model.search.pending = None;
-            let query_str = recent_search_for(model).to_query_string();
-            if !query_str.is_empty() {
+            let record = model.search.pending_record.take();
+            if let Some(query_str) = record
+                && !query_str.is_empty()
+            {
                 model.search.recent.retain(|q| q != &query_str);
                 model.search.recent.insert(0, query_str);
                 model.search.recent.truncate(10);
@@ -744,7 +830,7 @@ fn on_search_outcome(
         }
         SearchOutcome::Hits(mut found) => {
             // Apply Status filter (All, Open, Closed).
-            match model.search.status_filter {
+            match model.search.pending_status {
                 StatusFilter::All => {}
                 StatusFilter::Open => {
                     found.hits.retain(|hit| hit.bug.status.is_open());
@@ -753,10 +839,7 @@ fn on_search_outcome(
                     found.hits.retain(|hit| !hit.bug.status.is_open());
                 }
             }
-            // Apply Role filter if set.
-            if let RoleFilter::Role(role) = model.search.role_filter {
-                found.hits.retain(|hit| hit.roles.contains(&role));
-            }
+            // The Role filter was applied by the search itself.
             let filtered = SearchOutcome::Hits(found.clone());
             model.notice = Some(Notice::info(describe(&filtered)));
             if !found.hits.is_empty() {

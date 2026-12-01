@@ -11,7 +11,7 @@ use ratatui::widgets::{Cell, HighlightSpacing, Row, Table, TableState};
 use super::badge::{priority_style, status_style};
 use super::text::one_line;
 use super::{PRIMARY, UNFOCUSED, panel, preview};
-use crate::model::Model;
+use crate::model::{Model, Zone};
 use crate::results::{Column, DisplayRow, Panel, ResultsState};
 
 /// Width of the Role column, shown for email searches: the first Role and
@@ -121,11 +121,11 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
                 Constraint::Percentage(40),
             ]);
             let [list, preview] = area.layout(&split);
-            render_list(results, frame, list);
+            render_list(model, results, frame, list);
             preview::render(model, results, frame, preview);
         }
         // The other panel takes the whole screen.
-        (true, false) => render_list(results, frame, area),
+        (true, false) => render_list(model, results, frame, area),
         (false, _) => preview::render(model, results, frame, area),
     }
 }
@@ -144,7 +144,12 @@ fn list_title(results: &ResultsState) -> String {
     title
 }
 
-fn render_list(results: &ResultsState, frame: &mut Frame, area: Rect) {
+fn render_list(
+    model: &Model,
+    results: &ResultsState,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let focused = results.focus == Panel::List;
     let block = panel(&list_title(results), focused);
     let inner = block.inner(area);
@@ -162,6 +167,7 @@ fn render_list(results: &ResultsState, frame: &mut Frame, area: Rect) {
         (inner, None)
     };
 
+    model.register(table_area, "Bug list", Zone::Plain);
     let sort = results.sort();
     let columns =
         visible_columns(table_area.width, results.show_roles, sort.column);
