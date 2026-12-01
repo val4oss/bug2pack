@@ -104,6 +104,8 @@ impl DetailsState {
 pub struct Settings {
     /// Running on fake data (`b2p --mock`): the status bar says so.
     pub mock: bool,
+    /// Running without an API key: the status bar shows a read-only banner.
+    pub anonymous: bool,
 }
 
 /// The help overlay, while it is open.
@@ -136,6 +138,8 @@ pub struct Model {
     pub help: Option<HelpState>,
     /// Whether the data is fake (`--mock`).
     pub mock: bool,
+    /// Whether running without credentials (read-only mode).
+    pub anonymous: bool,
     /// Frame of the loading spinner; it moves only while loading.
     pub spinner: usize,
     /// Bugs fetched in full, with their Comments, by Bug ID.
@@ -164,6 +168,7 @@ impl Model {
             details: None,
             help: None,
             mock: false,
+            anonymous: false,
             spinner: 0,
             bugs: HashMap::new(),
             bug_requests: HashMap::new(),
@@ -177,6 +182,7 @@ impl Model {
     pub fn with_settings(settings: Settings) -> Self {
         Self {
             mock: settings.mock,
+            anonymous: settings.anonymous,
             ..Self::new()
         }
     }

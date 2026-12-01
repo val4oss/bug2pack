@@ -4,9 +4,11 @@
 //! server that answers with an anonymised recorded response from
 //! `tests/fixtures/`. See `docs/TESTING.md`.
 
+#![allow(dead_code)]
+
 use std::path::PathBuf;
 
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The API key used in tests. Not a secret: it only exists to check that
@@ -51,6 +53,60 @@ pub async fn mount_recorded(
         .and(header(KEY_HEADER, API_KEY))
         .respond_with(
             ResponseTemplate::new(200)
+                .set_body_raw(fixture(fixture_name), "application/json"),
+        )
+        .mount(server)
+        .await;
+}
+
+/// Answer `GET /rest/<endpoint>?<param>=<value>` with `fixture_name`.
+pub async fn mount_query(
+    server: &MockServer,
+    endpoint: &str,
+    param: &str,
+    value: &str,
+    fixture_name: &str,
+) {
+    Mock::given(method("GET"))
+        .and(path(format!("/rest/{endpoint}")))
+        .and(query_param(param, value))
+        .and(header(KEY_HEADER, API_KEY))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(fixture(fixture_name), "application/json"),
+        )
+        .mount(server)
+        .await;
+}
+
+/// Answer `GET /rest/<endpoint>` without requiring the API key header.
+pub async fn mount_anonymous(
+    server: &MockServer,
+    endpoint: &str,
+    fixture_name: &str,
+) {
+    Mock::given(method("GET"))
+        .and(path(format!("/rest/{endpoint}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(fixture(fixture_name), "application/json"),
+        )
+        .mount(server)
+        .await;
+}
+
+/// Answer with an error response (status and body).
+pub async fn mount_error(
+    server: &MockServer,
+    endpoint: &str,
+    status: u16,
+    fixture_name: &str,
+) {
+    Mock::given(method("GET"))
+        .and(path(format!("/rest/{endpoint}")))
+        .and(header(KEY_HEADER, API_KEY))
+        .respond_with(
+            ResponseTemplate::new(status)
                 .set_body_raw(fixture(fixture_name), "application/json"),
         )
         .mount(server)

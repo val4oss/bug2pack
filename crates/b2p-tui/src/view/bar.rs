@@ -59,6 +59,12 @@ fn right_line(model: &Model) -> Line<'static> {
             Style::new().bg(Color::Yellow).fg(Color::Black).bold(),
         ));
         spans.push(Span::raw(" "));
+    } else if model.anonymous {
+        spans.push(Span::styled(
+            " READ-ONLY ",
+            Style::new().bg(Color::DarkGray).fg(Color::White).bold(),
+        ));
+        spans.push(Span::raw(" "));
     }
     // A search shows its own message on the left.
     if !model.bug_requests.is_empty() && model.search.pending.is_none() {
@@ -130,7 +136,10 @@ mod tests {
 
     #[test]
     fn the_mock_mode_is_a_yellow_chip_before_the_help_key() {
-        let model = Model::with_settings(Settings { mock: true });
+        let model = Model::with_settings(Settings {
+            mock: true,
+            anonymous: false,
+        });
         let row = last_row(&model, 100);
         assert!(row.ends_with(" MOCK  F1 help"), "{row:?}");
         let buffer = buffer_after(100, 6, |f| view(&model, f));
@@ -143,8 +152,26 @@ mod tests {
     }
 
     #[test]
+    fn the_anonymous_mode_is_a_read_only_chip_before_the_help_key() {
+        let model = Model::with_settings(Settings {
+            mock: false,
+            anonymous: true,
+        });
+        let row = last_row(&model, 100);
+        assert!(row.ends_with(" READ-ONLY  F1 help"), "{row:?}");
+        let buffer = buffer_after(100, 6, |f| view(&model, f));
+        let at = u16::try_from(row.chars().position(|c| c == 'R').unwrap_or(0))
+            .unwrap_or(0);
+        assert_eq!(buffer[(at, 5)].bg, Color::DarkGray);
+        assert_eq!(buffer[(at, 5)].fg, Color::White);
+    }
+
+    #[test]
     fn the_right_side_gives_way_before_the_left_gets_too_small() {
-        let model = Model::with_settings(Settings { mock: true });
+        let model = Model::with_settings(Settings {
+            mock: true,
+            anonymous: false,
+        });
         // 24 columns for the left plus 14 for the right.
         assert!(last_row(&model, 38).ends_with("F1 help"));
         let row = last_row(&model, 37);
@@ -231,7 +258,10 @@ mod tests {
 
     #[test]
     fn every_hint_fits_next_to_the_right_side_on_an_80_column_terminal() {
-        let model = Model::with_settings(Settings { mock: true });
+        let model = Model::with_settings(Settings {
+            mock: true,
+            anonymous: false,
+        });
         let right = right_line(&model).width();
         for screen in [Screen::Search, Screen::Results, Screen::Details] {
             let mut model = model.clone();

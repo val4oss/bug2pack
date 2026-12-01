@@ -1,5 +1,6 @@
 //! Binary `b2p`: configuration and wiring of the adapters.
 
+mod config;
 mod logging;
 mod wiring;
 
@@ -19,11 +20,20 @@ struct Cli {
 fn main() -> Result<()> {
     color_eyre::install()?;
     let cli = Cli::parse();
-    // Keep the guard alive: dropping it stops the background log writer.
-    let _log_guard = logging::init()?;
-    tracing::info!(mock = cli.mock, "starting b2p");
+    let cfg = config::load()?;
 
-    let app = wiring::build(cli.mock)?;
+    let secrets: Vec<&str> = cfg.bz_api_key.as_deref().into_iter().collect();
+    // Keep the guard alive: dropping it stops the background log writer.
+    let _log_guard = logging::init(&secrets)?;
+
+    tracing::info!(
+        mock = cli.mock,
+        anonymous = cfg.is_anonymous(),
+        email = ?cfg.email,
+        "starting b2p"
+    );
+
+    let app = wiring::build(cli.mock, &cfg)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -32,7 +42,14 @@ fn main() -> Result<()> {
         let _enter = runtime.enter();
         AppHandle::spawn(app)
     };
-    b2p_tui::run(&runtime, handle, b2p_tui::Settings { mock: cli.mock })?;
+    b2p_tui::run(
+        &runtime,
+        handle,
+        b2p_tui::Settings {
+            mock: cli.mock,
+            anonymous: cfg.is_anonymous(),
+        },
+    )?;
     tracing::info!("b2p stopped");
     Ok(())
 }

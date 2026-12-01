@@ -1,0 +1,26 @@
+{
+  "bugs": {
+    "1000001": {
+      "comments": [
+        {
+          "id": 100,
+          "bug_id": 1000001,
+          "count": 0,
+          "text": "curl segfaults when the Host header is empty.",
+          "creator": "bob@example.com",
+          "creation_time": "2024-03-01T09:00:00Z",
+          "is_private": false
+        },
+        {
+          "id": 101,
+          "bug_id": 1000001,
+          "count": 1,
+          "text": "(In reply to bob@example.com from comment #0)\nReproduced.",
+          "creator": "alice@example.com",
+          "creation_time": "2024-03-02T09:00:00Z",
+          "is_private": false
+        }
+      ]
+    }
+  }
+}

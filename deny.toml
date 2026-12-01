@@ -17,6 +17,7 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "Unlicense",
+    "CDLA-Permissive-2.0",
 ]
 
 [sources]

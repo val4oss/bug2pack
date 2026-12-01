@@ -1,0 +1,264 @@
+//! Integration tests for the SUSE Bugzilla adapter against `wiremock`.
+
+mod support;
+
+use b2p_app::contract::{BugTrackerExpectations, check_bug_tracker};
+use b2p_app::{AppError, BugTracker, TrackerQuery};
+use b2p_bugzilla::BugzillaAdapter;
+use b2p_domain::{BugId, Role};
+use support::{
+    API_KEY, assert_key_never_in_url, mock_server, mount_anonymous,
+    mount_error, mount_query, mount_recorded, rest_url,
+};
+
+#[tokio::test]
+async fn get_bug_fetches_details_comments_and_history() {
+    let server = mock_server().await;
+    mount_query(&server, "bug", "id", "1000001", "bug_example.json").await;
+    mount_recorded(&server, "bug/1000001/comment", "bug_comments.json").await;
+    mount_recorded(&server, "bug/1000001/history", "bug_history.json").await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let bug = adapter
+        .get_bug(&BugId::Bugzilla(1_000_001))
+        .await
+        .expect("successful fetch");
+
+    assert_eq!(bug.id, BugId::Bugzilla(1_000_001));
+    assert_eq!(
+        bug.summary,
+        "curl: crash on HTTP/2 upgrade with an empty Host header"
+    );
+    assert_eq!(bug.comments.len(), 2);
+    assert_eq!(bug.comments[0].number, 0);
+    assert_eq!(bug.comments[1].replies_to, Some(0));
+    assert_eq!(bug.activity.len(), 1);
+    assert_eq!(bug.activity[0].field, "status");
+
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn missing_bug_returns_not_found() {
+    let server = mock_server().await;
+    mount_query(&server, "bug", "id", "9999999", "error_not_found.json").await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let err = adapter
+        .get_bug(&BugId::Bugzilla(9_999_999))
+        .await
+        .expect_err("should fail");
+
+    assert!(
+        matches!(err, AppError::NotFound(_)),
+        "expected NotFound, got {err:?}"
+    );
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn unauthorized_bug_returns_unauthorised() {
+    let server = mock_server().await;
+    mount_query(&server, "bug", "id", "1000099", "error_denied.json").await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let err = adapter
+        .get_bug(&BugId::Bugzilla(1_000_099))
+        .await
+        .expect_err("should fail");
+
+    assert!(
+        matches!(err, AppError::Unauthorised(_)),
+        "expected Unauthorised, got {err:?}"
+    );
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn http_401_or_403_returns_unauthorised() {
+    let server = mock_server().await;
+    mount_error(&server, "bug", 401, "error_denied.json").await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let err = adapter
+        .get_bug(&BugId::Bugzilla(1_000_099))
+        .await
+        .expect_err("401 should fail");
+
+    assert!(
+        matches!(err, AppError::Unauthorised(_)),
+        "expected Unauthorised, got {err:?}"
+    );
+
+    let server_403 = mock_server().await;
+    mount_error(&server_403, "bug", 403, "error_denied.json").await;
+    let adapter_403 =
+        BugzillaAdapter::new(rest_url(&server_403), Some(API_KEY.into()));
+    let err_403 = adapter_403
+        .get_bug(&BugId::Bugzilla(1_000_099))
+        .await
+        .expect_err("403 should fail");
+
+    assert!(
+        matches!(err_403, AppError::Unauthorised(_)),
+        "expected Unauthorised, got {err_403:?}"
+    );
+}
+
+#[tokio::test]
+async fn anonymous_mode_sends_no_key_header() {
+    let server = mock_server().await;
+    mount_anonymous(&server, "bug", "bug_example.json").await;
+    mount_anonymous(&server, "bug/1000001/comment", "bug_comments.json").await;
+    mount_anonymous(&server, "bug/1000001/history", "bug_history.json").await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), None);
+    assert!(adapter.is_anonymous());
+
+    let bug = adapter
+        .get_bug(&BugId::Bugzilla(1_000_001))
+        .await
+        .expect("anonymous access to public bug");
+    assert_eq!(bug.id, BugId::Bugzilla(1_000_001));
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn search_by_keywords_queries_summary() {
+    let server = mock_server().await;
+    mount_query(&server, "bug", "summary", "curl", "bug_example.json").await;
+    mount_query(&server, "bug", "summary", "unknown", "search_empty.json")
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Keywords("curl".into()))
+        .await
+        .expect("keyword search");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].bug.id, BugId::Bugzilla(1_000_001));
+    assert!(hits[0].roles.is_empty());
+
+    let empty = adapter
+        .search(&TrackerQuery::Keywords("unknown".into()))
+        .await
+        .expect("empty search");
+    assert!(empty.is_empty());
+
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn search_by_email_merges_roles() {
+    let server = mock_server().await;
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "alice@example.com",
+        "bug_example.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "creator",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "cc",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "v1",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Email("alice@example.com".into()))
+        .await
+        .expect("email search");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].bug.id, BugId::Bugzilla(1_000_001));
+    assert_eq!(hits[0].roles, vec![Role::Assignee]);
+
+    assert_key_never_in_url(&server).await;
+}
+
+#[tokio::test]
+async fn port_contract_suite_passes() {
+    let server = mock_server().await;
+    // Known bug
+    mount_query(&server, "bug", "id", "1000001", "bug_example.json").await;
+    mount_recorded(&server, "bug/1000001/comment", "bug_comments.json").await;
+    mount_recorded(&server, "bug/1000001/history", "bug_history.json").await;
+
+    // Missing bug
+    mount_query(&server, "bug", "id", "9999999", "error_not_found.json").await;
+
+    // Keyword search
+    mount_query(&server, "bug", "summary", "curl", "bug_example.json").await;
+    mount_query(&server, "bug", "summary", "nomatch", "search_empty.json")
+        .await;
+
+    // Email search
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "alice@example.com",
+        "bug_example.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "creator",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "cc",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+    mount_query(
+        &server,
+        "bug",
+        "v1",
+        "alice@example.com",
+        "search_empty.json",
+    )
+    .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let expectations = BugTrackerExpectations {
+        known_bug: BugId::Bugzilla(1_000_001),
+        known_summary:
+            "curl: crash on HTTP/2 upgrade with an empty Host header".into(),
+        keyword: "curl".into(),
+        missing_bug: BugId::Bugzilla(9_999_999),
+        unmatched_keyword: "nomatch".into(),
+        email: "alice@example.com".into(),
+    };
+
+    check_bug_tracker(&adapter, &expectations).await;
+    assert_key_never_in_url(&server).await;
+}

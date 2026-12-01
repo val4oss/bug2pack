@@ -7,8 +7,20 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+b2p-app = { path = "../b2p-app" }
+b2p-domain = { path = "../b2p-domain" }
+async-trait.workspace = true
+reqwest = { workspace = true, features = ["rustls", "json", "query"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+regex.workspace = true
+jiff.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 
 [dev-dependencies]
+b2p-app = { path = "../b2p-app", features = ["test-support"] }
 wiremock.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 serde_json.workspace = true

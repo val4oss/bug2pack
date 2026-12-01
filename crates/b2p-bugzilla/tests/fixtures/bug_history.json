@@ -1,0 +1,20 @@
+{
+  "bugs": [
+    {
+      "id": 1000001,
+      "history": [
+        {
+          "when": "2024-03-02T09:00:00Z",
+          "who": "alice@example.com",
+          "changes": [
+            {
+              "field_name": "status",
+              "added": "IN_PROGRESS",
+              "removed": "NEW"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
