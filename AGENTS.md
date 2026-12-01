@@ -64,8 +64,11 @@ temporarily.
   ([ADR 0001](docs/adr/0001-annotations-are-local-only.md)).
 - `annotations.db` is never deleted or reset by code; its migrations must
   preserve data. `cache.db` is disposable.
-- Secrets are never logged. The Bugzilla API key travels only in the
-  `X-BUGZILLA-API-KEY` header, never in a URL.
+- Secrets are never logged. The Bugzilla API key travels in the
+  `X-BUGZILLA-API-KEY` header and as an `api_key` query parameter
+  (needed for Bugzilla < 5.1.2, such as SUSE Bugzilla 5.0.6, which does
+  not support header-based API key authentication); logging redaction
+  ensures it never appears in log files.
 - A Reply to a Private Comment is private unless the user explicitly
   makes it public.
 

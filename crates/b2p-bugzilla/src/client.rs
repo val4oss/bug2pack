@@ -22,6 +22,9 @@ pub const DEFAULT_NAME: &str = "SUSE Bugzilla";
 /// HTTP header Bugzilla expects the API key in.
 pub const KEY_HEADER: &str = "X-BUGZILLA-API-KEY";
 
+/// Query parameter Bugzilla < 5.1.2 expects the API key in.
+pub const KEY_PARAM: &str = "api_key";
+
 /// Adapter connecting to the SUSE Bugzilla REST API.
 pub struct BugzillaAdapter {
     name: String,
@@ -80,7 +83,8 @@ impl BugzillaAdapter {
             format!("{}/{}", self.base_url, endpoint.trim_start_matches('/'));
         let mut req = self.client.request(method, url);
         if let Some(key) = &self.api_key {
-            req = req.header(KEY_HEADER, key);
+            // Header is used by Bugzilla >= 5.1.2; query param by < 5.1.2.
+            req = req.header(KEY_HEADER, key).query(&[(KEY_PARAM, key)]);
         }
         req
     }

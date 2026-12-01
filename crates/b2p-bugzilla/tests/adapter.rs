@@ -8,8 +8,8 @@ use b2p_bugzilla::BugzillaAdapter;
 use b2p_domain::{BugId, Role};
 use jiff::civil::Date;
 use support::{
-    API_KEY, assert_key_never_in_url, mock_server, mount_anonymous,
-    mount_error, mount_query, mount_recorded, rest_url,
+    API_KEY, assert_key_sent, mock_server, mount_anonymous, mount_error,
+    mount_query, mount_recorded, rest_url,
 };
 
 #[tokio::test]
@@ -30,14 +30,18 @@ async fn get_bug_fetches_details_comments_and_history() {
         bug.summary,
         "curl: crash on HTTP/2 upgrade with an empty Host header"
     );
-    assert_eq!(bug.comments.len(), 2);
+    assert_eq!(bug.comments.len(), 3);
     assert_eq!(bug.comments[0].number, 0);
+    assert!(!bug.comments[0].private);
     assert_eq!(bug.comments[1].replies_to, Some(0));
+    assert!(!bug.comments[1].private);
+    assert_eq!(bug.comments[2].number, 2);
+    assert!(bug.comments[2].private);
     assert_eq!(bug.activity.len(), 1);
     assert_eq!(bug.activity[0].field, "status");
     assert_eq!(bug.deadline, Some(Date::constant(2024, 4, 15)));
 
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
@@ -55,7 +59,7 @@ async fn missing_bug_returns_not_found() {
         matches!(err, AppError::NotFound(_)),
         "expected NotFound, got {err:?}"
     );
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
@@ -73,7 +77,7 @@ async fn unauthorized_bug_returns_unauthorised() {
         matches!(err, AppError::Unauthorised(_)),
         "expected Unauthorised, got {err:?}"
     );
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
@@ -108,7 +112,7 @@ async fn http_401_or_403_returns_unauthorised() {
 }
 
 #[tokio::test]
-async fn anonymous_mode_sends_no_key_header() {
+async fn anonymous_mode_sends_no_key() {
     let server = mock_server().await;
     mount_anonymous(&server, "bug", "bug_example.json").await;
     mount_anonymous(&server, "bug/1000001/comment", "bug_comments.json").await;
@@ -122,7 +126,12 @@ async fn anonymous_mode_sends_no_key_header() {
         .await
         .expect("anonymous access to public bug");
     assert_eq!(bug.id, BugId::Bugzilla(1_000_001));
-    assert_key_never_in_url(&server).await;
+
+    let reqs = server.received_requests().await.unwrap();
+    for req in reqs {
+        assert!(!req.headers.contains_key(support::KEY_HEADER));
+        assert!(!req.url.query_pairs().any(|(k, _)| k == support::KEY_PARAM));
+    }
 }
 
 #[tokio::test]
@@ -148,7 +157,7 @@ async fn search_by_keywords_queries_summary() {
         .expect("empty search");
     assert!(empty.is_empty());
 
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
@@ -197,7 +206,7 @@ async fn search_by_email_merges_roles() {
     assert_eq!(hits[0].bug.id, BugId::Bugzilla(1_000_001));
     assert_eq!(hits[0].roles, vec![Role::Assignee]);
 
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
@@ -262,5 +271,5 @@ async fn port_contract_suite_passes() {
     };
 
     check_bug_tracker(&adapter, &expectations).await;
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }

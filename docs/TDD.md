@@ -526,8 +526,9 @@ or not it is cached or still fetchable.
 
 ### Secrets handling
 
-- The Bugzilla API key is sent in the `X-BUGZILLA-API-KEY` header, never in
-  the query string.
+- The Bugzilla API key is sent in the `X-BUGZILLA-API-KEY` header and as an
+  `api_key` query parameter (needed for Bugzilla < 5.1.2, such as SUSE
+  Bugzilla 5.0.6, which does not support header-based API key authentication).
 - Secrets are never logged: API keys are redacted from URLs and headers in
   all `tracing` output.
 

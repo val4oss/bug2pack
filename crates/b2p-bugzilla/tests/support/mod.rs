@@ -18,6 +18,9 @@ pub const API_KEY: &str = "test-key-not-a-secret";
 /// The header Bugzilla reads the API key from.
 pub const KEY_HEADER: &str = "X-BUGZILLA-API-KEY";
 
+/// The query parameter Bugzilla < 5.1.2 reads the API key from.
+pub const KEY_PARAM: &str = "api_key";
+
 /// Read a recorded response from `tests/fixtures/`.
 pub fn fixture(name: &str) -> String {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -51,6 +54,7 @@ pub async fn mount_recorded(
     Mock::given(method("GET"))
         .and(path(format!("/rest/{endpoint}")))
         .and(header(KEY_HEADER, API_KEY))
+        .and(query_param(KEY_PARAM, API_KEY))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_raw(fixture(fixture_name), "application/json"),
@@ -70,6 +74,7 @@ pub async fn mount_query(
     Mock::given(method("GET"))
         .and(path(format!("/rest/{endpoint}")))
         .and(query_param(param, value))
+        .and(query_param(KEY_PARAM, API_KEY))
         .and(header(KEY_HEADER, API_KEY))
         .respond_with(
             ResponseTemplate::new(200)
@@ -105,6 +110,7 @@ pub async fn mount_error(
     Mock::given(method("GET"))
         .and(path(format!("/rest/{endpoint}")))
         .and(header(KEY_HEADER, API_KEY))
+        .and(query_param(KEY_PARAM, API_KEY))
         .respond_with(
             ResponseTemplate::new(status)
                 .set_body_raw(fixture(fixture_name), "application/json"),
@@ -113,21 +119,25 @@ pub async fn mount_error(
         .await;
 }
 
-/// The first URL received by the server that contains the API key, if any.
-pub async fn leaked_key(server: &MockServer) -> Option<String> {
-    let requests = server.received_requests().await.unwrap_or_default();
-    requests
-        .into_iter()
-        .map(|r| r.url.to_string())
-        .find(|url| url.contains(API_KEY))
-}
-
-/// Assert that no request received by the server carried the API key in
-/// its URL (path or query), as required by AGENTS.md.
-pub async fn assert_key_never_in_url(server: &MockServer) {
+/// Assert that all requests received by the server carried the API key in both
+/// the header and query parameter (for Bugzilla < 5.1.2 compatibility).
+pub async fn assert_key_sent(server: &MockServer) {
     let received = server.received_requests().await.unwrap_or_default();
     assert!(!received.is_empty(), "the server received no request");
-    if let Some(url) = leaked_key(server).await {
-        panic!("API key leaked into URL: {url}");
+    for req in received {
+        let has_header = req
+            .headers
+            .get(KEY_HEADER)
+            .is_some_and(|v| v.as_bytes() == API_KEY.as_bytes());
+        assert!(has_header, "missing {KEY_HEADER} header");
+        let has_query = req
+            .url
+            .query_pairs()
+            .any(|(k, v)| k == KEY_PARAM && v == API_KEY);
+        assert!(
+            has_query,
+            "missing {KEY_PARAM} query parameter in {}",
+            req.url
+        );
     }
 }

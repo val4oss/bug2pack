@@ -170,7 +170,8 @@ Goal: `just run` shows real Bugs from SUSE Bugzilla.
   a key and is readable by group or others; keymap and theme overrides.
 - `b2p-bugzilla`:
   - `reqwest` client, base URL `https://apibugzilla.suse.com/rest/`,
-    API key only in the `X-BUGZILLA-API-KEY` header.
+    API key in `X-BUGZILLA-API-KEY` header and `api_key` query parameter
+    (needed for Bugzilla < 5.1.2).
   - Get Bugs: `GET /bug?id=...`, `/bug/{id}/comment`, `/bug/{id}/history`.
   - Search: by keywords (summary words); by email, one query per role
     (assignee, reporter, CC, Needinfo requestee), merged with the matched

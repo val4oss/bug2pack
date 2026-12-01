@@ -88,9 +88,10 @@ a recorded, anonymised response. The helpers are in
 
 - `mock_server()` starts the server; `rest_url(&server)` is its base URL.
 - `mount_recorded(&server, "bug", "bug_example.json")` answers
-  `GET /rest/bug` with `tests/fixtures/bug_example.json`, but only when the
-  `X-BUGZILLA-API-KEY` header carries the test key. Anything else gets a 404.
-- `assert_key_never_in_url(&server)` fails if the key appears in any URL.
+  `GET /rest/bug` with `tests/fixtures/bug_example.json`, when the request
+  carries the API key. Anything else gets a 404.
+- `assert_key_sent(&server)` checks that the adapter sent the API key in both
+  the `X-BUGZILLA-API-KEY` header and `api_key` query parameter.
 
 Use the last helper in every adapter test that sends a key.
 
@@ -107,12 +108,12 @@ rejects any address that is not on `example.com` or `example.org`.
 
 ### Anonymising a recorded response
 
-The key goes in the header only. Never paste a response into a file before
-cleaning it, and never commit the API key or a command line that contains it.
+The key is kept secret and redacted from logs. Never paste a response into a
+file before cleaning it, and never commit the API key.
 
 1. Record with the key taken from the environment, for example
-   `curl -H "X-BUGZILLA-API-KEY: $B2P_BZ_KEY" <url> > raw.json`, outside the
-   repository.
+   `curl "https://apibugzilla.suse.com/rest/<endpoint>?api_key=$B2P_BZ_KEY"`,
+   outside the repository.
 2. Replace every email with `<name>@example.com` or `@example.org`, keeping
    the same replacement for the same person across the file.
 3. Replace real names, logins and avatars the same way.

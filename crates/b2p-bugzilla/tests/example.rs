@@ -6,17 +6,19 @@
 mod support;
 
 use support::{
-    API_KEY, KEY_HEADER, assert_key_never_in_url, leaked_key, mock_server,
-    mount_recorded, rest_url,
+    API_KEY, KEY_HEADER, assert_key_sent, mock_server, mount_recorded, rest_url,
 };
 
 #[tokio::test]
-async fn recorded_bug_is_served_when_the_key_is_in_the_header() {
+async fn recorded_bug_is_served_when_the_key_is_present() {
     let server = mock_server().await;
     mount_recorded(&server, "bug", "bug_example.json").await;
 
     let response = reqwest::Client::new()
-        .get(format!("{}/bug?id=1000001", rest_url(&server)))
+        .get(format!(
+            "{}/bug?id=1000001&api_key={API_KEY}",
+            rest_url(&server)
+        ))
         .header(KEY_HEADER, API_KEY)
         .send()
         .await
@@ -26,11 +28,11 @@ async fn recorded_bug_is_served_when_the_key_is_in_the_header() {
     let body: serde_json::Value = response.json().await.unwrap();
     assert_eq!(body["bugs"][0]["id"], 1_000_001);
     assert_eq!(body["bugs"][0]["status"], "NEW");
-    assert_key_never_in_url(&server).await;
+    assert_key_sent(&server).await;
 }
 
 #[tokio::test]
-async fn a_request_without_the_key_header_is_refused() {
+async fn a_request_without_the_key_is_refused() {
     let server = mock_server().await;
     mount_recorded(&server, "bug", "bug_example.json").await;
 
@@ -41,15 +43,4 @@ async fn a_request_without_the_key_header_is_refused() {
         .unwrap();
 
     assert_eq!(response.status(), 404);
-}
-
-#[tokio::test]
-async fn the_leak_check_finds_a_key_placed_in_the_url() {
-    let server = mock_server().await;
-    mount_recorded(&server, "bug", "bug_example.json").await;
-    let url = format!("{}/bug?api_key={API_KEY}", rest_url(&server));
-    reqwest::Client::new().get(url).send().await.unwrap();
-
-    let leaked = leaked_key(&server).await;
-    assert!(leaked.is_some_and(|url| url.contains("api_key=")));
 }
