@@ -1,11 +1,14 @@
-//! [`TextInput`]: a single-line text field with a cursor.
+//! [`TextInput`]: a text field with a cursor, on one line or on several.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
-/// The longest text the field accepts, in characters.
+/// The longest text a one-line field accepts, in characters.
 const MAX_CHARS: usize = 512;
+
+/// The longest text a multi-line field accepts, in characters.
+const MAX_CHARS_MULTILINE: usize = 20_000;
 
 /// Is `c` one of the Unicode characters that change the direction of the
 /// text around them (the embeddings, overrides and isolates)? A terminal
@@ -16,12 +19,20 @@ pub fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// A single-line text field. The cursor is a byte index that always sits on
-/// a character boundary, so every operation is safe on any Unicode text.
+fn cursor_style() -> Style {
+    Style::new()
+        .bg(Color::Rgb(0x30, 0xBA, 0x78))
+        .fg(Color::Black)
+}
+
+/// A text field, on one line by default. The cursor is a byte index that
+/// always sits on a character boundary, so every operation is safe on any
+/// Unicode text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextInput {
     text: String,
     cursor: usize,
+    multiline: bool,
 }
 
 impl TextInput {
@@ -29,6 +40,22 @@ impl TextInput {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty field that takes several lines: Enter starts a new line,
+    /// Up and Down move between lines, Home and End stay on the line.
+    #[must_use]
+    pub fn multiline() -> Self {
+        Self {
+            multiline: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the field takes several lines.
+    #[must_use]
+    pub const fn is_multiline(&self) -> bool {
+        self.multiline
     }
 
     /// The whole text.
@@ -53,9 +80,14 @@ impl TextInput {
     /// change the text direction, and anything beyond the length limit are
     /// ignored.
     pub fn insert(&mut self, c: char) {
-        if c.is_control()
+        let limit = if self.multiline {
+            MAX_CHARS_MULTILINE
+        } else {
+            MAX_CHARS
+        };
+        if (c.is_control() && !(self.multiline && c == '\n'))
             || is_bidi_control(c)
-            || self.text.chars().count() >= MAX_CHARS
+            || self.text.chars().count() >= limit
         {
             return;
         }
@@ -92,14 +124,85 @@ impl TextInput {
         }
     }
 
-    /// Move the cursor to the start.
+    /// Move the cursor to the start of its line.
     pub fn home(&mut self) {
-        self.cursor = 0;
+        self.cursor = self.line_start();
     }
 
-    /// Move the cursor to the end.
+    /// Move the cursor to the end of its line.
     pub fn end(&mut self) {
-        self.cursor = self.text.len();
+        self.cursor = self.line_end();
+    }
+
+    /// Move the cursor one line up, keeping its column when it can.
+    pub fn up(&mut self) {
+        let start = self.line_start();
+        if start == 0 {
+            return;
+        }
+        let column = self.text[start..self.cursor].chars().count();
+        let previous = self.text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
+        self.cursor = self.at_column(previous, start - 1, column);
+    }
+
+    /// Move the cursor one line down, keeping its column when it can.
+    pub fn down(&mut self) {
+        let end = self.line_end();
+        if end == self.text.len() {
+            return;
+        }
+        let column = self.text[self.line_start()..self.cursor].chars().count();
+        let next = end + 1;
+        let next_end = self.text[next..]
+            .find('\n')
+            .map_or(self.text.len(), |i| next + i);
+        self.cursor = self.at_column(next, next_end, column);
+    }
+
+    /// Start a new line at the cursor (multi-line fields only).
+    pub fn newline(&mut self) {
+        self.insert('\n');
+    }
+
+    /// The (line, display column) of the cursor, both from zero.
+    #[must_use]
+    pub fn cursor_line_col(&self) -> (usize, usize) {
+        let before = self.before_cursor();
+        let line = before.matches('\n').count();
+        let start = self.line_start();
+        (line, Line::from(&self.text[start..self.cursor]).width())
+    }
+
+    /// The text as lines, the cursor drawn when `focused`.
+    #[must_use]
+    pub fn lines(&self, focused: bool) -> Vec<Line<'static>> {
+        let mut offset = 0;
+        self.text
+            .split('\n')
+            .map(|line| {
+                let start = offset;
+                offset += line.len() + 1;
+                let end = start + line.len();
+                if !focused || self.cursor < start || self.cursor > end {
+                    return Line::from(line.to_owned());
+                }
+                let at = self.cursor - start;
+                let mut spans = Vec::new();
+                if at > 0 {
+                    spans.push(Span::raw(line[..at].to_owned()));
+                }
+                if let Some(c) = line[at..].chars().next() {
+                    spans.push(Span::styled(c.to_string(), cursor_style()));
+                    spans.push(Span::raw(line[at + c.len_utf8()..].to_owned()));
+                } else {
+                    spans.push(Span::styled(
+                        "█",
+                        Style::new().fg(Color::Rgb(0x30, 0xBA, 0x78)),
+                    ));
+                }
+                Line::from(spans)
+            })
+            .collect()
     }
 
     /// Remove all the text.
@@ -110,7 +213,8 @@ impl TextInput {
 
     /// Delete from the cursor to the end of the line (Ctrl-K).
     pub fn kill_to_end(&mut self) {
-        self.text.truncate(self.cursor);
+        let end = self.line_end();
+        self.text.replace_range(self.cursor..end, "");
     }
 
     /// Byte index of the cursor.
@@ -157,12 +261,7 @@ impl TextInput {
             spans.push(Span::raw(before));
         }
         if let Some(c) = self.char_under_cursor() {
-            spans.push(Span::styled(
-                c.to_string(),
-                Style::new()
-                    .bg(Color::Rgb(0x30, 0xBA, 0x78))
-                    .fg(Color::Black),
-            ));
+            spans.push(Span::styled(c.to_string(), cursor_style()));
             let after = self.after_cursor().to_owned();
             if !after.is_empty() {
                 spans.push(Span::raw(after));
@@ -185,6 +284,9 @@ impl TextInput {
             KeyCode::Delete => self.delete(),
             KeyCode::Left => self.left(),
             KeyCode::Right => self.right(),
+            KeyCode::Enter if self.multiline => self.newline(),
+            KeyCode::Up if self.multiline => self.up(),
+            KeyCode::Down if self.multiline => self.down(),
             KeyCode::Home => self.home(),
             KeyCode::End => self.end(),
             KeyCode::Char('u') if ctrl => self.clear(),
@@ -195,12 +297,34 @@ impl TextInput {
         }
     }
 
-    /// Replace all content with `text` and place the cursor at the end.
+    /// Replace all content with `text` and place the cursor at the end of
+    /// the text.
     pub fn set_text(&mut self, text: &str) {
         self.clear();
         for c in text.chars() {
             self.insert(c);
         }
+    }
+
+    /// Byte index where the cursor's line starts.
+    fn line_start(&self) -> usize {
+        self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1)
+    }
+
+    /// Byte index where the cursor's line ends.
+    fn line_end(&self) -> usize {
+        self.text[self.cursor..]
+            .find('\n')
+            .map_or(self.text.len(), |i| self.cursor + i)
+    }
+
+    /// The byte index `column` characters into the line `start..end`, or
+    /// the end of the line when it is shorter.
+    fn at_column(&self, start: usize, end: usize, column: usize) -> usize {
+        self.text[start..end]
+            .char_indices()
+            .nth(column)
+            .map_or(end, |(i, _)| start + i)
     }
 
     /// Byte index of the character before the cursor, if any.
@@ -307,5 +431,90 @@ mod tests {
             i.insert('x');
         }
         assert_eq!(i.text().chars().count(), MAX_CHARS);
+    }
+
+    fn lines(text: &str) -> TextInput {
+        let mut input = TextInput::multiline();
+        text.chars().for_each(|c| {
+            if c == '\n' {
+                input.newline();
+            } else {
+                input.insert(c);
+            }
+        });
+        input
+    }
+
+    #[test]
+    fn a_one_line_field_ignores_a_new_line() {
+        let mut i = TextInput::new();
+        i.insert('a');
+        i.newline();
+        i.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(i.text(), "a");
+    }
+
+    #[test]
+    fn enter_starts_a_line_and_the_cursor_follows() {
+        let mut i = lines("one\ntwo");
+        assert_eq!(i.cursor_line_col(), (1, 3));
+        i.on_key(KeyEvent::from(KeyCode::Enter));
+        i.insert('x');
+        assert_eq!(i.text(), "one\ntwo\nx");
+        assert_eq!(i.cursor_line_col(), (2, 1));
+    }
+
+    #[test]
+    fn up_and_down_keep_the_column_when_they_can() {
+        let mut i = lines("abcdef\nab\nabcd");
+        i.up();
+        assert_eq!(i.cursor_line_col(), (1, 2));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (0, 2));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (0, 2));
+        i.down();
+        i.down();
+        assert_eq!(i.cursor_line_col(), (2, 2));
+        i.down();
+        assert_eq!(i.cursor_line_col(), (2, 2));
+    }
+
+    #[test]
+    fn home_end_and_kill_stay_on_the_line() {
+        let mut i = lines("one\ntwo three\nfour");
+        i.up();
+        i.home();
+        assert_eq!(i.cursor_line_col(), (1, 0));
+        i.end();
+        assert_eq!(i.cursor_line_col(), (1, 9));
+        i.home();
+        i.right();
+        i.right();
+        i.right();
+        i.right();
+        i.kill_to_end();
+        assert_eq!(i.text(), "one\ntwo \nfour");
+    }
+
+    #[test]
+    fn the_cursor_is_drawn_on_its_own_line_only() {
+        let mut i = lines("ab\ncd");
+        i.up();
+        let lines = i.lines(true);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].spans.iter().any(|s| s.content == "█"));
+        assert!(lines[1].spans.iter().all(|s| s.content != "█"));
+        assert_eq!(i.lines(false)[1].to_string(), "cd");
+    }
+
+    #[test]
+    fn multibyte_lines_move_by_character() {
+        let mut i = lines("日本語\n🐛a");
+        i.up();
+        assert_eq!(i.cursor_line_col().0, 0);
+        i.end();
+        i.down();
+        assert_eq!(i.text()[..i.cursor()].chars().last(), Some('a'));
     }
 }
