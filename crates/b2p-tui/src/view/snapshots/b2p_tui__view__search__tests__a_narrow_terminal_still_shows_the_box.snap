@@ -1,9 +1,10 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 422
+assertion_line: 424
 expression: "render(36, 14, |f| view(&model, f))"
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups     "
+"                                    "
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                "
 "██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug"
 "██▀▀█▄  ▄█▀   ██                    "
@@ -15,5 +16,4 @@ expression: "render(36, 14, |f| view(&model, f))"
 "  Keywords: search in the summaries "
 "  Status: ● All  ○ Open  ○ Closed   "
 "╭ Syntax ──────────────────────────╮"
-"╰──────────────────────────────────╯"
 "Enter search · Ctrl-U clear ·F1 help"

@@ -878,7 +878,7 @@ async fn a_click_without_a_drag_selects_and_copies_nothing() {
 async fn a_key_press_clears_the_selection() {
     let mut model = Model::new();
     model.search.recent = vec!["curl".into()];
-    select(&mut model, (100, 40), (52, 20), (60, 21));
+    select(&mut model, (100, 40), (52, 21), (60, 22));
     assert!(model.selection.is_some());
     update(&mut model, press(KeyCode::Char('x')));
     assert!(model.selection.is_none());

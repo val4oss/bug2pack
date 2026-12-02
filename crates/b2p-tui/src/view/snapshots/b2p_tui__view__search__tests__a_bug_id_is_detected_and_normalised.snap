@@ -1,9 +1,10 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 375
+assertion_line: 377
 expression: "screen(&typed(\"boo#1000001\"))"
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups                                  1-3 switch tab "
+"                                                                                "
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
 "██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package                                 "
 "██▀▀█▄  ▄█▀   ██                                                                "
@@ -22,7 +23,6 @@ expression: "screen(&typed(\"boo#1000001\"))"
 "│  jane@example.com  Bugs where Jane is assignee, reporter, in CC              │"
 "│  curl crash        Bugs whose summary contains these words                   │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
-"                                                                                "
 "                                                                                "
 "                                                                                "
 "                                                                                "

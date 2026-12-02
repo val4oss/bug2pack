@@ -132,7 +132,7 @@ mod tests {
         open(&mut model);
         let shown = screen(&model, 120, 40);
         // The logo above the popup and the bar below it are still there.
-        assert!(shown.lines().nth(1).is_some_and(|l| l.contains("██▀▀█▄")));
+        assert!(shown.lines().nth(2).is_some_and(|l| l.contains("██▀▀█▄")));
         assert!(
             shown
                 .lines()
@@ -149,7 +149,7 @@ mod tests {
         let top = shown
             .lines()
             .find(|l| l.contains("╭ Help"))
-            .and_then(|l| l.chars().position(|c| c == '╭'));
+            .and_then(|l| l.find("╭ Help").map(|at| l[..at].chars().count()));
         // 120 columns, 72 wide: 24 columns on each side, after the quote.
         assert_eq!(top, Some(1 + 24));
     }
