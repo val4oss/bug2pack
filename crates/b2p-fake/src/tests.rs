@@ -300,3 +300,8 @@ async fn build_service_failures_are_injectable_too() {
         .await;
     assert!(matches!(r, Err(AppError::Unreachable { .. })));
 }
+
+#[tokio::test]
+async fn in_memory_draft_store_honours_the_contract() {
+    b2p_app::contract::check_draft_store(&InMemoryDraftStore::new()).await;
+}

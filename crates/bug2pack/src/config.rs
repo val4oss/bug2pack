@@ -109,6 +109,8 @@ pub struct ResolvedConfig {
     pub cache_path: PathBuf,
     /// Path to annotations.db.
     pub annotations_path: PathBuf,
+    /// Directory of the drafts of updates being written.
+    pub drafts_dir: PathBuf,
     /// Default role filter for searches.
     pub search_default_role: Option<Role>,
     /// Saved Searches (built-ins + user configured).
@@ -172,6 +174,21 @@ pub fn data_dir(
     Some(base.join("b2p"))
 }
 
+/// The directory holding state worth keeping across runs (drafts).
+pub fn state_dir(
+    xdg_state_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    let xdg = xdg_state_home
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let base = match xdg {
+        Some(dir) => dir,
+        None => PathBuf::from(home?).join(".local").join("state"),
+    };
+    Some(base.join("b2p"))
+}
+
 /// Path to `config.toml`.
 pub fn config_path(
     xdg_config_home: Option<OsString>,
@@ -231,6 +248,11 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         data_dir(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
             .unwrap_or_else(|| PathBuf::from("."))
             .join("annotations.db");
+
+    let drafts_dir =
+        state_dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("drafts");
 
     let mut saved_searches = Vec::new();
     if let Some(ref user_email) = email {
@@ -304,6 +326,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         cache_policy,
         cache_path,
         annotations_path,
+        drafts_dir,
         search_default_role,
         saved_searches,
         groups,

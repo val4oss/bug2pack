@@ -6,8 +6,11 @@
 
 #[cfg(test)]
 mod acceptance;
+#[cfg(test)]
+mod acceptance_update;
 mod app;
 mod clipboard;
+mod edit;
 #[cfg(test)]
 mod fuzz;
 mod help;

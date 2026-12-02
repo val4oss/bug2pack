@@ -3,6 +3,10 @@
 //! [`SqliteCache`] implements the [`b2p_app::Cache`] port on top of a
 //! disposable SQLite database (`cache.db`).
 
+mod drafts;
+
+pub use drafts::FileDraftStore;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

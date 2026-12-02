@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
 use b2p_app::{
-    AnnotationStore, App, Cache, CachingBugTracker, TrackerRegistry,
+    AnnotationStore, App, Cache, CachingBugTracker, DraftStore, TrackerRegistry,
 };
 use b2p_bugzilla::BugzillaAdapter;
-use b2p_fake::{FakeBugTracker, InMemoryAnnotationStore, InMemoryCache};
-use b2p_store::{SqliteAnnotationStore, SqliteCache};
+use b2p_fake::{
+    FakeBugTracker, InMemoryAnnotationStore, InMemoryCache, InMemoryDraftStore,
+};
+use b2p_store::{FileDraftStore, SqliteAnnotationStore, SqliteCache};
 use color_eyre::eyre::Result;
 
 use crate::config::ResolvedConfig;
@@ -55,7 +57,13 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     };
-    let app = App::new(Arc::new(registry), annotations, DEFAULT_TRACKER);
+    let drafts: Arc<dyn DraftStore> = if mock {
+        Arc::new(InMemoryDraftStore::new())
+    } else {
+        Arc::new(FileDraftStore::new(&config.drafts_dir))
+    };
+    let app = App::new(Arc::new(registry), annotations, DEFAULT_TRACKER)
+        .with_draft_store(drafts);
     Ok(match &config.config_path {
         Some(path) => {
             app.with_group_store(Arc::new(ConfigGroupStore::new(path.clone())))
@@ -77,6 +85,7 @@ mod tests {
             cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
             annotations_path: std::env::temp_dir()
                 .join("b2p_test_wiring_ann.db"),
+            drafts_dir: std::env::temp_dir().join("b2p_test_wiring_drafts"),
             search_default_role: None,
             saved_searches: Vec::new(),
             groups: Vec::new(),

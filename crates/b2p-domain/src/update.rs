@@ -1,5 +1,6 @@
 //! [`BugUpdate`]: a change the Maintainer wants to write to a Bug.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{BugId, Comment};
@@ -8,7 +9,7 @@ use crate::{BugId, Comment};
 const RESOLVED: &str = "RESOLVED";
 
 /// A Comment to post on a Bug.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewComment {
     /// The text, reply marker included.
     pub text: String,
@@ -69,7 +70,7 @@ pub enum UpdateError {
 
 /// The changes to write to one Bug: fields, CC, Needinfo Requests and a
 /// Comment. A field left `None` is not touched.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BugUpdate {
     /// The Bug to change.
     pub bug: BugId,

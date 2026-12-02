@@ -113,6 +113,9 @@ fn hint(model: &Model) -> &'static str {
     if model.group_dialog.is_some() {
         return "Tab field · Enter save · Esc cancel";
     }
+    if model.update_dialog.is_some() {
+        return "Tab field · Ctrl-S send · Esc keep draft";
+    }
     if model.help.is_some() {
         return "j/k scroll · PgUp/PgDn page · Esc close";
     }

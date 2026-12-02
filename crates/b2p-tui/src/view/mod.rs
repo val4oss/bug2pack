@@ -5,6 +5,7 @@ mod badge;
 mod bar;
 mod details;
 mod dialog;
+mod edit;
 mod groups;
 mod help;
 mod logo;
@@ -78,6 +79,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
         bar::render(model, frame, bottom);
         help::render(model, frame, body);
         dialog::render(model, frame, body);
+        edit::render(model, frame, body);
     } else {
         match model.screen() {
             Screen::Search => search::render(model, frame, frame.area()),

@@ -292,12 +292,19 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - **Concurrent edits**: when editing starts, the Bug's last-changed time is
   recorded. On submit, the Bug is re-fetched; if it changed in the meantime,
   the changes (new Comments, Activity) are shown and the Maintainer chooses
-  *submit anyway / rework / cancel*. The draft is never lost: it is saved
+  *force / rework / cancel*. The draft is never lost: it is saved
   to `$XDG_STATE_HOME/b2p/drafts/` and survives a crash or a closed
   terminal.
 - **Confirmation**: every submit shows a summary (fields old → new, Comment
   preview, Needinfo changes, private/public) and requires a confirmation key.
   This cannot be skipped: Comments cannot be deleted from Bugzilla.
+- **Force**: a failed check (unknown email, concurrent edit) stops the
+  write. The Maintainer can force it, but only through a second question
+  that lists what is ignored and needs a distinct key (`Y`); there is no
+  flag or setting that forces. The use case needs an `Approval` value that
+  only these dialogs build.
+- `u` opens the dialog from Results, Details and Groups, `R` opens it on the
+  reply field. Without an API key it refuses to open and no request is sent.
 
 ### Group view
 

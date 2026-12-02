@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use super::PRIMARY;
 use crate::model::{GroupDialogField, Model};
 
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
+pub(super) fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let vertical = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Length(height),
@@ -26,7 +26,10 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 }
 
 /// Wrap error text across multiple lines so long messages are never truncated.
-fn wrap_error_lines(err: &str, max_width: usize) -> Vec<Line<'static>> {
+pub(super) fn wrap_error_lines(
+    err: &str,
+    max_width: usize,
+) -> Vec<Line<'static>> {
     let prefix = "Error: ";
     let indent = "       ";
     let text_width = max_width.saturating_sub(7).max(20);

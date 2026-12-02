@@ -3,7 +3,7 @@
 //! [`Command`]s the caller must send to the application.
 
 use b2p_app::domain::{
-    BugId, Note, Package, PackageLink, RecentSearch, Role, RoleFilter,
+    Bug, BugId, Note, Package, PackageLink, RecentSearch, Role, RoleFilter,
     SearchQuery, StatusFilter, Tag,
 };
 use b2p_app::{Command, Event, SearchOutcome};
@@ -13,6 +13,7 @@ use ratatui::crossterm::event::{
     MouseEventKind,
 };
 
+use crate::edit::Field;
 use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
@@ -148,6 +149,9 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if model.group_dialog.is_some() {
         return on_group_dialog_key(model, key);
+    }
+    if model.update_dialog.is_some() {
+        return crate::edit::on_key(model, key);
     }
 
     let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -561,6 +565,8 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 open_note_dialog(model, bug_id);
             }
         }
+        Action::Update => return open_update(model, Field::Status),
+        Action::Reply => return open_update(model, Field::ReplyTo),
         Action::Link => {
             if let Some(bug_id) = model.selected_bug_id() {
                 model.package_dialog = Some(PackageDialogState {
@@ -651,6 +657,8 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 open_note_dialog(model, bug_id);
             }
         }
+        Action::Update => return open_update(model, Field::Status),
+        Action::Reply => return open_update(model, Field::ReplyTo),
         Action::Link => {
             if let Some(bug_id) = model.selected_bug_id() {
                 model.package_dialog = Some(PackageDialogState {
@@ -892,6 +900,36 @@ fn switch_to_groups(model: &mut Model) -> Vec<Command> {
         saved_searches: model.search.saved.clone(),
         bypass_cache: false,
     }]
+}
+
+/// The Bug selected on the current screen, as fully as it is known.
+fn selected_bug(model: &Model) -> Option<Bug> {
+    let id = model.selected_bug_id()?;
+    model
+        .bugs
+        .get(&id)
+        .cloned()
+        .or_else(|| match model.screen() {
+            Screen::Results => model
+                .results
+                .as_ref()
+                .and_then(|r| r.selected_hit())
+                .map(|h| h.bug.clone()),
+            Screen::Groups => {
+                model.groups.selected_hit().map(|h| h.bug.clone())
+            }
+            Screen::Details => {
+                model.details.as_ref().map(|d| d.fallback.clone())
+            }
+            Screen::Search => None,
+        })
+}
+
+fn open_update(model: &mut Model, field: Field) -> Vec<Command> {
+    match selected_bug(model) {
+        Some(bug) => crate::edit::open(model, bug, field),
+        None => Vec::new(),
+    }
 }
 
 fn open_note_dialog(model: &mut Model, bug_id: BugId) {
@@ -1482,6 +1520,8 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 }
                 Vec::new()
             }
+            Some(Action::Update) => open_update(model, Field::Status),
+            Some(Action::Reply) => open_update(model, Field::ReplyTo),
             Some(Action::Link) => {
                 if let Some(bug_id) = model.selected_bug_id() {
                     model.package_dialog = Some(PackageDialogState {
@@ -1558,6 +1598,32 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     }
                     model.failed.insert(bug_id, e.to_string());
                 }
+            }
+            Vec::new()
+        }
+        event @ Event::DraftLoaded { .. } => {
+            crate::edit::on_draft_loaded(model, event);
+            Vec::new()
+        }
+        event @ Event::EmailsChecked { .. } => {
+            crate::edit::on_emails_checked(model, event);
+            Vec::new()
+        }
+        event @ Event::UpdateSubmitted { .. } => {
+            crate::edit::on_submitted(model, event);
+            Vec::new()
+        }
+        Event::DraftSaved { result, .. } => {
+            if let Err(e) = result {
+                model.notice =
+                    Some(Notice::error(format!("draft not saved: {e}")));
+            }
+            Vec::new()
+        }
+        Event::DraftDiscarded { result, .. } => {
+            if let Err(e) = result {
+                model.notice =
+                    Some(Notice::error(format!("draft not discarded: {e}")));
             }
             Vec::new()
         }

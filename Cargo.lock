@@ -232,6 +232,7 @@ dependencies = [
  "jiff",
  "rusqlite",
  "rusqlite_migration",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
 ]

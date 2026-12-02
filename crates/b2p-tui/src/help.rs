@@ -93,9 +93,9 @@ fn section(
 pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
     use Action::{
         Back, Bottom, ClearSplit, Down, Filter, Help, Link, NextBug, NextPanel,
-        Note, Open, PageDown, PageUp, PrevBug, Quit, Refresh, ReverseSort,
-        Sort, SplitBy, TabGroups, TabResults, TabSearch, Tag, ToggleList,
-        TogglePreview, Top, Up,
+        Note, Open, PageDown, PageUp, PrevBug, Quit, Refresh, Reply,
+        ReverseSort, Sort, SplitBy, TabGroups, TabResults, TabSearch, Tag,
+        ToggleList, TogglePreview, Top, Up, Update,
     };
     let k = keymap;
     let mut sections = match screen {
@@ -137,6 +137,8 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                     bound(k, &[Tag], "Add or remove Tags"),
                     bound(k, &[Note], "Add or edit a local Note"),
                     bound(k, &[Link], "Add or remove Package Links"),
+                    bound(k, &[Update], "Update the Bug, add a Comment"),
+                    bound(k, &[Reply], "Reply to a Comment"),
                     bound(k, &[Back], "Go back; first removes the filter"),
                 ],
             ),
@@ -159,6 +161,8 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[Tag], "Add or remove Tags"),
                 bound(k, &[Note], "Add or edit a local Note"),
                 bound(k, &[Link], "Add or remove Package Links"),
+                bound(k, &[Update], "Update the Bug, add a Comment"),
+                bound(k, &[Reply], "Reply to a Comment"),
                 bound(k, &[Back], "Go back"),
             ],
         )],
@@ -174,6 +178,8 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[Tag], "Add or remove Tags"),
                 bound(k, &[Note], "Add or edit a local Note"),
                 bound(k, &[Link], "Add or remove Package Links"),
+                bound(k, &[Update], "Update the Bug, add a Comment"),
+                bound(k, &[Reply], "Reply to a Comment"),
                 bound(k, &[TabSearch], "Switch to Search screen"),
                 bound(k, &[TabResults], "Switch to Results screen"),
                 bound(k, &[TabGroups], "Switch to Groups screen"),

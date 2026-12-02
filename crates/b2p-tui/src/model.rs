@@ -459,6 +459,8 @@ pub struct Model {
     pub note_dialog: Option<NoteDialogState>,
     /// Active Group management dialog overlay.
     pub group_dialog: Option<GroupDialogState>,
+    /// Active dialog to update a Bug.
+    pub update_dialog: Option<crate::edit::UpdateDialog>,
     /// Counter behind [`Model::next_request_id`].
     last_request: u64,
 }
@@ -495,6 +497,7 @@ impl Model {
             package_dialog: None,
             note_dialog: None,
             group_dialog: None,
+            update_dialog: None,
             last_request: 0,
         }
     }

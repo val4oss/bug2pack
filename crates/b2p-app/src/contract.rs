@@ -8,12 +8,14 @@
 //!
 //! Only compiled with the `test-support` feature, from tests.
 
-use b2p_domain::{BugId, Codestream, Note, Package, PackageLink, Tag};
+use b2p_domain::{
+    BugId, BugUpdate, Codestream, NewComment, Note, Package, PackageLink, Tag,
+};
 use jiff::Timestamp;
 
 use crate::{
     AnnotationStore, AppError, BugTracker, BuildService, Cache, CacheEntry,
-    CacheKind, TrackerQuery,
+    CacheKind, DraftStore, TrackerQuery,
 };
 
 /// Unwrap a port result in a test, naming the step that failed.
@@ -264,4 +266,30 @@ pub async fn check_build_service(
         matches!(missing, Err(AppError::NotFound(_))),
         "contract: a missing Package must give NotFound, got {missing:?}"
     );
+}
+
+/// Behaviour every [`DraftStore`] must have. The store must be empty.
+pub async fn check_draft_store(store: &dyn DraftStore) {
+    let bug = BugId::Bugzilla(1);
+    let other = BugId::Bugzilla(2);
+    let mut draft = BugUpdate::new(bug.clone());
+    draft.priority = Some("P1 - Urgent".into());
+    draft.comment = Some(NewComment::new("line one\nline two"));
+
+    assert_eq!(ok(store.load(&bug).await, "load none"), None);
+
+    ok(store.save(&draft).await, "save");
+    assert_eq!(ok(store.load(&bug).await, "load"), Some(draft.clone()));
+    assert_eq!(ok(store.load(&other).await, "load other"), None);
+
+    let mut newer = draft.clone();
+    newer.priority = Some("P2 - High".into());
+    ok(store.save(&newer).await, "replace");
+    assert_eq!(ok(store.load(&bug).await, "load newer"), Some(newer));
+
+    ok(store.discard(&other).await, "discard other");
+    assert!(ok(store.load(&bug).await, "still there").is_some());
+    ok(store.discard(&bug).await, "discard");
+    assert_eq!(ok(store.load(&bug).await, "gone"), None);
+    ok(store.discard(&bug).await, "discard twice");
 }

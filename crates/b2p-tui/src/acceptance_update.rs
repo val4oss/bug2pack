@@ -1,0 +1,256 @@
+//! Acceptance tests of Slice 6: the Maintainer changes a Bug from the TUI,
+//! played on the fake Bug Tracker. Nothing here writes to a real tracker.
+
+use std::sync::Arc;
+
+use b2p_app::domain::BugId;
+use b2p_app::{App, DraftStore};
+use b2p_fake::{FakeBugTracker, InMemoryDraftStore};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::edit::Stage;
+use crate::model::{Model, Screen};
+use crate::testing::{drive_with, press, render, test_app_with, typing};
+use crate::update::Msg;
+use crate::view::view;
+
+const BUG: &str = "bsc#1000001";
+
+fn screen(model: &Model) -> String {
+    render(100, 34, |f| view(model, f))
+}
+
+fn ctrl(c: char) -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
+fn key(c: char) -> Msg {
+    press(KeyCode::Char(c))
+}
+
+fn id() -> BugId {
+    BUG.parse().unwrap()
+}
+
+/// The app over `tracker` (a clone that shares its Bugs and its log of
+/// writes), with an in-memory draft store.
+fn app_with(tracker: &FakeBugTracker) -> (App, Arc<InMemoryDraftStore>) {
+    let drafts = Arc::new(InMemoryDraftStore::new());
+    let app = test_app_with(tracker.clone())
+        .with_draft_store(Arc::clone(&drafts) as Arc<dyn DraftStore>);
+    (app, drafts)
+}
+
+/// A model on the details of the Bug, ready to press `u`.
+async fn on_details(app: &App) -> Model {
+    let mut model = Model::new();
+    drive_with(
+        app,
+        &mut model,
+        typing(BUG).into_iter().chain([press(KeyCode::Enter)]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+    model
+}
+
+fn rights(n: usize) -> Vec<Msg> {
+    (0..n).map(|_| press(KeyCode::Right)).collect()
+}
+
+fn tabs(n: usize) -> Vec<Msg> {
+    (0..n).map(|_| press(KeyCode::Tab)).collect()
+}
+
+#[tokio::test]
+async fn a_priority_change_shows_a_summary_then_is_written_once_confirmed() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+
+    drive_with(&app, &mut model, [key('u')]).await;
+    insta::assert_snapshot!("the_update_form", screen(&model));
+
+    // Status, Assignee, QA contact, then Priority.
+    drive_with(&app, &mut model, tabs(3)).await;
+    drive_with(&app, &mut model, rights(2)).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    assert!(
+        tracker.writes().is_empty(),
+        "written before the confirmation"
+    );
+    insta::assert_snapshot!("the_update_summary", screen(&model));
+
+    drive_with(&app, &mut model, [key('y')]).await;
+    assert_eq!(tracker.writes().len(), 1);
+    assert_eq!(tracker.writes()[0].priority.as_deref(), Some("P1 - Urgent"));
+    assert!(model.update_dialog.is_none());
+    assert_eq!(
+        model.bugs.get(&id()).and_then(|b| b.priority.as_deref()),
+        Some("P1 - Urgent")
+    );
+}
+
+#[tokio::test]
+async fn resolving_needs_a_resolution_and_sends_nothing_without_one() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    drive_with(&app, &mut model, rights(4)).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    assert!(screen(&model).contains("Resolution is required"));
+    assert!(tracker.writes().is_empty());
+
+    // Choose one: the next field after Status is the Resolution.
+    drive_with(
+        &app,
+        &mut model,
+        [press(KeyCode::Tab), press(KeyCode::Right)],
+    )
+    .await;
+    drive_with(&app, &mut model, [ctrl('s'), key('y')]).await;
+    let writes = tracker.writes();
+    assert_eq!(writes[0].status.as_deref(), Some("RESOLVED"));
+    assert_eq!(writes[0].resolution.as_deref(), Some("FIXED"));
+}
+
+#[tokio::test]
+async fn an_unknown_email_blocks_the_write_until_it_is_forced() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    drive_with(&app, &mut model, tabs(1)).await;
+    drive_with(&app, &mut model, typing("ghost@nowhere.example")).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    insta::assert_snapshot!("an_unknown_email", screen(&model));
+
+    // Enter and y do nothing: the tracker does not know this person.
+    drive_with(&app, &mut model, [press(KeyCode::Enter), key('y')]).await;
+    assert!(tracker.writes().is_empty());
+
+    // Forcing takes F, then a capital Y.
+    drive_with(&app, &mut model, [key('F')]).await;
+    insta::assert_snapshot!("forcing_an_unknown_email", screen(&model));
+    drive_with(&app, &mut model, [key('y')]).await;
+    assert!(tracker.writes().is_empty());
+    drive_with(&app, &mut model, [key('Y')]).await;
+    assert_eq!(tracker.writes().len(), 1);
+    assert_eq!(
+        tracker.writes()[0].assignee.as_deref(),
+        Some("ghost@nowhere.example")
+    );
+}
+
+#[tokio::test]
+async fn a_known_email_goes_through_with_a_plain_confirmation() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    drive_with(&app, &mut model, tabs(1)).await;
+    drive_with(&app, &mut model, typing("bob@example.com")).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    assert!(screen(&model).contains("✓ bob@example.com"));
+    drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
+    assert_eq!(tracker.writes().len(), 1);
+}
+
+#[tokio::test]
+async fn a_bug_changed_meanwhile_is_a_collision_the_maintainer_decides() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    drive_with(&app, &mut model, tabs(3)).await;
+    drive_with(&app, &mut model, [press(KeyCode::Right)]).await;
+
+    // Someone else comments while the form is open.
+    tracker.edit(&id(), |bug| {
+        bug.updated = Some(jiff::Timestamp::now());
+        bug.comments.push(b2p_app::domain::Comment {
+            number: 77,
+            author: "dave@example.com".into(),
+            date: jiff::Timestamp::now(),
+            text: "I just fixed it".into(),
+            private: false,
+            replies_to: None,
+        });
+    });
+    drive_with(&app, &mut model, [ctrl('s'), key('y')]).await;
+    assert!(matches!(
+        model.update_dialog.as_ref().map(|d| &d.stage),
+        Some(Stage::Collision(_))
+    ));
+    insta::assert_snapshot!("a_collision", screen(&model));
+    assert!(tracker.writes().is_empty());
+
+    // Rework: back on the form, resting on the current Bug; the write
+    // now goes through.
+    drive_with(&app, &mut model, [key('r'), ctrl('s'), key('y')]).await;
+    assert_eq!(tracker.writes().len(), 1);
+}
+
+#[tokio::test]
+async fn nothing_is_written_in_anonymous_mode() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    model.anonymous = true;
+    drive_with(&app, &mut model, [key('u')]).await;
+    assert!(model.update_dialog.is_none());
+    assert!(model.notice.is_some());
+    assert!(tracker.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_draft_survives_closing_the_dialog() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, drafts) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    drive_with(&app, &mut model, tabs(10)).await;
+    drive_with(&app, &mut model, typing("first line")).await;
+    drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
+    drive_with(&app, &mut model, typing("second line")).await;
+    drive_with(&app, &mut model, [press(KeyCode::Esc)]).await;
+    assert!(model.update_dialog.is_none());
+    assert!(drafts.load(&id()).await.unwrap().is_some());
+
+    // Reopened, the text is back; a write removes the draft.
+    drive_with(&app, &mut model, [key('u')]).await;
+    insta::assert_snapshot!("a_restored_draft", screen(&model));
+    drive_with(&app, &mut model, [ctrl('s'), key('y')]).await;
+    let writes = tracker.writes();
+    assert_eq!(
+        writes[0].comment.as_ref().map(|c| c.text.as_str()),
+        Some("first line\nsecond line")
+    );
+    assert!(drafts.load(&id()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_reply_to_a_private_comment_is_written_private() {
+    let tracker = FakeBugTracker::bundled();
+    tracker.edit(&id(), |bug| {
+        bug.comments.push(b2p_app::domain::Comment {
+            number: 50,
+            author: "carol@example.org".into(),
+            date: jiff::Timestamp::now(),
+            text: "internal".into(),
+            private: true,
+            replies_to: None,
+        });
+    });
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('R')]).await;
+    drive_with(&app, &mut model, typing("50")).await;
+    drive_with(&app, &mut model, [press(KeyCode::Tab)]).await;
+    drive_with(&app, &mut model, typing("thanks")).await;
+    drive_with(&app, &mut model, [ctrl('s'), key('y')]).await;
+    let comment = tracker.writes()[0].comment.clone().unwrap();
+    assert!(comment.private);
+    assert_eq!(comment.replies_to, Some(50));
+}

@@ -12,6 +12,7 @@
 mod annotations;
 mod build_service;
 mod cache;
+mod drafts;
 mod faults;
 mod fixtures;
 mod tracker;
@@ -21,6 +22,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub use annotations::InMemoryAnnotationStore;
 pub use build_service::FakeBuildService;
 pub use cache::InMemoryCache;
+pub use drafts::InMemoryDraftStore;
 pub use faults::Faults;
 pub use fixtures::{FixtureError, example};
 pub use tracker::FakeBugTracker;

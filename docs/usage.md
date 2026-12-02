@@ -24,6 +24,8 @@ using `b2p` for daily packaging and maintenance workflows.
 10. [Maintainer Workflows and Recipes](#maintainer-workflows-and-recipes)
 11. [Complete Keybinding Reference](#complete-keybinding-reference)
 
+Updating a Bug is described [here](#updating-a-bug).
+
 ---
 
 ## Core Concepts
@@ -267,7 +269,60 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 - `t`: Open Tag management dialog.
 - `n`: Open Note editor dialog.
 - `l`: Open Package Link dialog.
+- `u`: Update the Bug (see [Updating a Bug](#updating-a-bug)).
+- `R`: Reply to a Comment.
 - `Esc` or `Backspace`: Return to the previous screen (Results or Groups).
+
+---
+
+## Updating a Bug
+
+`u` (or `R` to reply) opens the update dialog on the selected Bug, from
+Results, Details or Groups. It is the only way `b2p` writes to a Bug
+Tracker. It needs an API key: in anonymous mode the dialog refuses to open.
+
+### The form
+
+`Tab` / `Shift-Tab` move between fields. Fields you leave alone are not
+changed.
+
+| Field | How to fill it |
+|---|---|
+| Status | `←` / `→` choose a Status |
+| Resolution | Shown only with `RESOLVED`, and required then |
+| Assignee, QA contact | An email address |
+| Priority, Severity | `←` / `→` choose |
+| Add to CC, Remove from CC | Emails, separated by commas |
+| Ask needinfo, Clear needinfo | Emails, separated by commas |
+| Reply to # | A Comment number: the reply marker is written for you |
+| Comment | Several lines: `Enter` starts a new line |
+| Private | `Space` toggles; a Reply to a Private Comment is private |
+
+### Sending
+
+1. `Ctrl-S` (or `Enter` outside the Comment) checks the form. A Status of
+   `RESOLVED` without a Resolution is refused here, before any request.
+2. Every email you write (assignee, QA contact, CC to add, needinfo) is
+   first looked up on the Bug Tracker. Removals are not checked.
+3. A summary lists every change and what the lookup found. `Enter` or `y`
+   writes it; `Esc` goes back to the form. Nothing is sent before this.
+
+### When a check fails
+
+- **Unknown email**: the summary marks it `✗` and `Enter` / `y` do nothing.
+  If the Bug Tracker cannot answer, the email is marked `?`, never passed
+  silently.
+- **The Bug changed while you edited** (a new Comment, another change): the
+  changes are shown and you choose `F` force, `r` rework on the current Bug,
+  or `Esc` cancel.
+- **Force** (`F`) never writes by itself: it asks a second question, and only
+  a capital `Y` writes, going past the warnings shown.
+
+### Drafts
+
+What you typed is kept in `$XDG_STATE_HOME/b2p/drafts/` (one file per Bug)
+when you press `Tab`, or `Esc`. Opening the dialog again restores it. A draft
+is removed when the update is written, or with `Ctrl-X`.
 
 ---
 
@@ -529,6 +584,8 @@ or **Groups** screens.
 | `t` | Open Tag dialog |
 | `n` | Open Note dialog |
 | `l` | Open Package Link dialog |
+| `u` | Update the Bug |
+| `R` | Reply to a Comment |
 | `Esc` / `Backspace` | Return to Results or Groups |
 
 ### Groups Screen (Tab 3)

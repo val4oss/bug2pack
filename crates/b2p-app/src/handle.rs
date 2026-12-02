@@ -6,15 +6,16 @@
 use std::sync::Arc;
 
 use b2p_domain::{
-    Bug, BugAnnotations, BugId, Candidate, Group, Note, Openness, Package,
-    PackageLink, Role, SavedSearch, Status, Tag, Tracker,
+    Bug, BugAnnotations, BugId, BugUpdate, Candidate, Group, Note, Openness,
+    Package, PackageLink, Role, SavedSearch, Status, Tag, Tracker,
 };
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::{
-    AnnotationStore, AppError, GetBug, GroupStore, NoGroupStore, SearchBugs,
-    SearchHit, SearchOutcome, TrackerRegistry,
+    AnnotationStore, AppError, Approval, DraftStore, EmailCheck, GetBug,
+    GroupStore, NoDraftStore, NoGroupStore, SearchBugs, SearchHit,
+    SearchOutcome, TrackerRegistry, UpdateBug, UpdateOutcome,
 };
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
@@ -142,6 +143,45 @@ pub enum Command {
     LoadAllAnnotations {
         /// Request identifier.
         id: RequestId,
+    },
+    /// Ask the Bug Tracker whether the emails an update writes are known.
+    CheckEmails {
+        /// Request identifier.
+        id: RequestId,
+        /// The update.
+        update: Box<BugUpdate>,
+    },
+    /// Write an update the Maintainer has confirmed.
+    SubmitUpdate {
+        /// Request identifier.
+        id: RequestId,
+        /// The update.
+        update: Box<BugUpdate>,
+        /// The Bug as it was when editing started.
+        base: Box<Bug>,
+        /// The Maintainer's go-ahead.
+        approval: Approval,
+    },
+    /// Keep the update being written.
+    SaveDraft {
+        /// Request identifier.
+        id: RequestId,
+        /// The draft.
+        draft: Box<BugUpdate>,
+    },
+    /// Look for the draft of a Bug.
+    LoadDraft {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug.
+        bug_id: BugId,
+    },
+    /// Throw the draft of a Bug away.
+    DiscardDraft {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug.
+        bug_id: BugId,
     },
     /// Save groups to config file.
     SaveGroups {
@@ -347,6 +387,45 @@ pub enum Event {
         result:
             Result<std::collections::HashMap<BugId, BugAnnotations>, AppError>,
     },
+    /// A [`Command::CheckEmails`] finished.
+    EmailsChecked {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// What the Bug Tracker says about each email.
+        result: Result<Vec<EmailCheck>, AppError>,
+    },
+    /// A [`Command::SubmitUpdate`] finished.
+    UpdateSubmitted {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// How it ended.
+        result: Result<UpdateOutcome, AppError>,
+    },
+    /// A [`Command::SaveDraft`] finished.
+    DraftSaved {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Save result.
+        result: Result<(), AppError>,
+    },
+    /// A [`Command::LoadDraft`] finished.
+    DraftLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Bug.
+        bug_id: BugId,
+        /// The draft, if there was one.
+        result: Result<Option<Box<BugUpdate>>, AppError>,
+    },
+    /// A [`Command::DiscardDraft`] finished.
+    DraftDiscarded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Bug.
+        bug_id: BugId,
+        /// Result.
+        result: Result<(), AppError>,
+    },
     /// A [`Command::SaveGroups`] finished.
     GroupsSaved {
         /// Request identifier of the command.
@@ -367,6 +446,10 @@ pub struct App {
     pub annotations: Arc<dyn AnnotationStore>,
     /// Where the Groups are saved.
     pub group_store: Arc<dyn GroupStore>,
+    /// Write changes to Bugs.
+    pub update: UpdateBug,
+    /// Where the update being written is kept.
+    pub drafts: Arc<dyn DraftStore>,
 }
 
 impl App {
@@ -380,6 +463,8 @@ impl App {
     ) -> Self {
         Self {
             get_bug: GetBug::new(Arc::clone(&registry)),
+            update: UpdateBug::new(Arc::clone(&registry)),
+            drafts: Arc::new(NoDraftStore),
             search: SearchBugs::new(registry, default_tracker)
                 .with_annotations(Arc::clone(&annotations)),
             annotations,
@@ -391,6 +476,13 @@ impl App {
     #[must_use]
     pub fn with_group_store(mut self, store: Arc<dyn GroupStore>) -> Self {
         self.group_store = store;
+        self
+    }
+
+    /// Set where drafts are kept.
+    #[must_use]
+    pub fn with_draft_store(mut self, store: Arc<dyn DraftStore>) -> Self {
+        self.drafts = store;
         self
     }
 
@@ -527,6 +619,40 @@ impl App {
             Command::LoadAllAnnotations { id } => {
                 let result = self.annotations.all_annotations().await;
                 Event::AllAnnotationsLoaded { id, result }
+            }
+            Command::CheckEmails { id, update } => {
+                let result = self.update.check_emails(&update).await;
+                Event::EmailsChecked { id, result }
+            }
+            Command::SubmitUpdate {
+                id,
+                update,
+                base,
+                approval,
+            } => {
+                let result = self.update.submit(&update, &base, approval).await;
+                if matches!(result, Ok(UpdateOutcome::Done(_))) {
+                    // Written: the draft has done its job. A failure to
+                    // remove it must not hide that the write happened.
+                    let _ = self.drafts.discard(&update.bug).await;
+                }
+                Event::UpdateSubmitted { id, result }
+            }
+            Command::SaveDraft { id, draft } => {
+                let result = self.drafts.save(&draft).await;
+                Event::DraftSaved { id, result }
+            }
+            Command::LoadDraft { id, bug_id } => {
+                let result = self
+                    .drafts
+                    .load(&bug_id)
+                    .await
+                    .map(|draft| draft.map(Box::new));
+                Event::DraftLoaded { id, bug_id, result }
+            }
+            Command::DiscardDraft { id, bug_id } => {
+                let result = self.drafts.discard(&bug_id).await;
+                Event::DraftDiscarded { id, bug_id, result }
             }
             Command::SaveGroups { id, groups } => {
                 let result = self.group_store.save_groups(&groups).await;

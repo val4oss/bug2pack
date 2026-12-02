@@ -58,6 +58,10 @@ pub enum Action {
     Note,
     /// Manage Package Links on the selected Bug.
     Link,
+    /// Update the selected Bug: fields, CC, Needinfo, Comment.
+    Update,
+    /// Reply to a Comment of the selected Bug.
+    Reply,
     /// Switch to Search screen (tab 1).
     TabSearch,
     /// Switch to Results screen (tab 2).
@@ -68,7 +72,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, for the help and for tests that check all of them.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::Quit,
         Self::Back,
         Self::Up,
@@ -93,6 +97,8 @@ impl Action {
         Self::Tag,
         Self::Note,
         Self::Link,
+        Self::Update,
+        Self::Reply,
         Self::TabSearch,
         Self::TabResults,
         Self::TabGroups,
@@ -145,6 +151,8 @@ impl Keymap {
             (KeyCode::Char('t'), Action::Tag),
             (KeyCode::Char('n'), Action::Note),
             (KeyCode::Char('l'), Action::Link),
+            (KeyCode::Char('u'), Action::Update),
+            (KeyCode::Char('R'), Action::Reply),
             (KeyCode::Char('1'), Action::TabSearch),
             (KeyCode::Char('2'), Action::TabResults),
             (KeyCode::Char('3'), Action::TabGroups),
