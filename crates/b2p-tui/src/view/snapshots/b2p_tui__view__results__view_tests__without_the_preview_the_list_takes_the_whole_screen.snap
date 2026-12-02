@@ -3,6 +3,7 @@ source: crates/b2p-tui/src/view/results.rs
 assertion_line: 926
 expression: shown
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                                          1-3 switch tab "
 "╭ Bugs (15) ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│  Role       Bug         P   Sev         Status        Summary                                              Updated ▼ │"
 "│▸ assignee   bsc#1000029 P4  Minor        RESOLVED     curl: --retry-all-errors ignores the maximum time    2024-03-17│"
@@ -20,7 +21,6 @@ expression: shown
 "│  reporter   bsc#1000006 P3  Normal       NEEDINFO     zypper: dup does not honour --no-recommends for patt 2024-03-02│"
 "│  assignee   bsc#1000015 P3  Normal       IN_PROGRESS  gcc13: ICE in the vectoriser with -O3 -march=znver4  2024-01-14│"
 "│  assignee   bsc#1000004 P3  Normal       RESOLVED     VUL-0: CVE-2023-9001: curl: cookie injection through 2023-12-01│"
-"│                                                                                                                      │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"

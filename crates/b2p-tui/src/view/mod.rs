@@ -12,6 +12,7 @@ mod preview;
 mod results;
 mod search;
 mod select;
+mod tabs;
 mod text;
 
 pub(crate) use search::is_email;
@@ -57,20 +58,34 @@ pub(crate) fn spinner(model: &Model) -> &'static str {
     SPINNER[model.spinner % SPINNER.len()]
 }
 
-/// Draw the visible screen, the bottom bar, and the help over them.
+/// Draw the visible screen, the top tabs, bottom bar, and overlays.
 pub fn view(model: &Model, frame: &mut Frame) {
     model.clear_regions();
-    let layout = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
-    let [body, bottom] = frame.area().layout(&layout);
-    match model.screen() {
-        Screen::Search => search::render(model, frame, body),
-        Screen::Results => results::render(model, frame, body),
-        Screen::Details => details::render(model, frame, body),
-        Screen::Groups => groups::render(model, frame, body),
+    if frame.area().height >= 6 {
+        let layout = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ]);
+        let [top, body, bottom] = frame.area().layout(&layout);
+        tabs::render(model, frame, top);
+        match model.screen() {
+            Screen::Search => search::render(model, frame, body),
+            Screen::Results => results::render(model, frame, body),
+            Screen::Details => details::render(model, frame, body),
+            Screen::Groups => groups::render(model, frame, body),
+        }
+        bar::render(model, frame, bottom);
+        help::render(model, frame, body);
+        dialog::render(model, frame, body);
+    } else {
+        match model.screen() {
+            Screen::Search => search::render(model, frame, frame.area()),
+            Screen::Results => results::render(model, frame, frame.area()),
+            Screen::Details => details::render(model, frame, frame.area()),
+            Screen::Groups => groups::render(model, frame, frame.area()),
+        }
     }
-    bar::render(model, frame, bottom);
-    help::render(model, frame, body);
-    dialog::render(model, frame, body);
     select::apply(model, frame);
 }
 

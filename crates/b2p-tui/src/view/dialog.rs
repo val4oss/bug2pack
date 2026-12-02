@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
 use super::PRIMARY;
-use crate::model::Model;
+use crate::model::{GroupDialogField, Model};
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let vertical = Layout::vertical([
@@ -153,6 +153,82 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::from("Type note and press Enter to save. Esc to cancel.")
                 .dim(),
         ];
+        frame.render_widget(Paragraph::new(lines), inner);
+    } else if let Some(grp_dlg) = &model.group_dialog {
+        let height = if grp_dlg.error.is_some() { 13 } else { 11 };
+        let popup = centered(
+            area,
+            68.min(area.width.saturating_sub(2)),
+            height.min(area.height.saturating_sub(2)),
+        );
+        frame.render_widget(Clear, popup);
+
+        let title = if grp_dlg.editing_index.is_some() {
+            " Edit Group "
+        } else {
+            " Add Group "
+        };
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(PRIMARY))
+            .title_style(Style::new().fg(PRIMARY).bold())
+            .title(title);
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+
+        let label_style = |field: GroupDialogField| {
+            if grp_dlg.field == field {
+                Style::new().fg(PRIMARY).bold()
+            } else {
+                Style::new().fg(Color::DarkGray)
+            }
+        };
+
+        let cursor_span = |field: GroupDialogField| {
+            if grp_dlg.field == field {
+                Span::styled("█", Style::new().fg(PRIMARY))
+            } else {
+                Span::raw("")
+            }
+        };
+
+        let mut lines = vec![
+            Line::from(vec![
+                Span::styled("Name: ", label_style(GroupDialogField::Name)),
+                Span::styled(grp_dlg.name.text(), Style::new().bold()),
+                cursor_span(GroupDialogField::Name),
+            ]),
+            Line::default(),
+            Line::from(vec![
+                Span::styled("Rule: ", label_style(GroupDialogField::Rule)),
+                Span::styled(grp_dlg.rule.text(), Style::new().bold()),
+                cursor_span(GroupDialogField::Rule),
+            ]),
+            Line::default(),
+            Line::from(vec![
+                Span::styled("From: ", label_style(GroupDialogField::From)),
+                Span::styled(grp_dlg.from.text(), Style::new().bold()),
+                cursor_span(GroupDialogField::From),
+                Span::styled(
+                    " (optional saved search names)",
+                    Style::new().fg(Color::DarkGray).dim(),
+                ),
+            ]),
+        ];
+
+        if let Some(err) = &grp_dlg.error {
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled("Error: ", Style::new().fg(Color::Red).bold()),
+                Span::styled(err.clone(), Style::new().fg(Color::Red)),
+            ]));
+        }
+
+        lines.push(Line::default());
+        lines.push(
+            Line::from("Tab/↓: next field · Enter: save · Esc: cancel").dim(),
+        );
+
         frame.render_widget(Paragraph::new(lines), inner);
     }
 }

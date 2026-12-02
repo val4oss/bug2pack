@@ -110,6 +110,9 @@ fn hint(model: &Model) -> &'static str {
     if model.note_dialog.is_some() {
         return "type note · Enter save · Esc cancel";
     }
+    if model.group_dialog.is_some() {
+        return "Tab field · Enter save · Esc cancel";
+    }
     if model.help.is_some() {
         return "j/k scroll · PgUp/PgDn page · Esc close";
     }
@@ -124,7 +127,7 @@ fn hint(model: &Model) -> &'static str {
             }
         }
         Screen::Groups => {
-            "j/k move · Tab panel · Enter open · t tag · Esc back"
+            "j/k move · Tab panel · a add · e edit · d del · Enter open"
         }
     }
 }

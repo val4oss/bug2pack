@@ -41,6 +41,10 @@ fn ctrl_char(c: char) -> Msg {
     Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
 }
 
+fn alt_char(c: char) -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT))
+}
+
 /// The text of the bottom row of a screen.
 fn bar(model: &Model) -> String {
     let shown = screen(model, 100, 24);
@@ -1114,4 +1118,81 @@ async fn annotations_persist_after_returning_to_search_and_reloading() {
     assert!(preview.contains("#important"));
     assert!(preview.contains("curl"));
     assert!(preview.contains("my note"));
+}
+
+#[tokio::test]
+async fn top_tab_bar_shows_available_tabs_and_switches_with_numbers() {
+    let mut model = Model::new();
+    let rendered = screen(&model, 100, 24);
+    assert!(rendered.contains("1 Search"));
+    assert!(rendered.contains("2 Bugs"));
+    assert!(rendered.contains("3 Groups"));
+
+    // Search for curl -> goes to Results (Tab 2)
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    // Switch to Tab 3 (Groups) with key '3'
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
+    assert_eq!(model.screen(), Screen::Groups);
+
+    // Switch to Tab 1 (Search) with key '1'
+    drive(&mut model, [press(KeyCode::Char('1'))]).await;
+    assert_eq!(model.screen(), Screen::Search);
+
+    // Switch back to Tab 2 (Bugs/Results) from Search input with Alt-2
+    drive(&mut model, [alt_char('2')]).await;
+    assert_eq!(model.screen(), Screen::Results);
+}
+
+#[tokio::test]
+async fn group_management_add_edit_delete_and_validation() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
+    assert_eq!(model.screen(), Screen::Groups);
+
+    // Press 'a' to open Add Group dialog
+    drive(&mut model, [press(KeyCode::Char('a'))]).await;
+    assert!(model.group_dialog.is_some());
+
+    // Enter invalid rule: test syntax error with column position
+    drive(
+        &mut model,
+        typing("Security").into_iter().chain([press(KeyCode::Tab)]),
+    )
+    .await;
+    drive(
+        &mut model,
+        typing("summary ~ unquoted").into_iter().chain([enter()]),
+    )
+    .await;
+    // Dialog stays open with error
+    assert!(model.group_dialog.is_some());
+    assert!(model.group_dialog.as_ref().unwrap().error.is_some());
+
+    // Fix rule with valid syntax: summary ~ "^VUL"
+    drive(&mut model, [ctrl_char('u')]).await;
+    drive(
+        &mut model,
+        typing(r#"summary ~ "^VUL""#).into_iter().chain([enter()]),
+    )
+    .await;
+    // Dialog closes and group is added!
+    assert!(model.group_dialog.is_none());
+    assert_eq!(model.groups.groups.len(), 1);
+    assert_eq!(model.groups.groups[0].group.name, "Security");
+
+    // Press 'e' to edit selected group
+    drive(&mut model, [press(KeyCode::Char('e'))]).await;
+    assert!(model.group_dialog.is_some());
+    assert_eq!(model.group_dialog.as_ref().unwrap().name.text(), "Security");
+    // Change name to "CVE"
+    drive(&mut model, [ctrl_char('u')]).await;
+    drive(&mut model, typing("CVE").into_iter().chain([enter()])).await;
+    assert_eq!(model.groups.groups[0].group.name, "CVE");
+
+    // Press 'd' to delete selected group
+    drive(&mut model, [press(KeyCode::Char('d'))]).await;
+    assert!(model.groups.groups.is_empty());
 }

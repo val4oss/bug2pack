@@ -1,8 +1,9 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 364
+assertion_line: 404
 expression: screen(&model)
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                  1-3 switch tab "
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
 "██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package                                 "
 "██▀▀█▄  ▄█▀   ██                                                                "
@@ -21,7 +22,6 @@ expression: screen(&model)
 "│  jane@example.com  Bugs where Jane is assignee, reporter, in CC              │"
 "│  curl crash        Bugs whose summary contains these words                   │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
-"                                                                                "
 "                                                                                "
 "                                                                                "
 "                                                                                "

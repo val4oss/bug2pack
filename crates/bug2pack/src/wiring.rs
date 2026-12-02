@@ -54,7 +54,8 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     };
-    Ok(App::new(Arc::new(registry), annotations, DEFAULT_TRACKER))
+    Ok(App::new(Arc::new(registry), annotations, DEFAULT_TRACKER)
+        .with_config_path(config.config_path.clone()))
 }
 
 #[cfg(test)]
@@ -74,6 +75,7 @@ mod tests {
             saved_searches: Vec::new(),
             groups: Vec::new(),
             group_errors: Vec::new(),
+            config_path: None,
         }
     }
 

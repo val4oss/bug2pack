@@ -3,6 +3,7 @@ source: crates/b2p-tui/src/view/details.rs
 assertion_line: 224
 expression: shown
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
 "╭ Bug bsc#1000029 ─────────────────────────────────────────────────────────────────────────────────╮"
 "│Unavailable: showing the last known data                                                          │"
 "│                                                                                                  │"
@@ -21,7 +22,6 @@ expression: shown
 "│Product    SUSE Linux Enterprise Server 15 SP6                                                    │"
 "│                                                                                                  │"
 "│Comments unavailable: not authorised: private Bug                                                 │"
-"│                                                                                                  │"
 "│                                                                                                  │"
 "│                                                                                                  │"
 "│                                                                                                  │"

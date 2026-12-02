@@ -3,6 +3,7 @@
 //! The TUI sends [`Command`]s and receives [`Event`]s over channels, so it
 //! never awaits I/O and its event loop never blocks.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use b2p_domain::{
@@ -142,6 +143,13 @@ pub enum Command {
     LoadAllAnnotations {
         /// Request identifier.
         id: RequestId,
+    },
+    /// Save groups to config file.
+    SaveGroups {
+        /// Request identifier.
+        id: RequestId,
+        /// The groups to save.
+        groups: Vec<Group>,
     },
 }
 
@@ -340,6 +348,13 @@ pub enum Event {
         result:
             Result<std::collections::HashMap<BugId, BugAnnotations>, AppError>,
     },
+    /// A [`Command::SaveGroups`] finished.
+    GroupsSaved {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Save result.
+        result: Result<(), AppError>,
+    },
 }
 
 /// The use cases the application runs.
@@ -351,6 +366,8 @@ pub struct App {
     pub search: SearchBugs,
     /// Local annotations and recent searches.
     pub annotations: Arc<dyn AnnotationStore>,
+    /// Path to config.toml, if known.
+    pub config_path: Option<PathBuf>,
 }
 
 impl App {
@@ -367,7 +384,15 @@ impl App {
             search: SearchBugs::new(registry, default_tracker)
                 .with_annotations(Arc::clone(&annotations)),
             annotations,
+            config_path: None,
         }
+    }
+
+    /// Set the config file path for saving changes.
+    #[must_use]
+    pub fn with_config_path(mut self, path: Option<PathBuf>) -> Self {
+        self.config_path = path;
+        self
     }
 
     /// Run one command to completion and describe the result as an event.
@@ -504,7 +529,70 @@ impl App {
                 let result = self.annotations.all_annotations().await;
                 Event::AllAnnotationsLoaded { id, result }
             }
+            Command::SaveGroups { id, groups } => {
+                let result = self.save_groups(&groups);
+                Event::GroupsSaved { id, result }
+            }
         }
+    }
+
+    fn save_groups(&self, groups: &[Group]) -> Result<(), AppError> {
+        let Some(path) = &self.config_path else {
+            return Ok(());
+        };
+        let mut group_toml = String::new();
+        for g in groups {
+            group_toml.push_str("\n[[group]]\n");
+            group_toml.push_str(&format!("name = {:?}\n", g.name));
+            group_toml.push_str(&format!("rule = {:?}\n", g.rule.to_string()));
+            if let Some(from) = &g.from {
+                group_toml.push_str(&format!("from = {:?}\n", from));
+            }
+        }
+
+        let content = if path.exists() {
+            std::fs::read_to_string(path).map_err(|e| {
+                AppError::Unreachable {
+                    service: "config.toml".into(),
+                    reason: e.to_string(),
+                }
+            })?
+        } else {
+            String::new()
+        };
+
+        let mut new_content = String::new();
+        let mut in_group = false;
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed == "[[group]]" {
+                in_group = true;
+                continue;
+            }
+            if in_group
+                && (trimmed.starts_with('[') || trimmed.starts_with("[["))
+            {
+                in_group = false;
+            }
+            if !in_group {
+                new_content.push_str(line);
+                new_content.push('\n');
+            }
+        }
+        new_content = new_content.trim_end().to_owned();
+        new_content.push_str(&group_toml);
+        new_content.push('\n');
+
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, new_content).map_err(|e| {
+            AppError::Unreachable {
+                service: "config.toml".into(),
+                reason: e.to_string(),
+            }
+        })?;
+        Ok(())
     }
 
     async fn populate_groups(

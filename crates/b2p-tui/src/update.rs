@@ -16,9 +16,9 @@ use ratatui::crossterm::event::{
 use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
-    DetailsState, GroupsFocus, HelpState, Model, NoteDialogState, Notice,
-    PackageDialogState, Screen, SearchFocus, TagDialogState, TextSelection,
-    Zone,
+    DetailsState, GroupDialogField, GroupDialogState, GroupsFocus, HelpState,
+    Model, NoteDialogState, Notice, PackageDialogState, Screen, SearchFocus,
+    TagDialogState, TextSelection, Zone,
 };
 use crate::results::{Panel, ResultsState};
 use crate::view::is_email;
@@ -145,6 +145,29 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if model.note_dialog.is_some() {
         return on_note_dialog_key(model, key);
+    }
+    if model.group_dialog.is_some() {
+        return on_group_dialog_key(model, key);
+    }
+
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    if alt {
+        match key.code {
+            KeyCode::Char('1') => {
+                model.switch_to(Screen::Search);
+                return Vec::new();
+            }
+            KeyCode::Char('2') => {
+                if model.results.is_some() {
+                    model.switch_to(Screen::Results);
+                    return Vec::new();
+                }
+            }
+            KeyCode::Char('3') => {
+                return switch_to_groups(model);
+            }
+            _ => {}
+        }
     }
 
     let in_text_input = match model.screen() {
@@ -1022,6 +1045,119 @@ fn on_note_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
 }
 
+fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Esc => {
+            model.group_dialog = None;
+            Vec::new()
+        }
+        KeyCode::Tab | KeyCode::Down => {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                dlg.field = match dlg.field {
+                    GroupDialogField::Name => GroupDialogField::Rule,
+                    GroupDialogField::Rule => GroupDialogField::From,
+                    GroupDialogField::From => GroupDialogField::Name,
+                };
+            }
+            Vec::new()
+        }
+        KeyCode::BackTab | KeyCode::Up => {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                dlg.field = match dlg.field {
+                    GroupDialogField::Name => GroupDialogField::From,
+                    GroupDialogField::Rule => GroupDialogField::Name,
+                    GroupDialogField::From => GroupDialogField::Rule,
+                };
+            }
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let Some(dlg) = model.group_dialog.as_mut() else {
+                return Vec::new();
+            };
+            let name = dlg.name.text().trim().to_owned();
+            if name.is_empty() {
+                dlg.error = Some("Name cannot be empty".into());
+                return Vec::new();
+            }
+            let rule_str = dlg.rule.text().trim();
+            if rule_str.is_empty() {
+                dlg.error = Some("Rule cannot be empty".into());
+                return Vec::new();
+            }
+            let rule = match rule_str.parse::<b2p_app::domain::Rule>() {
+                Ok(r) => r,
+                Err(e) => {
+                    dlg.error = Some(e.to_string());
+                    return Vec::new();
+                }
+            };
+            let from_str = dlg.from.text().trim();
+            let from = if from_str.is_empty() {
+                None
+            } else {
+                Some(
+                    from_str
+                        .split(',')
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .collect(),
+                )
+            };
+
+            let edit_idx = dlg.editing_index;
+            let group = b2p_app::domain::Group { name, rule, from };
+
+            if let Some(idx) = edit_idx {
+                if let Some(gb) = model.groups.groups.get_mut(idx) {
+                    gb.group = group;
+                }
+                model.notice = Some(Notice::info("Group updated"));
+            } else {
+                model.groups.groups.push(b2p_app::GroupBugs {
+                    group,
+                    hits: Vec::new(),
+                });
+                model.groups.selected_group =
+                    model.groups.groups.len().saturating_sub(1);
+                model.groups.selected_bug = 0;
+                model.notice = Some(Notice::info("Group added"));
+            }
+            model.group_dialog = None;
+
+            let all_groups: Vec<_> = model
+                .groups
+                .groups
+                .iter()
+                .map(|gb| gb.group.clone())
+                .collect();
+            let id = model.next_request_id();
+            vec![
+                Command::SaveGroups {
+                    id,
+                    groups: all_groups.clone(),
+                },
+                Command::PopulateGroups {
+                    id: model.next_request_id(),
+                    groups: all_groups,
+                    saved_searches: model.search.saved.clone(),
+                    bypass_cache: false,
+                },
+            ]
+        }
+        _ => {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                match dlg.field {
+                    GroupDialogField::Name => dlg.name.on_key(key),
+                    GroupDialogField::Rule => dlg.rule.on_key(key),
+                    GroupDialogField::From => dlg.from.on_key(key),
+                }
+            }
+            Vec::new()
+        }
+    }
+}
+
 fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     match key.code {
         KeyCode::Tab => {
@@ -1099,6 +1235,70 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 saved_searches: model.search.saved.clone(),
                 bypass_cache: true,
             }]
+        }
+        KeyCode::Char('a') | KeyCode::Char('+') => {
+            model.group_dialog = Some(GroupDialogState {
+                editing_index: None,
+                name: TextInput::new(),
+                rule: TextInput::new(),
+                from: TextInput::new(),
+                field: GroupDialogField::Name,
+                error: None,
+            });
+            Vec::new()
+        }
+        KeyCode::Char('e') => {
+            if let Some(gb) = model.groups.selected_group() {
+                let mut name = TextInput::new();
+                name.set_text(&gb.group.name);
+                let mut rule = TextInput::new();
+                rule.set_text(&gb.group.rule.to_string());
+                let mut from = TextInput::new();
+                if let Some(f) = &gb.group.from {
+                    from.set_text(&f.join(", "));
+                }
+                model.group_dialog = Some(GroupDialogState {
+                    editing_index: Some(model.groups.selected_group),
+                    name,
+                    rule,
+                    from,
+                    field: GroupDialogField::Name,
+                    error: None,
+                });
+            }
+            Vec::new()
+        }
+        KeyCode::Char('d') | KeyCode::Char('x') => {
+            if !model.groups.groups.is_empty() {
+                model.groups.groups.remove(model.groups.selected_group);
+                if model.groups.selected_group >= model.groups.groups.len() {
+                    model.groups.selected_group =
+                        model.groups.groups.len().saturating_sub(1);
+                }
+                model.groups.selected_bug = 0;
+                let all: Vec<_> = model
+                    .groups
+                    .groups
+                    .iter()
+                    .map(|gb| gb.group.clone())
+                    .collect();
+                model.notice = Some(Notice::info("Group deleted"));
+                let id = model.next_request_id();
+                vec![
+                    Command::SaveGroups {
+                        id,
+                        groups: all.clone(),
+                    },
+                    Command::PopulateGroups {
+                        id: model.next_request_id(),
+                        groups: all,
+                        saved_searches: model.search.saved.clone(),
+                        bypass_cache: false,
+                    },
+                ]
+            } else {
+                Vec::new()
+            }
         }
         _ => match model.keymap.action(key) {
             Some(Action::Quit) => {
@@ -1329,6 +1529,12 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 Err(e) => {
                     model.notice = Some(Notice::error(e.to_string()));
                 }
+            }
+            Vec::new()
+        }
+        Event::GroupsSaved { result, .. } => {
+            if let Err(e) = result {
+                model.notice = Some(Notice::error(e.to_string()));
             }
             Vec::new()
         }

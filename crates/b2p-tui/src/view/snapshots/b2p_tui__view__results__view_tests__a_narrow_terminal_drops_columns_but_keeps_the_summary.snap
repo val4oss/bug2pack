@@ -1,7 +1,9 @@
 ---
 source: crates/b2p-tui/src/view/results.rs
+assertion_line: 550
 expression: "screen(&model, 70, 20)"
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                        1-3 switch tab "
 "╭ Bugs (15) ─────────────────────────────╮╭ Preview ─────────────────╮"
 "│  Bug         Summary                   ││bsc#1000029               │"
 "│▸ bsc#1000029 curl: --retry-all-errors i││curl: --retry-all-errors  │"
@@ -19,6 +21,5 @@ expression: "screen(&model, 70, 20)"
 "│  bsc#1000006 zypper: dup does not honou││Updated    2024-03-17     │"
 "│  bsc#1000015 gcc13: ICE in the vectoris││Roles      assignee       │"
 "│  bsc#1000004 VUL-0: CVE-2023-9001: curl││                          │"
-"│                                        ││Comments (2)              │"
 "╰────────────────────────────────────────╯╰──────────────────────────╯"
 "15 Bugs found                                                  F1 help"

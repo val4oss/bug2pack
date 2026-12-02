@@ -568,9 +568,9 @@ mod view_tests {
     #[tokio::test]
     async fn the_focused_panel_is_drawn_in_the_primary_colour() {
         let (mut model, _) = searched("curl").await;
-        // The list takes 60% of 120 columns; its corner is at the top left.
-        let list_corner = (0, 0);
-        let preview_corner = (72, 0);
+        // The list takes 60% of 120 columns; its corner is at row 1 (row 0 is tabs).
+        let list_corner = (0, 1);
+        let preview_corner = (72, 1);
         let colours = |model: &Model| {
             let buffer = buffer_after(120, 30, |f| view(model, f));
             (buffer[list_corner].fg, buffer[preview_corner].fg)
@@ -580,8 +580,8 @@ mod view_tests {
         assert_eq!(colours(&model), (Color::DarkGray, PRIMARY));
     }
 
-    /// The first Bug row is row 2: row 0 is the border, row 1 the titles.
-    const FIRST_ROW: u16 = 2;
+    /// The first Bug row is row 3: row 0 is top tabs, row 1 border, row 2 titles.
+    const FIRST_ROW: u16 = 3;
 
     #[tokio::test]
     async fn the_selected_row_has_an_arrow_and_only_a_light_tint() {
@@ -628,7 +628,7 @@ mod view_tests {
     /// The column where the header `title` starts, found in the titles row.
     fn title_x(model: &Model, title: &str) -> u16 {
         let shown = screen(model, 120, 30);
-        let row = shown.lines().nth(1).unwrap_or_default();
+        let row = shown.lines().nth(2).unwrap_or_default();
         let at = row
             .find(title)
             .unwrap_or_else(|| panic!("no {title} in {row}"));
@@ -719,7 +719,7 @@ mod view_tests {
         let (mut model, _) = searched("curl").await;
         for _ in 0..crate::results::Column::ALL.len() {
             let shown = screen(&model, 120, 30);
-            let titles = shown.lines().nth(1).unwrap_or_default().to_owned();
+            let titles = shown.lines().nth(2).unwrap_or_default().to_owned();
             assert!(titles.contains("▼"), "no sort arrow in {titles}");
             update(&mut model, press(KeyCode::Char('s')));
         }
@@ -738,14 +738,14 @@ mod view_tests {
 
     #[tokio::test]
     async fn the_list_scrolls_only_when_the_selection_leaves_the_screen() {
-        // A short screen: 8 rows leave 4 for the Bugs.
+        // A short screen: 9 rows leave 4 for the Bugs (tabs + borders + bar).
         let (mut model, _) = searched("a").await;
         assert!(model.results.as_ref().unwrap().len() > 8);
         let offset = |m: &Model| m.results.as_ref().unwrap().list_offset.get();
         // Only the list columns: the preview changes with the selection.
         let first_row = |m: &Model| {
-            let shown = screen(m, 120, 8);
-            let row = shown.lines().nth(2)?;
+            let shown = screen(m, 120, 9);
+            let row = shown.lines().nth(3)?;
             // Skip the quote, the border and the two arrow columns.
             Some(row.chars().skip(4).take(60).collect::<String>())
         };
@@ -759,13 +759,13 @@ mod view_tests {
         assert_eq!(offset(&model), 0);
 
         update(&mut model, press(KeyCode::Char('G')));
-        screen(&model, 120, 8);
+        screen(&model, 120, 9);
         assert!(offset(&model) > 0);
 
         // Moving up one row inside the view does not scroll again.
         let scrolled = offset(&model);
         update(&mut model, press(KeyCode::Char('k')));
-        screen(&model, 120, 8);
+        screen(&model, 120, 9);
         assert_eq!(offset(&model), scrolled);
     }
 
@@ -844,13 +844,13 @@ mod view_tests {
         update(&mut model, press(KeyCode::Char('b')));
         update(&mut model, press(KeyCode::Char('G')));
         // A short screen forces scrolling to the last Bug.
-        let shown = screen(&model, 120, 9);
+        let shown = screen(&model, 120, 10);
         let rows: Vec<String> = shown.lines().map(str::to_owned).collect();
         let list_part = |r: &String| r.chars().take(72).collect::<String>();
         // Every row is either a heading or a Bug row; a heading never sits
         // on top of a Bug (a Bug row has an ID, a heading has `──`).
         let body: Vec<String> =
-            rows[2..rows.len() - 2].iter().map(list_part).collect();
+            rows[3..rows.len() - 2].iter().map(list_part).collect();
         for row in &body {
             let heading = row.contains("──") && !row.contains("bsc#");
             let bug = row.contains("bsc#") && !row.contains("── ");
@@ -921,7 +921,7 @@ mod view_tests {
         let shown = screen(&model, 120, 30);
         assert!(!shown.contains("Preview"));
         // The first row of the list reaches the right edge: a wide summary.
-        let row = shown.lines().nth(2).unwrap_or_default().to_owned();
+        let row = shown.lines().nth(3).unwrap_or_default().to_owned();
         assert!(row.contains("curl: --retry-all-errors ignores"), "{row}");
         insta::assert_snapshot!(shown);
     }
@@ -933,7 +933,7 @@ mod view_tests {
         let shown = screen(&model, 120, 30);
         assert!(!shown.contains("Bugs ("));
         assert!(shown.contains("╭ Preview"));
-        let first = shown.lines().next().unwrap_or_default();
+        let first = shown.lines().nth(1).unwrap_or_default();
         assert!(first.chars().count() >= 120 && first.contains("Preview"));
         insta::assert_snapshot!(shown);
     }
@@ -943,7 +943,7 @@ mod view_tests {
         let mut model = alice().await;
         update(&mut model, press(KeyCode::Char('P')));
         let buffer = buffer_after(120, 30, |f| view(&model, f));
-        assert_eq!(buffer[(0, 0)].fg, PRIMARY, "the preview has the focus");
+        assert_eq!(buffer[(0, 1)].fg, PRIMARY, "the preview has the focus");
     }
 
     #[tokio::test]

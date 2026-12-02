@@ -426,17 +426,17 @@ mod tests {
     fn the_cursor_follows_the_text() {
         let model = typed("curl");
         // One column for the border, two for the `> ` prompt, then the text;
-        // row 6 is inside the box (rows 0 to 3 are the header, row 4 is
-        // blank, row 5 is the top border).
+        // row 7 is inside the box (row 0 is tabs, rows 1 to 4 are the header,
+        // row 5 is blank, row 6 is the top border).
         let at = cursor_after(80, 24, |f| view(&model, f));
-        assert_eq!(at, Position::new(1 + 2 + 4, 6));
+        assert_eq!(at, Position::new(1 + 2 + 4, 7));
     }
 
     #[test]
     fn wide_characters_move_the_cursor_two_columns() {
         let model = typed("日本");
         let at = cursor_after(80, 24, |f| view(&model, f));
-        assert_eq!(at, Position::new(1 + 2 + 4, 6));
+        assert_eq!(at, Position::new(1 + 2 + 4, 7));
     }
 
     #[test]
@@ -446,7 +446,7 @@ mod tests {
         let at = cursor_after(40, 14, |f| view(&model, f));
         // The cursor stays on the last column of the text area: 40 columns
         // minus 2 borders and the 2-column prompt leave 36 for the text.
-        assert_eq!(at, Position::new(1 + 2 + 35, 6));
+        assert_eq!(at, Position::new(1 + 2 + 35, 7));
         let shown = render(40, 14, |f| view(&model, f));
         // The text area is 36 columns wide; the last column is kept free
         // for the cursor, so 35 characters are visible.
@@ -454,19 +454,20 @@ mod tests {
         assert!(!shown.contains(&"x".repeat(36)));
     }
 
-    // The header takes rows 0 to 3 and row 4 is blank, so the Search box
-    // starts on row 5 and its first inner row, where the prompt is, is row
-    // 6. The one-line detection feedback is on row 8, the one-line Status
-    // options are on row 9, and the Syntax box starts on row 10; it is 8 rows
-    // tall (6 examples and 2 borders), so it ends on row 17.
-    const SEARCH_TOP: usize = 5;
-    const SEARCH_BOTTOM: usize = 7;
-    const SYNTAX_TOP: usize = 10;
-    const SYNTAX_BOTTOM: usize = 17;
-    const SEARCH_CORNER: (u16, u16) = (0, 5);
-    const PROMPT: (u16, u16) = (1, 6);
-    const DETECTION: (u16, u16) = (2, 8);
-    const SYNTAX_CORNER: (u16, u16) = (0, 10);
+    // The top tab bar is on row 0. The header takes rows 1 to 4 and row 5
+    // is blank, so the Search box starts on row 6 and its first inner row,
+    // where the prompt is, is row 7. The one-line detection feedback is on
+    // row 9, the one-line Status options are on row 10, and the Syntax box
+    // starts on row 11; it is 8 rows tall (6 examples and 2 borders), so
+    // it ends on row 18.
+    const SEARCH_TOP: usize = 6;
+    const SEARCH_BOTTOM: usize = 8;
+    const SYNTAX_TOP: usize = 11;
+    const SYNTAX_BOTTOM: usize = 18;
+    const SEARCH_CORNER: (u16, u16) = (0, 6);
+    const PROMPT: (u16, u16) = (1, 7);
+    const DETECTION: (u16, u16) = (2, 9);
+    const SYNTAX_CORNER: (u16, u16) = (0, 11);
 
     #[test]
     fn the_role_and_status_colours_are_neither_primary_nor_cyan() {
@@ -539,32 +540,32 @@ mod tests {
     #[test]
     fn the_logo_and_title_are_on_the_left() {
         let rows = rows(&Model::new());
-        assert!(rows[0].starts_with("██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄"));
-        assert!(rows[3].starts_with("██▄▄█▀ ██▄▄▄▄ ██"));
+        assert!(rows[1].starts_with("██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄"));
+        assert!(rows[4].starts_with("██▄▄█▀ ██▄▄▄▄ ██"));
         // The title sits beside the second row of the logo, 3 columns after
         // it, and not in the middle of the screen.
         assert!(
-            rows[1]
+            rows[2]
                 .starts_with("██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package"),
             "{}",
-            rows[1]
+            rows[2]
         );
-        assert!(!rows[0].contains("bug2pack"));
+        assert!(!rows[1].contains("bug2pack"));
     }
 
     #[test]
     fn a_blank_row_separates_the_header_from_the_search_box() {
         let rows = rows(&Model::new());
-        assert!(rows[3].starts_with("██▄▄█▀ ██▄▄▄▄"));
-        assert!(rows[4].trim().is_empty());
+        assert!(rows[4].starts_with("██▄▄█▀ ██▄▄▄▄"));
+        assert!(rows[5].trim().is_empty());
         assert!(rows[SEARCH_TOP].starts_with("╭ Search"));
     }
 
     #[test]
     fn a_short_terminal_shrinks_the_syntax_box_before_the_search_box() {
-        // Header (4) + blank (1) + Search box (3) + detection (1)
+        // Tab (1) + Header (4) + blank (1) + Search box (3) + detection (1)
         // + options (1) + bar (1).
-        for height in 11..=30 {
+        for height in 12..=30 {
             let model = typed("curl");
             let shown = render(80, height, |f| view(&model, f));
             let rows: Vec<&str> = shown.lines().collect();
@@ -600,11 +601,11 @@ mod tests {
     fn the_logo_uses_the_primary_colour() {
         let model = typed("curl");
         let buffer = buffer_after(80, 24, |f| view(&model, f));
-        assert_eq!(buffer[(0, 0)].symbol(), "█");
-        assert_eq!(buffer[(0, 0)].fg, PRIMARY);
+        assert_eq!(buffer[(0, 1)].symbol(), "█");
+        assert_eq!(buffer[(0, 1)].fg, PRIMARY);
         // The title is plain text, not green.
-        assert_eq!(buffer[(23, 1)].symbol(), "b");
-        assert_ne!(buffer[(23, 1)].fg, PRIMARY);
+        assert_eq!(buffer[(23, 2)].symbol(), "b");
+        assert_ne!(buffer[(23, 2)].fg, PRIMARY);
     }
 
     #[test]

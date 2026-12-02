@@ -233,6 +233,57 @@ fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
+impl std::fmt::Display for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Id => write!(f, "id"),
+            Self::Summary => write!(f, "summary"),
+            Self::Status => write!(f, "status"),
+            Self::Priority => write!(f, "priority"),
+            Self::Severity => write!(f, "severity"),
+            Self::Assignee => write!(f, "assignee"),
+            Self::Reporter => write!(f, "reporter"),
+        }
+    }
+}
+
+impl std::fmt::Display for SetField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tag => write!(f, "tag"),
+            Self::Package => write!(f, "package"),
+            Self::Cve => write!(f, "cve"),
+            Self::Needinfo => write!(f, "needinfo"),
+        }
+    }
+}
+
+impl std::fmt::Display for Rule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open => write!(f, "open"),
+            Self::Closed => write!(f, "closed"),
+            Self::Not(inner) => write!(f, "not ({inner})"),
+            Self::And(rules) => {
+                let parts: Vec<String> =
+                    rules.iter().map(ToString::to_string).collect();
+                write!(f, "{}", parts.join(" and "))
+            }
+            Self::Or(rules) => {
+                let parts: Vec<String> =
+                    rules.iter().map(ToString::to_string).collect();
+                write!(f, "{}", parts.join(" or "))
+            }
+            Self::Compare { field, test } => match test {
+                Test::Equals(val) => write!(f, "{field} = {val:?}"),
+                Test::NotEquals(val) => write!(f, "{field} != {val:?}"),
+                Test::Matches(pat) => write!(f, "{field} ~ {:?}", pat.source()),
+            },
+            Self::Has { field, value } => write!(f, "{field} has {value:?}"),
+        }
+    }
+}
+
 impl FromStr for Rule {
     type Err = RuleError;
 

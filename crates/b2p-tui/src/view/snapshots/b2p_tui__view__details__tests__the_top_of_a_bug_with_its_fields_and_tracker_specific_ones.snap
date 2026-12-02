@@ -3,6 +3,7 @@ source: crates/b2p-tui/src/view/details.rs
 assertion_line: 83
 expression: shown
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
 "╭ Bug bsc#1000002 ─────────────────────────────────────────────────────────────────────────────────╮"
 "│bsc#1000002                                                                                       │"
 "│VUL-0: CVE-2024-1001: curl: heap overflow in SOCKS5 proxy handshake                               │"
@@ -40,6 +41,5 @@ expression: shown
 "│2024-02-10 09:00 · security@example.com                                                           │"
 "│  | status: (none) → NEW                                                                          │"
 "│2024-02-12 09:00 · alice@example.com                                                              │"
-"│  | status: NEW → IN_PROGRESS                                                                     │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 "j/k scroll · t tag · n note · l link · Esc back                                              F1 help"

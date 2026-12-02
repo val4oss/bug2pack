@@ -132,7 +132,7 @@ mod tests {
         open(&mut model);
         let shown = screen(&model, 120, 40);
         // The logo above the popup and the bar below it are still there.
-        assert!(shown.lines().next().is_some_and(|l| l.contains("██▀▀█▄")));
+        assert!(shown.lines().nth(1).is_some_and(|l| l.contains("██▀▀█▄")));
         assert!(
             shown
                 .lines()

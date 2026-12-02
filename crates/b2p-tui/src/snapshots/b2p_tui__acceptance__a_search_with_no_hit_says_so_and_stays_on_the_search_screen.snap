@@ -1,8 +1,9 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
-assertion_line: 467
+assertion_line: 644
 expression: "screen(&model, 80, 24)"
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                  1-3 switch tab "
 "██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
 "██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package                                 "
 "██▀▀█▄  ▄█▀   ██                                                                "
@@ -23,7 +24,6 @@ expression: "screen(&model, 80, 24)"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 "╭ Saved Searches ──────────────────────╮╭ Recent Searches ─────────────────────╮"
 "│  No saved searches configured        ││  1. zzzunmatched                     │"
-"│                                      ││                                      │"
 "│                                      ││                                      │"
 "╰──────────────────────────────────────╯╰──────────────────────────────────────╯"
 "0 Bugs found                                                             F1 help"

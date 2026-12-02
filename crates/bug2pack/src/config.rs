@@ -117,6 +117,8 @@ pub struct ResolvedConfig {
     pub groups: Vec<Group>,
     /// Config parsing errors (such as invalid Group rules).
     pub group_errors: Vec<String>,
+    /// Path to config.toml, if known.
+    pub config_path: Option<PathBuf>,
 }
 
 impl ResolvedConfig {
@@ -306,6 +308,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         saved_searches,
         groups,
         group_errors,
+        config_path: path.map(Path::to_path_buf),
     })
 }
 

@@ -150,11 +150,11 @@ mod tests {
     #[tokio::test]
     async fn a_page_is_one_line_shorter_than_the_screen() {
         let mut model = cve_bug().await;
-        // 12 rows: 1 for the bar and 2 for the borders leave 9 for the Bug.
+        // 12 rows: 1 for tabs, 1 for bar and 2 for borders leave 8 for Bug.
         screen(&model, 100, 12);
-        assert_eq!(model.details.as_ref().unwrap().scroll.viewport(), 9);
+        assert_eq!(model.details.as_ref().unwrap().scroll.viewport(), 8);
         update(&mut model, press(KeyCode::PageDown));
-        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 8);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 7);
         update(&mut model, press(KeyCode::PageUp));
         assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 0);
     }

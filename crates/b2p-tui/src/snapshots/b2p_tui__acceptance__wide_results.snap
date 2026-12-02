@@ -1,7 +1,9 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
+assertion_line: 671
 expression: shown
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
 "╭ Bugs (1) ────────────────────────────────────────────────╮╭ Preview ─────────────────────────────╮"
 "│  Bug         Summary                           Updated ▼ ││bsc#1000014                           │"
 "│▸ bsc#1000014 Ошибка при обработке имени файла  2024-02-29││Ошибка при обработке имени файла      │"
@@ -23,6 +25,5 @@ expression: shown
 "│                                                          ││  ↳ #1 carol@example.org · 2024-02-29 │"
 "│                                                          ││       09:00                          │"
 "│                                                          ││    Reproduced with LANG=ja_JP.UTF-8 ✔│"
-"│                                                          ││                                      │"
 "╰──────────────────────────────────────────────────────────╯╰──────────────────────────────────────╯"
 "1 Bug found                                                                                  F1 help"

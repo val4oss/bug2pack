@@ -1,8 +1,9 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
-assertion_line: 364
+assertion_line: 633
 expression: shown
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                                          1-3 switch tab "
 "╭ Bugs (4) ────────────────────────────────────────────────────────────╮╭ Preview ─────────────────────────────────────╮"
 "│  Bug         P   Status        Summary                     Updated ▼ ││bsc#1000029                                   │"
 "│▸ bsc#1000029 P4   RESOLVED     curl: --retry-all-errors ig 2024-03-17││curl: --retry-all-errors ignores the maximum  │"
@@ -19,7 +20,6 @@ expression: shown
 "│                                                                      ││                                              │"
 "│                                                                      ││Comments unavailable: fake bugzilla is        │"
 "│                                                                      ││unreachable: injected                         │"
-"│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"

@@ -1,7 +1,9 @@
 ---
 source: crates/b2p-tui/src/view/results.rs
+assertion_line: 515
 expression: "screen(&model, 120, 30)"
 ---
+" 1 Search  │ 2 Bugs  │ 3 Groups                                                                          1-3 switch tab "
 "╭ Bugs (15) ───────────────────────────────────────────────────────────╮╭ Preview ─────────────────────────────────────╮"
 "│  Role       Bug         Status        Summary              Updated ▼ ││bsc#1000029                                   │"
 "│▸ assignee   bsc#1000029  RESOLVED     curl: --retry-all-er 2024-03-17││curl: --retry-all-errors ignores the maximum  │"
@@ -23,7 +25,6 @@ expression: "screen(&model, 120, 30)"
 "│                                                                      ││  Details to follow; see summary.             │"
 "│                                                                      ││  ↳ #1 alice@example.com · 2024-02-15 09:00   │"
 "│                                                                      ││    Looking into it.                          │"
-"│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
