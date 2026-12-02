@@ -234,8 +234,14 @@ pub struct GroupDialogState {
     pub name: TextInput,
     /// Rule expression input.
     pub rule: TextInput,
-    /// Comma-separated Saved Search names (optional).
-    pub from: TextInput,
+    /// Selected Saved Search names, or empty for (all).
+    pub from_selected: Vec<String>,
+    /// Available options for From: `(all)` plus saved search names.
+    pub from_options: Vec<String>,
+    /// Currently highlighted index in the dropdown options list.
+    pub from_cursor: usize,
+    /// Whether the dropdown menu is currently open.
+    pub from_open: bool,
     /// Currently focused field.
     pub field: GroupDialogField,
     /// Error message (e.g. syntax error with column), if any.

@@ -105,13 +105,10 @@ fn syntax_errors_say_where_and_what_was_expected() {
         err("summary open").message(),
         "expected `=`, `!=` or `~` after `summary`, found `open`"
     );
+    assert_eq!(err("summary ~ =").message(), "expected a value, found `=`");
     assert_eq!(
-        err("summary ~ foo").message(),
-        "expected a quoted string, found `foo`"
-    );
-    assert_eq!(
-        err("tag = \"x\"").message(),
-        "expected `has` after `tag`, found `=`"
+        err("tag foo").message(),
+        "expected `=`, `!=`, `~=` or `has` after `tag`, found `foo`"
     );
     assert_eq!(
         err("(open").message(),
@@ -169,4 +166,53 @@ fn long_flat_rules_are_fine() {
 fn patterns_compare_by_source() {
     assert_eq!(rule(r#"summary ~ "a+""#), rule(r#"summary ~ "a+""#));
     assert_ne!(rule(r#"summary ~ "a+""#), rule(r#"summary ~ "b+""#));
+}
+
+#[test]
+fn tilde_equals_operator_and_ampersand_pipe() {
+    let b = bug();
+    assert!(eval(r#"summary ~= "^VUL" & open"#, &b));
+    assert!(eval(r#"summary ~= "^VUL" && open"#, &b));
+    assert!(eval(r#"status = "RESOLVED" | open"#, &b));
+    assert!(eval(r#"status = "RESOLVED" || open"#, &b));
+}
+
+#[test]
+fn wildcards_star_and_question_mark() {
+    let b = bug();
+    assert!(eval(r#"summary ~= "curl*""#, &b));
+    assert!(eval(r#"summary ~= "*overflow""#, &b));
+    assert!(eval(r#"summary ~= "c?rl*""#, &b));
+    assert!(!eval(r#"summary ~= "wget*""#, &b));
+}
+
+#[test]
+fn field_aliases_and_set_operators() {
+    let b = bug();
+    assert!(eval(r#"tags = "urgent""#, &b));
+    assert!(eval(r#"tags != "cve""#, &b));
+    assert!(eval(r#"tags ~= "urg*""#, &b));
+    assert!(eval(r#"packages = "curl""#, &b));
+    assert!(eval(r#"packages ~= "cu*""#, &b));
+    assert!(eval(r#"cves = "CVE-2024-1234""#, &b));
+    assert!(!eval(r#"packages = "wget""#, &b));
+}
+
+#[test]
+fn deadline_field_and_dateline_alias() {
+    use jiff::civil::Date;
+    let mut b = bug();
+    b.deadline = Some(Date::constant(2024, 4, 15));
+    assert!(eval(r#"deadline = "2024-04-15""#, &b));
+    assert!(eval(r#"dateline = "2024-04-15""#, &b));
+    assert!(eval(r#"deadline ~= "2024*""#, &b));
+    assert!(!eval(r#"deadline = "2025-01-01""#, &b));
+}
+
+#[test]
+fn unquoted_values_parse() {
+    let b = bug();
+    assert!(eval("summary ~= ^VUL* & open", &b));
+    assert!(eval("tags = urgent", &b));
+    assert!(eval("packages = curl", &b));
 }

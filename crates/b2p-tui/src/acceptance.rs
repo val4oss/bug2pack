@@ -1171,12 +1171,14 @@ async fn group_management_add_edit_delete_and_validation() {
     .await;
     drive(
         &mut model,
-        typing("summary ~ unquoted").into_iter().chain([enter()]),
+        typing("summary ~= (").into_iter().chain([enter()]),
     )
     .await;
     // Dialog stays open with error
     assert!(model.group_dialog.is_some());
     assert!(model.group_dialog.as_ref().unwrap().error.is_some());
+    let rendered = screen(&model, 100, 30);
+    assert!(rendered.contains("Error:"));
 
     // Fix rule with valid syntax: summary ~ "^VUL"
     drive(&mut model, [ctrl_char('u')]).await;
@@ -1207,4 +1209,70 @@ async fn group_management_add_edit_delete_and_validation() {
     // Press 'd' to delete selected group
     drive(&mut model, [press(KeyCode::Char('d'))]).await;
     assert!(model.groups.groups.is_empty());
+}
+
+#[tokio::test]
+async fn rule_syntax_wildcards_connectors_and_from_dropdown() {
+    let mut model = Model::new();
+    model.search.saved.push(b2p_app::domain::SavedSearch {
+        name: "My Bugs".into(),
+        query: b2p_app::domain::SearchQuery::Keywords("curl".into()),
+    });
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
+    assert_eq!(model.screen(), Screen::Groups);
+
+    // Open Add Group dialog
+    drive(&mut model, [press(KeyCode::Char('a'))]).await;
+    assert!(model.group_dialog.is_some());
+
+    // Type group name and press Enter to move to Rule
+    drive(&mut model, typing("Curl Bugs").into_iter().chain([enter()])).await;
+    assert_eq!(
+        model.group_dialog.as_ref().unwrap().field,
+        crate::model::GroupDialogField::Rule
+    );
+
+    // Type rule with ~= and wildcard * and & connector
+    drive(
+        &mut model,
+        typing(r#"summary ~= "curl*" & open"#).into_iter(),
+    )
+    .await;
+
+    // Press Tab to move to From field
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(
+        model.group_dialog.as_ref().unwrap().field,
+        crate::model::GroupDialogField::From
+    );
+
+    // Press Space to open From dropdown
+    drive(&mut model, [press(KeyCode::Char(' '))]).await;
+    assert!(model.group_dialog.as_ref().unwrap().from_open);
+
+    // Press Down to move to "My Bugs" and Space to toggle
+    drive(
+        &mut model,
+        [press(KeyCode::Down), press(KeyCode::Char(' '))],
+    )
+    .await;
+    assert_eq!(
+        model.group_dialog.as_ref().unwrap().from_selected,
+        vec!["My Bugs".to_string()]
+    );
+
+    // Press Enter to close dropdown
+    drive(&mut model, [enter()]).await;
+    assert!(!model.group_dialog.as_ref().unwrap().from_open);
+
+    // Press Enter directly while focusing on From to validate and submit!
+    drive(&mut model, [enter()]).await;
+    assert!(model.group_dialog.is_none());
+    assert_eq!(model.groups.groups.len(), 1);
+    assert_eq!(model.groups.groups[0].group.name, "Curl Bugs");
+    assert_eq!(
+        model.groups.groups[0].group.from,
+        Some(vec!["My Bugs".to_string()])
+    );
 }

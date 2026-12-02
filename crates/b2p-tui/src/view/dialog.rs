@@ -25,6 +25,47 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     popup
 }
 
+/// Wrap error text across multiple lines so long messages are never truncated.
+fn wrap_error_lines(err: &str, max_width: usize) -> Vec<Line<'static>> {
+    let prefix = "Error: ";
+    let indent = "       ";
+    let text_width = max_width.saturating_sub(7).max(20);
+
+    let mut lines = Vec::new();
+    let mut current_line = String::new();
+    let mut is_first = true;
+
+    for word in err.split_whitespace() {
+        if current_line.is_empty() {
+            current_line.push_str(word);
+        } else if current_line.len() + 1 + word.len() <= text_width {
+            current_line.push(' ');
+            current_line.push_str(word);
+        } else {
+            let p = if is_first { prefix } else { indent };
+            lines.push(Line::from(vec![
+                Span::styled(p, Style::new().fg(Color::Red).bold()),
+                Span::styled(
+                    std::mem::take(&mut current_line),
+                    Style::new().fg(Color::Red),
+                ),
+            ]));
+            is_first = false;
+            current_line.push_str(word);
+        }
+    }
+
+    if !current_line.is_empty() {
+        let p = if is_first { prefix } else { indent };
+        lines.push(Line::from(vec![
+            Span::styled(p, Style::new().fg(Color::Red).bold()),
+            Span::styled(current_line, Style::new().fg(Color::Red)),
+        ]));
+    }
+
+    lines
+}
+
 /// Render active overlay dialogs.
 pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     if let Some(tag_dlg) = &model.tag_dialog {
@@ -67,10 +108,7 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::default(),
             Line::from(input_line),
             Line::default(),
-            Line::from(
-                "Type name and press Enter to toggle (add/remove). Esc to close.",
-            )
-            .dim(),
+            Line::from("Enter: toggle · Esc: close").dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
 
@@ -121,10 +159,7 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::default(),
             Line::from(input_line),
             Line::default(),
-            Line::from(
-                "Type name and press Enter to toggle (add/remove). Esc to close.",
-            )
-            .dim(),
+            Line::from("Enter: toggle · Esc: close").dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
 
@@ -179,10 +214,29 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             frame.set_cursor_position(Position::new(cur_x, cur_y));
         }
     } else if let Some(grp_dlg) = &model.group_dialog {
-        let height = if grp_dlg.error.is_some() { 13 } else { 11 };
+        let popup_width = 68.min(area.width.saturating_sub(2));
+        let inner_width = usize::from(popup_width.saturating_sub(2));
+
+        let err_lines = grp_dlg
+            .error
+            .as_deref()
+            .map(|err| wrap_error_lines(err, inner_width))
+            .unwrap_or_default();
+
+        let base_height = if grp_dlg.from_open {
+            11 + u16::try_from(grp_dlg.from_options.len()).unwrap_or(0)
+        } else {
+            11
+        };
+        let err_height = if err_lines.is_empty() {
+            0
+        } else {
+            1 + u16::try_from(err_lines.len()).unwrap_or(1)
+        };
+        let height = base_height + err_height;
         let popup = centered(
             area,
-            68.min(area.width.saturating_sub(2)),
+            popup_width,
             height.min(area.height.saturating_sub(2)),
         );
         frame.render_widget(Clear, popup);
@@ -220,15 +274,21 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             grp_dlg.rule.spans(grp_dlg.field == GroupDialogField::Rule),
         );
 
-        let mut from_line =
-            vec![Span::styled("From: ", label_style(GroupDialogField::From))];
-        from_line.extend(
-            grp_dlg.from.spans(grp_dlg.field == GroupDialogField::From),
-        );
-        from_line.push(Span::styled(
-            " (optional saved search names)",
-            Style::new().fg(Color::DarkGray).dim(),
-        ));
+        let from_text = if grp_dlg.from_selected.is_empty() {
+            "(all)".to_owned()
+        } else {
+            grp_dlg.from_selected.join(", ")
+        };
+        let from_style = if grp_dlg.field == GroupDialogField::From {
+            Style::new().fg(PRIMARY).bold()
+        } else {
+            Style::new().bold()
+        };
+        let arrow = if grp_dlg.from_open { "▲" } else { "▼" };
+        let from_line = vec![
+            Span::styled("From: ", label_style(GroupDialogField::From)),
+            Span::styled(format!("[ {from_text} ] {arrow}"), from_style),
+        ];
 
         let mut lines = vec![
             Line::from(name_line),
@@ -238,43 +298,70 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::from(from_line),
         ];
 
-        if let Some(err) = &grp_dlg.error {
+        if grp_dlg.from_open {
             lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled("Error: ", Style::new().fg(Color::Red).bold()),
-                Span::styled(err.clone(), Style::new().fg(Color::Red)),
-            ]));
+            for (i, opt) in grp_dlg.from_options.iter().enumerate() {
+                let is_hovered = grp_dlg.from_cursor == i;
+                let is_checked = if i == 0 {
+                    grp_dlg.from_selected.is_empty()
+                } else {
+                    grp_dlg.from_selected.contains(opt)
+                };
+                let check = if is_checked { "[x] " } else { "[ ] " };
+                let prefix = if is_hovered { " ▸ " } else { "   " };
+                let item_style = if is_hovered {
+                    Style::new()
+                        .fg(PRIMARY)
+                        .bold()
+                        .bg(Color::Rgb(0x20, 0x40, 0x30))
+                } else if is_checked {
+                    Style::new().bold()
+                } else {
+                    Style::new().fg(Color::Gray)
+                };
+                lines.push(Line::from(vec![Span::styled(
+                    format!("{prefix}{check}{opt}"),
+                    item_style,
+                )]));
+            }
+        }
+
+        if !err_lines.is_empty() {
+            lines.push(Line::default());
+            lines.extend(err_lines);
         }
 
         lines.push(Line::default());
-        lines.push(
-            Line::from("Tab/↓: next field · Enter: save · Esc: cancel").dim(),
-        );
+        let hint_text = if grp_dlg.from_open {
+            "↑/↓: move · Space: toggle · Enter: done · Esc: close"
+        } else {
+            "Tab: field · Space on From: dropdown · Enter: save · Esc: cancel"
+        };
+        lines.push(Line::from(hint_text).dim());
 
         frame.render_widget(Paragraph::new(lines), inner);
 
-        let (cur_x, cur_y) = match grp_dlg.field {
-            GroupDialogField::Name => (
-                inner.x
-                    + 6
-                    + u16::try_from(grp_dlg.name.cursor_width()).unwrap_or(0),
-                inner.y,
-            ),
-            GroupDialogField::Rule => (
-                inner.x
-                    + 6
-                    + u16::try_from(grp_dlg.rule.cursor_width()).unwrap_or(0),
-                inner.y + 2,
-            ),
-            GroupDialogField::From => (
-                inner.x
-                    + 6
-                    + u16::try_from(grp_dlg.from.cursor_width()).unwrap_or(0),
-                inner.y + 4,
-            ),
-        };
-        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
-            frame.set_cursor_position(Position::new(cur_x, cur_y));
+        if !grp_dlg.from_open && grp_dlg.field != GroupDialogField::From {
+            let (cur_x, cur_y) = match grp_dlg.field {
+                GroupDialogField::Name => (
+                    inner.x
+                        + 6
+                        + u16::try_from(grp_dlg.name.cursor_width())
+                            .unwrap_or(0),
+                    inner.y,
+                ),
+                GroupDialogField::Rule => (
+                    inner.x
+                        + 6
+                        + u16::try_from(grp_dlg.rule.cursor_width())
+                            .unwrap_or(0),
+                    inner.y + 2,
+                ),
+                GroupDialogField::From => (inner.x + 6, inner.y + 4),
+            };
+            if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
+                frame.set_cursor_position(Position::new(cur_x, cur_y));
+            }
         }
     }
 }

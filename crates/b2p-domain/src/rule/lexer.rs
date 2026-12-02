@@ -35,7 +35,18 @@ pub(super) fn lex(input: &str) -> Result<Vec<Token>, RuleError> {
             '(' => Kind::LParen,
             ')' => Kind::RParen,
             '=' => Kind::Eq,
-            '~' => Kind::Tilde,
+            '~' => {
+                chars.next_if(|(_, n)| *n == '=');
+                Kind::Tilde
+            }
+            '&' => {
+                chars.next_if(|(_, n)| *n == '&');
+                Kind::Word("and".into())
+            }
+            '|' => {
+                chars.next_if(|(_, n)| *n == '|');
+                Kind::Word("or".into())
+            }
             '!' => {
                 if chars.next_if(|(_, n)| *n == '=').is_some() {
                     Kind::Ne
@@ -47,11 +58,14 @@ pub(super) fn lex(input: &str) -> Result<Vec<Token>, RuleError> {
                 }
             }
             '"' => Kind::Str(lex_string(&mut chars, column)?),
-            c if c.is_ascii_alphanumeric() || c == '_' => {
+            c if c.is_ascii_alphanumeric()
+                || matches!(c, '_' | '-' | '.' | '^' | '*' | '?' | ':') =>
+            {
                 let mut word = String::from(c);
-                while let Some((_, n)) = chars
-                    .next_if(|(_, n)| n.is_ascii_alphanumeric() || *n == '_')
-                {
+                while let Some((_, n)) = chars.next_if(|(_, n)| {
+                    n.is_ascii_alphanumeric()
+                        || matches!(n, '_' | '-' | '.' | '^' | '*' | '?' | ':')
+                }) {
                     word.push(n);
                 }
                 Kind::Word(word)

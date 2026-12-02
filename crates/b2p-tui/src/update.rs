@@ -1046,13 +1046,73 @@ fn on_note_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 }
 
 fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let Some(dlg) = model.group_dialog.as_mut() else {
+        return Vec::new();
+    };
+
+    if dlg.from_open {
+        match key.code {
+            KeyCode::Esc => {
+                dlg.from_open = false;
+                return Vec::new();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                dlg.from_cursor = dlg.from_cursor.saturating_sub(1);
+                return Vec::new();
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let max = dlg.from_options.len().saturating_sub(1);
+                dlg.from_cursor = (dlg.from_cursor + 1).min(max);
+                return Vec::new();
+            }
+            KeyCode::Char(' ') => {
+                if dlg.from_cursor == 0 {
+                    dlg.from_selected.clear();
+                } else if let Some(opt) = dlg.from_options.get(dlg.from_cursor)
+                {
+                    if dlg.from_selected.contains(opt) {
+                        dlg.from_selected.retain(|s| s != opt);
+                    } else {
+                        dlg.from_selected.push(opt.clone());
+                    }
+                }
+                return Vec::new();
+            }
+            KeyCode::Enter => {
+                dlg.from_open = false;
+                return Vec::new();
+            }
+            KeyCode::Tab => {
+                dlg.from_open = false;
+                dlg.field = GroupDialogField::Name;
+                return Vec::new();
+            }
+            KeyCode::BackTab => {
+                dlg.from_open = false;
+                dlg.field = GroupDialogField::Rule;
+                return Vec::new();
+            }
+            _ => return Vec::new(),
+        }
+    }
+
     match key.code {
         KeyCode::Esc => {
             model.group_dialog = None;
             Vec::new()
         }
-        KeyCode::Tab | KeyCode::Down => {
+        KeyCode::Tab => {
             if let Some(dlg) = model.group_dialog.as_mut() {
+                if dlg.field == GroupDialogField::Rule {
+                    let r = dlg.rule.text().trim();
+                    if !r.is_empty() {
+                        if let Err(e) = r.parse::<b2p_app::domain::Rule>() {
+                            dlg.error = Some(format!("{e}"));
+                        } else {
+                            dlg.error = None;
+                        }
+                    }
+                }
                 dlg.field = match dlg.field {
                     GroupDialogField::Name => GroupDialogField::Rule,
                     GroupDialogField::Rule => GroupDialogField::From,
@@ -1061,13 +1121,58 @@ fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
             Vec::new()
         }
-        KeyCode::BackTab | KeyCode::Up => {
+        KeyCode::BackTab => {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                if dlg.field == GroupDialogField::Rule {
+                    let r = dlg.rule.text().trim();
+                    if !r.is_empty() {
+                        if let Err(e) = r.parse::<b2p_app::domain::Rule>() {
+                            dlg.error = Some(format!("{e}"));
+                        } else {
+                            dlg.error = None;
+                        }
+                    }
+                }
+                dlg.field = match dlg.field {
+                    GroupDialogField::Name => GroupDialogField::From,
+                    GroupDialogField::Rule => GroupDialogField::Name,
+                    GroupDialogField::From => GroupDialogField::Rule,
+                };
+            }
+            Vec::new()
+        }
+        KeyCode::Down => {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                if dlg.field == GroupDialogField::From {
+                    dlg.from_open = true;
+                    return Vec::new();
+                }
+                dlg.field = match dlg.field {
+                    GroupDialogField::Name => GroupDialogField::Rule,
+                    GroupDialogField::Rule => GroupDialogField::From,
+                    GroupDialogField::From => GroupDialogField::Name,
+                };
+            }
+            Vec::new()
+        }
+        KeyCode::Up => {
             if let Some(dlg) = model.group_dialog.as_mut() {
                 dlg.field = match dlg.field {
                     GroupDialogField::Name => GroupDialogField::From,
                     GroupDialogField::Rule => GroupDialogField::Name,
                     GroupDialogField::From => GroupDialogField::Rule,
                 };
+            }
+            Vec::new()
+        }
+        KeyCode::Char(' ')
+            if model
+                .group_dialog
+                .as_ref()
+                .is_some_and(|d| d.field == GroupDialogField::From) =>
+        {
+            if let Some(dlg) = model.group_dialog.as_mut() {
+                dlg.from_open = true;
             }
             Vec::new()
         }
@@ -1093,27 +1198,22 @@ fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
             let rule_str = dlg.rule.text().trim();
             if rule_str.is_empty() {
+                dlg.field = GroupDialogField::Rule;
                 dlg.error = Some("Rule cannot be empty".into());
                 return Vec::new();
             }
             let rule = match rule_str.parse::<b2p_app::domain::Rule>() {
                 Ok(r) => r,
                 Err(e) => {
+                    dlg.field = GroupDialogField::Rule;
                     dlg.error = Some(e.to_string());
                     return Vec::new();
                 }
             };
-            let from_str = dlg.from.text().trim();
-            let from = if from_str.is_empty() {
+            let from = if dlg.from_selected.is_empty() {
                 None
             } else {
-                Some(
-                    from_str
-                        .split(',')
-                        .map(|s| s.trim().to_owned())
-                        .filter(|s| !s.is_empty())
-                        .collect(),
-                )
+                Some(dlg.from_selected.clone())
             };
 
             let edit_idx = dlg.editing_index;
@@ -1160,8 +1260,36 @@ fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             if let Some(dlg) = model.group_dialog.as_mut() {
                 match dlg.field {
                     GroupDialogField::Name => dlg.name.on_key(key),
-                    GroupDialogField::Rule => dlg.rule.on_key(key),
-                    GroupDialogField::From => dlg.from.on_key(key),
+                    GroupDialogField::Rule => {
+                        let is_connector = matches!(
+                            key.code,
+                            KeyCode::Char('&') | KeyCode::Char('|')
+                        );
+                        dlg.rule.on_key(key);
+                        if is_connector {
+                            let text = dlg.rule.text();
+                            let cur = dlg.rule.cursor();
+                            let before =
+                                text[..cur].trim_end_matches(['&', '|', ' ']);
+                            if !before.is_empty() {
+                                if let Err(e) =
+                                    before.parse::<b2p_app::domain::Rule>()
+                                {
+                                    dlg.error = Some(format!("{e}"));
+                                } else {
+                                    dlg.error = None;
+                                }
+                            }
+                        } else if dlg.error.is_some() {
+                            let r = dlg.rule.text().trim();
+                            if !r.is_empty()
+                                && r.parse::<b2p_app::domain::Rule>().is_ok()
+                            {
+                                dlg.error = None;
+                            }
+                        }
+                    }
+                    GroupDialogField::From => {}
                 }
             }
             Vec::new()
@@ -1248,11 +1376,18 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }]
         }
         KeyCode::Char('a') | KeyCode::Char('+') => {
+            let mut from_options = vec!["(all)".to_owned()];
+            for s in &model.search.saved {
+                from_options.push(s.name.clone());
+            }
             model.group_dialog = Some(GroupDialogState {
                 editing_index: None,
                 name: TextInput::new(),
                 rule: TextInput::new(),
-                from: TextInput::new(),
+                from_selected: Vec::new(),
+                from_options,
+                from_cursor: 0,
+                from_open: false,
                 field: GroupDialogField::Name,
                 error: None,
             });
@@ -1264,15 +1399,27 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 name.set_text(&gb.group.name);
                 let mut rule = TextInput::new();
                 rule.set_text(&gb.group.rule.to_string());
-                let mut from = TextInput::new();
-                if let Some(f) = &gb.group.from {
-                    from.set_text(&f.join(", "));
+                let from_selected = gb.group.from.clone().unwrap_or_default();
+                let mut from_options = vec!["(all)".to_owned()];
+                for s in &model.search.saved {
+                    from_options.push(s.name.clone());
                 }
+                let from_cursor = if from_selected.is_empty() {
+                    0
+                } else {
+                    from_options
+                        .iter()
+                        .position(|o| from_selected.contains(o))
+                        .unwrap_or(0)
+                };
                 model.group_dialog = Some(GroupDialogState {
                     editing_index: Some(model.groups.selected_group),
                     name,
                     rule,
-                    from,
+                    from_selected,
+                    from_options,
+                    from_cursor,
+                    from_open: false,
                     field: GroupDialogField::Name,
                     error: None,
                 });

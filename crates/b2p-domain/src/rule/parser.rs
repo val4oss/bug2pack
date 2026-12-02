@@ -1,7 +1,5 @@
 //! Second stage of the Rule parser: tokens to [`Rule`].
 
-use regex::Regex;
-
 use super::lexer::{Kind, Token, lex};
 use super::{Field, Pattern, Rule, RuleError, SetField, Test};
 use crate::{BugId, Cve, Package, Tracker};
@@ -148,7 +146,7 @@ impl Parser {
                             self.comparison(field, &word)
                         } else if let Some(field) = SetField::from_name(&lower)
                         {
-                            self.has(field, &word)
+                            self.set_condition(field, &word)
                         } else {
                             Err(RuleError::new(
                                 token.column,
@@ -165,7 +163,7 @@ impl Parser {
         }
     }
 
-    /// Read a quoted string value.
+    /// Read a string or word value.
     fn string(&mut self) -> Result<(String, usize), RuleError> {
         let token = self.peek().clone();
         match token.kind {
@@ -173,7 +171,11 @@ impl Parser {
                 self.next();
                 Ok((s, token.column))
             }
-            _ => Err(self.unexpected("a quoted string")),
+            Kind::Word(w) => {
+                self.next();
+                Ok((w, token.column))
+            }
+            _ => Err(self.unexpected("a value")),
         }
     }
 
@@ -195,16 +197,13 @@ impl Parser {
         let (value, column) = self.string()?;
         let test = match op.kind {
             Kind::Tilde => {
-                let regex = Regex::new(&value).map_err(|e| {
+                let pat = Pattern::new(&value).map_err(|e| {
                     RuleError::new(
                         column,
                         format!("invalid regular expression: {e}"),
                     )
                 })?;
-                Test::Matches(Pattern {
-                    source: value,
-                    regex,
-                })
+                Test::Matches(pat)
             }
             kind => {
                 let value = if field == Field::Id {
@@ -224,23 +223,63 @@ impl Parser {
         Ok(Rule::Compare { field, test })
     }
 
-    fn has(&mut self, field: SetField, name: &str) -> Result<Rule, RuleError> {
-        if !self.at_keyword("has") {
-            return Err(self.unexpected(&format!("`has` after `{name}`")));
+    fn set_condition(
+        &mut self,
+        field: SetField,
+        name: &str,
+    ) -> Result<Rule, RuleError> {
+        let op = self.peek().clone();
+        match op.kind {
+            Kind::Word(ref w) if w.eq_ignore_ascii_case("has") => {
+                self.next();
+                let (value, column) = self.string()?;
+                let value = self.normalise_set_value(field, &value, column)?;
+                Ok(Rule::Has { field, value })
+            }
+            Kind::Eq => {
+                self.next();
+                let (value, column) = self.string()?;
+                let value = self.normalise_set_value(field, &value, column)?;
+                Ok(Rule::Has { field, value })
+            }
+            Kind::Ne => {
+                self.next();
+                let (value, column) = self.string()?;
+                let value = self.normalise_set_value(field, &value, column)?;
+                Ok(Rule::Not(Box::new(Rule::Has { field, value })))
+            }
+            Kind::Tilde => {
+                self.next();
+                let (value, column) = self.string()?;
+                let pattern = Pattern::new(&value).map_err(|e| {
+                    RuleError::new(column, format!("invalid pattern: {e}"))
+                })?;
+                Ok(Rule::SetMatches { field, pattern })
+            }
+            _ => Err(self.unexpected(&format!(
+                "`=`, `!=`, `~=` or `has` after `{name}`"
+            ))),
         }
-        self.next();
-        let (value, column) = self.string()?;
-        let value = match field {
+    }
+
+    fn normalise_set_value(
+        &self,
+        field: SetField,
+        value: &str,
+        column: usize,
+    ) -> Result<String, RuleError> {
+        match field {
             SetField::Cve => value
                 .parse::<Cve>()
                 .map(|c| c.to_string())
-                .map_err(|e| RuleError::new(column, e.to_string()))?,
+                .map_err(|e| RuleError::new(column, e.to_string())),
             SetField::Package => value
                 .parse::<Package>()
                 .map(|p| p.to_string())
-                .map_err(|e| RuleError::new(column, e.to_string()))?,
-            SetField::Tag | SetField::Needinfo => value.trim().to_lowercase(),
-        };
-        Ok(Rule::Has { field, value })
+                .map_err(|e| RuleError::new(column, e.to_string())),
+            SetField::Tag | SetField::Needinfo => {
+                Ok(value.trim().to_lowercase())
+            }
+        }
     }
 }

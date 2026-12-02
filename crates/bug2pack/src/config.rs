@@ -513,7 +513,7 @@ mod tests {
 
             [[group]]
             name = "Broken"
-            rule = 'summary ~ unquoted'
+            rule = 'summary ~ ('
         "#;
         let tmp = std::env::temp_dir().join("b2p_test_groups.toml");
         std::fs::write(&tmp, toml_str).unwrap();

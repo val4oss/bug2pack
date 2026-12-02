@@ -59,6 +59,8 @@ pub enum Field {
     Assignee,
     /// The reporter.
     Reporter,
+    /// The deadline date, if set.
+    Deadline,
 }
 
 impl Field {
@@ -71,6 +73,7 @@ impl Field {
             "severity" => Self::Severity,
             "assignee" => Self::Assignee,
             "reporter" => Self::Reporter,
+            "deadline" | "dateline" => Self::Deadline,
             _ => return None,
         })
     }
@@ -84,6 +87,7 @@ impl Field {
             Self::Severity => bug.severity.clone(),
             Self::Assignee => bug.assignee.clone(),
             Self::Reporter => bug.reporter.clone(),
+            Self::Deadline => bug.deadline.as_ref().map(ToString::to_string),
         }
     }
 }
@@ -104,13 +108,36 @@ pub enum SetField {
 impl SetField {
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "tag" => Self::Tag,
-            "package" => Self::Package,
-            "cve" => Self::Cve,
+            "tag" | "tags" => Self::Tag,
+            "package" | "packages" => Self::Package,
+            "cve" | "cves" => Self::Cve,
             "needinfo" => Self::Needinfo,
             _ => return None,
         })
     }
+}
+
+/// Convert glob wildcards (* and ?) to regex equivalents while preserving
+/// existing regex syntax.
+#[must_use]
+pub fn wildcard_to_regex(pat: &str) -> String {
+    let mut out = String::new();
+    let mut prev = '\0';
+    for c in pat.chars() {
+        match c {
+            '*' if prev != '.' && prev != '\\' => {
+                out.push_str(".*");
+            }
+            '?' if !matches!(prev, '(' | '*' | '+' | '\\') => {
+                out.push('.');
+            }
+            _ => {
+                out.push(c);
+            }
+        }
+        prev = c;
+    }
+    out
 }
 
 /// A compiled regular expression that remembers its source text.
@@ -121,6 +148,15 @@ pub struct Pattern {
 }
 
 impl Pattern {
+    /// Build a pattern from source string, converting glob wildcards (* and ?)
+    /// to regex equivalents if needed.
+    pub fn new(source: impl Into<String>) -> Result<Self, regex::Error> {
+        let source = source.into();
+        let regex_str = wildcard_to_regex(&source);
+        let regex = Regex::new(&regex_str)?;
+        Ok(Self { source, regex })
+    }
+
     /// The regular expression as written.
     #[must_use]
     pub fn source(&self) -> &str {
@@ -174,6 +210,13 @@ pub enum Rule {
         /// The value looked for, already normalised.
         value: String,
     },
+    /// `field ~= "pattern"`
+    SetMatches {
+        /// The collection field.
+        field: SetField,
+        /// The pattern it must match.
+        pattern: Pattern,
+    },
 }
 
 /// Everything a Rule can look at: a Bug and the Annotations on it.
@@ -224,6 +267,24 @@ impl Rule {
                     bug.needinfo.iter().any(|n| same(&n.requestee, value))
                 }
             },
+            Self::SetMatches { field, pattern } => match field {
+                SetField::Tag => candidate
+                    .tags
+                    .iter()
+                    .any(|t| pattern.regex.is_match(t.name())),
+                SetField::Package => candidate
+                    .packages
+                    .iter()
+                    .any(|p| pattern.regex.is_match(p.as_str())),
+                SetField::Cve => bug
+                    .cves
+                    .iter()
+                    .any(|c| pattern.regex.is_match(&c.to_string())),
+                SetField::Needinfo => bug
+                    .needinfo
+                    .iter()
+                    .any(|n| pattern.regex.is_match(&n.requestee)),
+            },
         }
     }
 }
@@ -243,6 +304,7 @@ impl std::fmt::Display for Field {
             Self::Severity => write!(f, "severity"),
             Self::Assignee => write!(f, "assignee"),
             Self::Reporter => write!(f, "reporter"),
+            Self::Deadline => write!(f, "deadline"),
         }
     }
 }
@@ -280,6 +342,9 @@ impl std::fmt::Display for Rule {
                 Test::Matches(pat) => write!(f, "{field} ~ {:?}", pat.source()),
             },
             Self::Has { field, value } => write!(f, "{field} has {value:?}"),
+            Self::SetMatches { field, pattern } => {
+                write!(f, "{field} ~= {:?}", pattern.source())
+            }
         }
     }
 }
