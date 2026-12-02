@@ -9,7 +9,9 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 
 use super::PRIMARY;
 use super::dialog::{centered, wrap_error_lines};
-use crate::edit::{Back, Field, Stage, UpdateDialog, problems};
+use crate::edit::{
+    Back, Field, Mode, ReplyPicker, Stage, UpdateDialog, problems,
+};
 use crate::model::Model;
 
 /// Width of the labels column.
@@ -26,11 +28,8 @@ fn label(field: Field) -> &'static str {
         Field::QaContact => "QA contact",
         Field::Priority => "Priority",
         Field::Severity => "Severity",
-        Field::CcAdd => "Add to CC",
-        Field::CcRemove => "Remove from CC",
-        Field::NeedinfoSet => "Ask needinfo",
-        Field::NeedinfoClear => "Clear needinfo",
-        Field::ReplyTo => "Reply to #",
+        Field::Cc => "CC",
+        Field::Needinfo => "Needinfo",
         Field::Comment => "Comment",
         Field::Private => "Private",
     }
@@ -53,18 +52,73 @@ fn dim() -> Style {
     Style::new().fg(Color::DarkGray)
 }
 
-pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
-    let Some(dialog) = &model.update_dialog else {
-        return;
-    };
-    let width = 78.min(area.width);
-    let popup = centered(area, width, area.height.min(30));
+/// The list of Comments to choose the one to reply to.
+fn render_picker(picker: &ReplyPicker, frame: &mut Frame, area: Rect) {
+    let popup = centered(area, 78.min(area.width), area.height.min(20));
     frame.render_widget(Clear, popup);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(PRIMARY))
         .title_style(Style::new().fg(PRIMARY).bold())
-        .title(format!(" Update {} ", dialog.base.id));
+        .title(format!(" Reply to which Comment of {}? ", picker.base.id));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    let rows = usize::from(inner.height);
+    let first = picker.cursor.saturating_sub(rows.saturating_sub(1));
+    let lines: Vec<Line<'static>> = picker
+        .base
+        .comments
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(rows)
+        .map(|(i, c)| {
+            let first_line = c.text.lines().next().unwrap_or_default();
+            let mark = if c.private { " 🔒" } else { "" };
+            let text = format!(
+                "{} #{:<3} {}{mark}: {first_line}",
+                if i == picker.cursor { "▸" } else { " " },
+                c.number,
+                c.author,
+            );
+            if i == picker.cursor {
+                Line::styled(text, Style::new().fg(PRIMARY).bold())
+            } else {
+                Line::raw(text)
+            }
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
+    if let Some(picker) = &model.reply_picker {
+        render_picker(picker, frame, area);
+    }
+    let Some(dialog) = &model.update_dialog else {
+        return;
+    };
+    let width = 78.min(area.width);
+    let height = if dialog.mode == Mode::Comment { 22 } else { 30 };
+    let popup = centered(area, width, area.height.min(height));
+    frame.render_widget(Clear, popup);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(PRIMARY))
+        .title_style(Style::new().fg(PRIMARY).bold())
+        .title(format!(
+            " {} {} ",
+            if dialog.mode == Mode::Comment {
+                if dialog.reply.is_some() {
+                    "Reply on"
+                } else {
+                    "Comment on"
+                }
+            } else {
+                "Update"
+            },
+            dialog.base.id
+        ));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
 
@@ -138,6 +192,25 @@ fn form(
         Line::styled(dialog.base.summary.clone(), dim()),
         Line::default(),
     ];
+    if let Some(to) = dialog.reply_target() {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("Replying to #{} by {}", to.number, to.author),
+                Style::new().fg(PRIMARY).bold(),
+            ),
+            Span::styled(
+                if to.private { "  (private)" } else { "" },
+                Style::new().fg(Color::Yellow),
+            ),
+        ]));
+        lines.extend(
+            to.text
+                .lines()
+                .take(3)
+                .map(|l| Line::styled(format!("  │ {l}"), dim())),
+        );
+        lines.push(Line::default());
+    }
     for field in dialog.fields() {
         let focused = field == dialog.field;
         let name = Span::styled(
@@ -214,7 +287,7 @@ fn form(
     let _ = width;
     (
         lines,
-        "Tab field · ←/→ choose · Ctrl-S send · Esc keep draft · Ctrl-X drop",
+        "Tab field · p private · Ctrl-S review · Esc draft · Ctrl-X drop",
     )
 }
 
@@ -234,11 +307,7 @@ fn placeholder(dialog: &UpdateDialog, field: Field) -> String {
             .unwrap_or_else(|| {
                 format!("(unchanged: {})", current(dialog, field))
             }),
-        Field::CcAdd
-        | Field::CcRemove
-        | Field::NeedinfoSet
-        | Field::NeedinfoClear => "emails, separated by commas".to_owned(),
-        Field::ReplyTo => "a comment number, to reply to it".to_owned(),
+        Field::Cc | Field::Needinfo => "(nobody)".to_owned(),
         _ => String::new(),
     }
 }

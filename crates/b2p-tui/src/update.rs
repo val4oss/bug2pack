@@ -150,6 +150,9 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     if model.group_dialog.is_some() {
         return on_group_dialog_key(model, key);
     }
+    if model.reply_picker.is_some() {
+        return crate::edit::on_picker_key(model, key);
+    }
     if model.update_dialog.is_some() {
         return crate::edit::on_key(model, key);
     }
@@ -566,7 +569,7 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
         }
         Action::Update => return open_update(model, Field::Status),
-        Action::Reply => return open_update(model, Field::ReplyTo),
+        Action::Comment => return open_comment(model),
         Action::Link => {
             if let Some(bug_id) = model.selected_bug_id() {
                 model.package_dialog = Some(PackageDialogState {
@@ -624,6 +627,13 @@ fn open_details(model: &mut Model) {
 
 /// Keys on the details screen: scrolling, and leaving.
 fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    // `r` replies here, where the Comments are; F5 re-fetches.
+    if key.code == KeyCode::Char('r') && key.modifiers.is_empty() {
+        if let Some(bug) = selected_bug(model) {
+            crate::edit::open_picker(model, bug);
+        }
+        return Vec::new();
+    }
     let Some(action) = model.keymap.action(key) else {
         return Vec::new();
     };
@@ -658,7 +668,7 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
         }
         Action::Update => return open_update(model, Field::Status),
-        Action::Reply => return open_update(model, Field::ReplyTo),
+        Action::Comment => return open_comment(model),
         Action::Link => {
             if let Some(bug_id) = model.selected_bug_id() {
                 model.package_dialog = Some(PackageDialogState {
@@ -923,6 +933,13 @@ fn selected_bug(model: &Model) -> Option<Bug> {
             }
             Screen::Search => None,
         })
+}
+
+fn open_comment(model: &mut Model) -> Vec<Command> {
+    match selected_bug(model) {
+        Some(bug) => crate::edit::open_comment(model, bug, None),
+        None => Vec::new(),
+    }
 }
 
 fn open_update(model: &mut Model, field: Field) -> Vec<Command> {
@@ -1521,7 +1538,7 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 Vec::new()
             }
             Some(Action::Update) => open_update(model, Field::Status),
-            Some(Action::Reply) => open_update(model, Field::ReplyTo),
+            Some(Action::Comment) => open_comment(model),
             Some(Action::Link) => {
                 if let Some(bug_id) = model.selected_bug_id() {
                     model.package_dialog = Some(PackageDialogState {

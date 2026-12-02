@@ -303,8 +303,11 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   that lists what is ignored and needs a distinct key (`Y`); there is no
   flag or setting that forces. The use case needs an `Approval` value that
   only these dialogs build.
-- `u` opens the dialog from Results, Details and Groups, `R` opens it on the
-  reply field. Without an API key it refuses to open and no request is sent.
+- `u` opens the dialog from Results, Details and Groups. `c` opens it on a
+  Comment only; on Details `r` lists the Comments to choose the one to reply
+  to (`F5` re-fetches there). In the form, CC and Needinfo start with the
+  current people, and the changes are the difference. `p` switches privacy.
+  Without an API key it refuses to open and no request is sent.
 
 ### Group view
 

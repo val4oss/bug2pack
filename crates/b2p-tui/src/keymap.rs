@@ -60,8 +60,8 @@ pub enum Action {
     Link,
     /// Update the selected Bug: fields, CC, Needinfo, Comment.
     Update,
-    /// Reply to a Comment of the selected Bug.
-    Reply,
+    /// Add a Comment to the selected Bug.
+    Comment,
     /// Switch to Search screen (tab 1).
     TabSearch,
     /// Switch to Results screen (tab 2).
@@ -98,7 +98,7 @@ impl Action {
         Self::Note,
         Self::Link,
         Self::Update,
-        Self::Reply,
+        Self::Comment,
         Self::TabSearch,
         Self::TabResults,
         Self::TabGroups,
@@ -152,7 +152,8 @@ impl Keymap {
             (KeyCode::Char('n'), Action::Note),
             (KeyCode::Char('l'), Action::Link),
             (KeyCode::Char('u'), Action::Update),
-            (KeyCode::Char('R'), Action::Reply),
+            (KeyCode::Char('c'), Action::Comment),
+            (KeyCode::F(5), Action::Refresh),
             (KeyCode::Char('1'), Action::TabSearch),
             (KeyCode::Char('2'), Action::TabResults),
             (KeyCode::Char('3'), Action::TabGroups),
@@ -326,7 +327,10 @@ mod tests {
 
     #[test]
     fn a_plain_c_is_not_quit() {
-        assert_eq!(Keymap::standard().action(key(KeyCode::Char('c'))), None);
+        assert_ne!(
+            Keymap::standard().action(key(KeyCode::Char('c'))),
+            Some(Action::Quit)
+        );
     }
 
     #[test]
@@ -357,6 +361,7 @@ mod tests {
         // An action with no key left has nothing to list.
         let mut empty = Keymap::standard();
         empty.bind(KeyCode::Char('r'), KeyModifiers::NONE, Action::Help);
+        empty.bind(KeyCode::F(5), KeyModifiers::NONE, Action::Help);
         assert!(empty.keys(Action::Refresh).is_empty());
     }
 

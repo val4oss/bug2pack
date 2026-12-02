@@ -99,6 +99,19 @@ fn right_line(model: &Model) -> Line<'static> {
     Line::from(spans)
 }
 
+/// The keys of the update dialog, by its stage.
+fn dialog_hint(dialog: &crate::edit::UpdateDialog) -> &'static str {
+    use crate::edit::Stage;
+    match dialog.stage {
+        Stage::Editing => "Tab field · p private · Ctrl-S review · Esc draft",
+        Stage::Checking(_) => "Esc stop waiting",
+        Stage::Confirm(_) => "Enter write · p private · F force · Esc back",
+        Stage::ForceConfirm { .. } => "Y force the write · Esc back",
+        Stage::Submitting(_) => "writing…",
+        Stage::Collision(_) => "F force · r rework · Esc cancel",
+    }
+}
+
 /// The keys that matter on the visible screen.
 fn hint(model: &Model) -> &'static str {
     if model.tag_dialog.is_some() {
@@ -113,24 +126,29 @@ fn hint(model: &Model) -> &'static str {
     if model.group_dialog.is_some() {
         return "Tab field · Enter save · Esc cancel";
     }
-    if model.update_dialog.is_some() {
-        return "Tab field · Ctrl-S send · Esc keep draft";
+    if model.reply_picker.is_some() {
+        return "j/k choose · Enter reply · Esc cancel";
+    }
+    if let Some(dialog) = &model.update_dialog {
+        return dialog_hint(dialog);
     }
     if model.help.is_some() {
         return "j/k scroll · PgUp/PgDn page · Esc close";
     }
     match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
-        Screen::Details => "j/k scroll · t tag · n note · l link · Esc back",
+        Screen::Details => {
+            "j/k scroll · u update · c comment · r reply · Esc back"
+        }
         Screen::Results => {
             if model.results.as_ref().is_some_and(|r| r.filtering) {
                 "type to filter · Enter keep · Esc clear"
             } else {
-                "j/k move · t/n/l note · / filter · b split · Enter open"
+                "j/k move · u update · c comment · / filter · Enter open"
             }
         }
         Screen::Groups => {
-            "j/k move · Tab panel · a add · e edit · d del · Enter open"
+            "j/k move · u update · c comment · a add · Enter open"
         }
     }
 }

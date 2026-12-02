@@ -42,4 +42,4 @@ expression: shown
 "│  | status: (none) → NEW                                                                          │"
 "│2024-02-12 09:00 · alice@example.com                                                              │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"j/k scroll · t tag · n note · l link · Esc back                                              F1 help"
+"j/k scroll · u update · c comment · r reply · Esc back                                       F1 help"

@@ -63,16 +63,10 @@ pub enum Field {
     Priority,
     /// New severity.
     Severity,
-    /// People to add to CC.
-    CcAdd,
-    /// People to remove from CC.
-    CcRemove,
-    /// People to ask for information.
-    NeedinfoSet,
-    /// People whose Needinfo Request is cleared.
-    NeedinfoClear,
-    /// The number of the Comment to reply to.
-    ReplyTo,
+    /// The people following the Bug.
+    Cc,
+    /// The people asked for information.
+    Needinfo,
     /// The Comment.
     Comment,
     /// Whether the Comment is private.
@@ -80,18 +74,15 @@ pub enum Field {
 }
 
 /// Every field, in the order Tab visits them.
-const ORDER: [Field; 13] = [
+const ORDER: [Field; 10] = [
     Field::Status,
     Field::Resolution,
     Field::Assignee,
     Field::QaContact,
     Field::Priority,
     Field::Severity,
-    Field::CcAdd,
-    Field::CcRemove,
-    Field::NeedinfoSet,
-    Field::NeedinfoClear,
-    Field::ReplyTo,
+    Field::Cc,
+    Field::Needinfo,
     Field::Comment,
     Field::Private,
 ];
@@ -127,11 +118,31 @@ pub enum Stage {
     Collision(Box<Collision>),
 }
 
+/// What the dialog is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// The whole form.
+    Update,
+    /// Only a Comment, or a Reply.
+    Comment,
+}
+
+/// The list of Comments to choose the one to reply to.
+#[derive(Debug, Clone)]
+pub struct ReplyPicker {
+    /// The Bug whose Comments are listed.
+    pub base: Box<Bug>,
+    /// The highlighted Comment.
+    pub cursor: usize,
+}
+
 /// State of the update dialog.
 #[derive(Debug, Clone)]
 pub struct UpdateDialog {
     /// The Bug being changed.
     pub base: Box<Bug>,
+    /// What the dialog is for.
+    pub mode: Mode,
     /// The focused field.
     pub field: Field,
     /// Index in [`STATUSES`] plus one; zero keeps the Status.
@@ -146,21 +157,18 @@ pub struct UpdateDialog {
     pub assignee: TextInput,
     /// New QA contact.
     pub qa_contact: TextInput,
-    /// People to add to CC.
-    pub cc_add: TextInput,
-    /// People to remove from CC.
-    pub cc_remove: TextInput,
-    /// People to ask for information.
-    pub needinfo_set: TextInput,
-    /// People whose Needinfo Request is cleared.
-    pub needinfo_clear: TextInput,
-    /// Number of the Comment to reply to.
-    pub reply_to: TextInput,
+    /// The people following the Bug: the ones now, to edit.
+    pub cc: TextInput,
+    /// The people asked for information: the ones now, to edit.
+    pub needinfo: TextInput,
     /// The Comment.
     pub comment: TextInput,
     /// The Maintainer's explicit choice for the Comment's privacy.
     pub private: Option<bool>,
-    /// The Comment a restored draft replies to.
+    /// The number of the Comment this one replies to; the reply marker is
+    /// added when the update is built.
+    pub reply: Option<u32>,
+    /// The Comment a restored draft replies to; its text has the marker.
     pub draft_reply: Option<u32>,
     /// Progress.
     pub stage: Stage,
@@ -172,8 +180,16 @@ impl UpdateDialog {
     /// An empty form for `base`, with the focus on `field`.
     #[must_use]
     pub fn new(base: Bug, field: Field) -> Self {
-        Self {
+        let cc = base.cc.join(", ");
+        let needinfo = base
+            .needinfo
+            .iter()
+            .map(|n| n.requestee.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut dialog = Self {
             base: Box::new(base),
+            mode: Mode::Update,
             field,
             status: 0,
             resolution: 0,
@@ -181,17 +197,27 @@ impl UpdateDialog {
             severity: 0,
             assignee: TextInput::new(),
             qa_contact: TextInput::new(),
-            cc_add: TextInput::new(),
-            cc_remove: TextInput::new(),
-            needinfo_set: TextInput::new(),
-            needinfo_clear: TextInput::new(),
-            reply_to: TextInput::new(),
+            cc: TextInput::new(),
+            needinfo: TextInput::new(),
             comment: TextInput::multiline(),
             private: None,
+            reply: None,
             draft_reply: None,
             stage: Stage::Editing,
             error: None,
-        }
+        };
+        dialog.cc.set_text(&cc);
+        dialog.needinfo.set_text(&needinfo);
+        dialog
+    }
+
+    /// A form for a Comment only, replying to Comment `reply` when given.
+    #[must_use]
+    pub fn comment_only(base: Bug, reply: Option<u32>) -> Self {
+        let mut dialog = Self::new(base, Field::Comment);
+        dialog.mode = Mode::Comment;
+        dialog.reply = reply;
+        dialog
     }
 
     /// Fill the form with a saved draft.
@@ -204,25 +230,54 @@ impl UpdateDialog {
                 })
                 .map_or(0, |i| i + 1)
         };
-        self.status = index(&STATUSES, &draft.status);
-        self.resolution = index(&RESOLUTIONS, &draft.resolution);
-        self.priority = index(&PRIORITIES, &draft.priority);
-        self.severity = index(&SEVERITIES, &draft.severity);
-        let text = |input: &mut TextInput, value: &Option<String>| {
-            input.set_text(value.as_deref().unwrap_or_default());
-        };
-        text(&mut self.assignee, &draft.assignee);
-        text(&mut self.qa_contact, &draft.qa_contact);
-        self.cc_add.set_text(&draft.cc_add.join(", "));
-        self.cc_remove.set_text(&draft.cc_remove.join(", "));
-        self.needinfo_set.set_text(&draft.needinfo_set.join(", "));
-        self.needinfo_clear
-            .set_text(&draft.needinfo_clear.join(", "));
+        if self.mode == Mode::Update {
+            self.status = index(&STATUSES, &draft.status);
+            self.resolution = index(&RESOLUTIONS, &draft.resolution);
+            self.priority = index(&PRIORITIES, &draft.priority);
+            self.severity = index(&SEVERITIES, &draft.severity);
+            let text = |input: &mut TextInput, value: &Option<String>| {
+                input.set_text(value.as_deref().unwrap_or_default());
+            };
+            text(&mut self.assignee, &draft.assignee);
+            text(&mut self.qa_contact, &draft.qa_contact);
+            let base = &self.base;
+            let kept = |now: Vec<&str>, add: &[String], remove: &[String]| {
+                let mut all: Vec<String> = now
+                    .into_iter()
+                    .filter(|e| !contains(remove, e))
+                    .map(str::to_owned)
+                    .collect();
+                for e in add {
+                    if !contains(&all, e) {
+                        all.push(e.clone());
+                    }
+                }
+                all.join(", ")
+            };
+            let cc = kept(
+                base.cc.iter().map(String::as_str).collect(),
+                &draft.cc_add,
+                &draft.cc_remove,
+            );
+            let needinfo = kept(
+                base.needinfo.iter().map(|n| n.requestee.as_str()).collect(),
+                &draft.needinfo_set,
+                &draft.needinfo_clear,
+            );
+            self.cc.set_text(&cc);
+            self.needinfo.set_text(&needinfo);
+        }
         if let Some(c) = &draft.comment {
             self.comment.set_text(&c.text);
             self.private = Some(c.private);
             self.draft_reply = c.replies_to;
         }
+    }
+
+    /// Whether there is a Comment to write.
+    #[must_use]
+    pub fn comment_present(&self) -> bool {
+        !self.comment.text().trim().is_empty()
     }
 
     /// Whether the Resolution field is part of the form.
@@ -235,17 +290,14 @@ impl UpdateDialog {
     #[must_use]
     pub fn is_private(&self) -> bool {
         self.private
-            .unwrap_or_else(|| self.reply_target().is_some_and(|c| c.1))
+            .unwrap_or_else(|| self.reply_target().is_some_and(|c| c.private))
     }
 
-    /// The (number, private) of the Comment being replied to.
-    fn reply_target(&self) -> Option<(u32, bool)> {
-        let number = self.reply_to.text().trim().parse::<u32>().ok()?;
-        self.base
-            .comments
-            .iter()
-            .find(|c| c.number == number)
-            .map(|c| (c.number, c.private))
+    /// The Comment being replied to.
+    #[must_use]
+    pub fn reply_target(&self) -> Option<&b2p_app::domain::Comment> {
+        let number = self.reply?;
+        self.base.comments.iter().find(|c| c.number == number)
     }
 
     /// The options of a select field, and the index chosen.
@@ -269,11 +321,8 @@ impl UpdateDialog {
         Some(match field {
             Field::Assignee => &self.assignee,
             Field::QaContact => &self.qa_contact,
-            Field::CcAdd => &self.cc_add,
-            Field::CcRemove => &self.cc_remove,
-            Field::NeedinfoSet => &self.needinfo_set,
-            Field::NeedinfoClear => &self.needinfo_clear,
-            Field::ReplyTo => &self.reply_to,
+            Field::Cc => &self.cc,
+            Field::Needinfo => &self.needinfo,
             Field::Comment => &self.comment,
             _ => return None,
         })
@@ -283,11 +332,8 @@ impl UpdateDialog {
         Some(match field {
             Field::Assignee => &mut self.assignee,
             Field::QaContact => &mut self.qa_contact,
-            Field::CcAdd => &mut self.cc_add,
-            Field::CcRemove => &mut self.cc_remove,
-            Field::NeedinfoSet => &mut self.needinfo_set,
-            Field::NeedinfoClear => &mut self.needinfo_clear,
-            Field::ReplyTo => &mut self.reply_to,
+            Field::Cc => &mut self.cc,
+            Field::Needinfo => &mut self.needinfo,
             Field::Comment => &mut self.comment,
             _ => return None,
         })
@@ -296,6 +342,9 @@ impl UpdateDialog {
     /// The fields currently part of the form, in Tab order.
     #[must_use]
     pub fn fields(&self) -> Vec<Field> {
+        if self.mode == Mode::Comment {
+            return vec![Field::Comment, Field::Private];
+        }
         ORDER
             .into_iter()
             .filter(|f| *f != Field::Resolution || self.resolution_shown())
@@ -334,6 +383,14 @@ impl UpdateDialog {
     /// What is wrong with the form, in words for the Maintainer.
     pub fn build(&self) -> Result<BugUpdate, String> {
         let mut update = BugUpdate::new(self.base.id.clone());
+        if self.mode == Mode::Comment {
+            let text = self.comment.text().trim();
+            if !text.is_empty() {
+                update.comment = Some(self.new_comment(text)?);
+            }
+            update.validate().map_err(|e| e.to_string())?;
+            return Ok(update);
+        }
         let pick =
             |list: &[&str], i: usize| (i > 0).then(|| list[i - 1].to_owned());
         update.status = pick(&STATUSES, self.status)
@@ -351,10 +408,16 @@ impl UpdateDialog {
         };
         update.assignee = one(&self.assignee, self.base.assignee.as_deref());
         update.qa_contact = one(&self.qa_contact, None);
-        update.cc_add = people(&self.cc_add);
-        update.cc_remove = people(&self.cc_remove);
-        update.needinfo_set = people(&self.needinfo_set);
-        update.needinfo_clear = people(&self.needinfo_clear);
+        (update.cc_add, update.cc_remove) =
+            changes(&self.base.cc, &people(&self.cc));
+        let asked: Vec<String> = self
+            .base
+            .needinfo
+            .iter()
+            .map(|n| n.requestee.clone())
+            .collect();
+        (update.needinfo_set, update.needinfo_clear) =
+            changes(&asked, &people(&self.needinfo));
 
         let text = self.comment.text().trim();
         if !text.is_empty() {
@@ -365,23 +428,15 @@ impl UpdateDialog {
     }
 
     fn new_comment(&self, text: &str) -> Result<NewComment, String> {
-        let reply = self.reply_to.text().trim();
-        if reply.is_empty() {
+        let Some(number) = self.reply else {
             return Ok(NewComment {
                 text: text.to_owned(),
                 private: self.is_private(),
                 replies_to: self.draft_reply,
             });
-        }
-        let number: u32 = reply
-            .trim_start_matches('#')
-            .parse()
-            .map_err(|_| format!("`{reply}` is not a comment number"))?;
+        };
         let to = self
-            .base
-            .comments
-            .iter()
-            .find(|c| c.number == number)
+            .reply_target()
             .ok_or_else(|| format!("the Bug has no comment #{number}"))?;
         let mut comment = NewComment::reply(to, text);
         comment.private = self.private.unwrap_or(to.private);
@@ -400,6 +455,26 @@ impl UpdateDialog {
     }
 }
 
+/// Whether `list` has `email`, ignoring case.
+fn contains<S: AsRef<str>>(list: &[S], email: &str) -> bool {
+    list.iter().any(|e| e.as_ref().eq_ignore_ascii_case(email))
+}
+
+/// What to add to and remove from `now` to get `wanted`.
+fn changes(now: &[String], wanted: &[String]) -> (Vec<String>, Vec<String>) {
+    let added = wanted
+        .iter()
+        .filter(|e| !contains(now, e))
+        .cloned()
+        .collect();
+    let removed = now
+        .iter()
+        .filter(|e| !contains(wanted, e))
+        .cloned()
+        .collect();
+    (added, removed)
+}
+
 fn people(input: &TextInput) -> Vec<String> {
     let mut list: Vec<String> = input
         .text()
@@ -414,16 +489,81 @@ fn people(input: &TextInput) -> Vec<String> {
 /// Open the dialog on `base`, with the focus on `field`, and look for a
 /// draft to restore.
 pub fn open(model: &mut Model, base: Bug, field: Field) -> Vec<Command> {
+    if read_only(model) {
+        return Vec::new();
+    }
+    start(model, UpdateDialog::new(base, field))
+}
+
+/// Open the dialog on a Comment only, replying to Comment `reply` if given.
+pub fn open_comment(
+    model: &mut Model,
+    base: Bug,
+    reply: Option<u32>,
+) -> Vec<Command> {
+    if read_only(model) {
+        return Vec::new();
+    }
+    start(model, UpdateDialog::comment_only(base, reply))
+}
+
+/// Open the list of Comments to choose the one to reply to.
+pub fn open_picker(model: &mut Model, base: Bug) {
+    if read_only(model) {
+        return;
+    }
+    if base.comments.is_empty() {
+        model.notice =
+            Some(Notice::error("this Bug has no Comment to reply to"));
+        return;
+    }
+    let cursor = base.comments.len() - 1;
+    model.reply_picker = Some(ReplyPicker {
+        base: Box::new(base),
+        cursor,
+    });
+}
+
+fn read_only(model: &mut Model) -> bool {
     if model.anonymous {
         model.notice = Some(Notice::error(
             "read-only: no API key, so nothing can be written",
         ));
-        return Vec::new();
     }
-    let bug_id = base.id.clone();
-    model.update_dialog = Some(UpdateDialog::new(base, field));
+    model.anonymous
+}
+
+fn start(model: &mut Model, dialog: UpdateDialog) -> Vec<Command> {
+    let bug_id = dialog.base.id.clone();
+    model.update_dialog = Some(dialog);
     let id = model.next_request_id();
     vec![Command::LoadDraft { id, bug_id }]
+}
+
+/// A key press while the list of Comments is open.
+pub fn on_picker_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let Some(mut picker) = model.reply_picker.take() else {
+        return Vec::new();
+    };
+    let last = picker.base.comments.len().saturating_sub(1);
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => return Vec::new(),
+        KeyCode::Up | KeyCode::Char('k') => {
+            picker.cursor = picker.cursor.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            picker.cursor = (picker.cursor + 1).min(last);
+        }
+        KeyCode::Home | KeyCode::Char('g') => picker.cursor = 0,
+        KeyCode::End | KeyCode::Char('G') => picker.cursor = last,
+        KeyCode::Enter => {
+            let number = picker.base.comments[picker.cursor].number;
+            return open_comment(model, *picker.base, Some(number));
+        }
+        _ => {}
+    }
+    model.reply_picker = Some(picker);
+    Vec::new()
 }
 
 /// A draft came back: fill the form with it, if it is still being edited.
@@ -557,6 +697,10 @@ fn editing(
             return (vec![Command::DiscardDraft { id, bug_id }], false);
         }
         KeyCode::Char('s') if ctrl => return (submit(model, dialog), true),
+        KeyCode::Char('p') if ctrl || dialog.input(dialog.field).is_none() => {
+            dialog.private = Some(!dialog.is_private());
+            return (Vec::new(), true);
+        }
         KeyCode::Enter if dialog.field != Field::Comment => {
             return (submit(model, dialog), true);
         }
@@ -692,6 +836,10 @@ fn confirm(
                 reasons: problems(checks),
                 back: Back::Confirm(checks.to_vec()),
             };
+            (Vec::new(), true)
+        }
+        KeyCode::Char('p') if dialog.comment_present() => {
+            dialog.private = Some(!dialog.is_private());
             (Vec::new(), true)
         }
         KeyCode::Esc | KeyCode::Char('n') => {

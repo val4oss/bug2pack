@@ -210,7 +210,7 @@ async fn a_draft_survives_closing_the_dialog() {
     let (app, drafts) = app_with(&tracker);
     let mut model = on_details(&app).await;
     drive_with(&app, &mut model, [key('u')]).await;
-    drive_with(&app, &mut model, tabs(10)).await;
+    drive_with(&app, &mut model, tabs(7)).await;
     drive_with(&app, &mut model, typing("first line")).await;
     drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
     drive_with(&app, &mut model, typing("second line")).await;
@@ -237,7 +237,7 @@ async fn a_reply_to_a_private_comment_is_written_private() {
         bug.comments.push(b2p_app::domain::Comment {
             number: 50,
             author: "carol@example.org".into(),
-            date: jiff::Timestamp::now(),
+            date: "2024-03-05T09:00:00Z".parse().unwrap(),
             text: "internal".into(),
             private: true,
             replies_to: None,
@@ -245,12 +245,71 @@ async fn a_reply_to_a_private_comment_is_written_private() {
     });
     let (app, _) = app_with(&tracker);
     let mut model = on_details(&app).await;
-    drive_with(&app, &mut model, [key('R')]).await;
-    drive_with(&app, &mut model, typing("50")).await;
-    drive_with(&app, &mut model, [press(KeyCode::Tab)]).await;
+    drive_with(&app, &mut model, [key('r')]).await;
+    insta::assert_snapshot!("choosing_the_comment_to_reply_to", screen(&model));
+    // The picker starts on the last Comment, the private one.
+    drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
+    insta::assert_snapshot!("a_reply_form", screen(&model));
     drive_with(&app, &mut model, typing("thanks")).await;
-    drive_with(&app, &mut model, [ctrl('s'), key('y')]).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    assert!(tracker.writes().is_empty());
+    insta::assert_snapshot!("a_private_reply_summary", screen(&model));
+    drive_with(&app, &mut model, [key('y')]).await;
     let comment = tracker.writes()[0].comment.clone().unwrap();
     assert!(comment.private);
     assert_eq!(comment.replies_to, Some(50));
+}
+
+#[tokio::test]
+async fn c_adds_a_comment_after_a_summary_and_p_makes_it_private() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('c')]).await;
+    insta::assert_snapshot!("a_comment_form", screen(&model));
+    // p is a letter in the text, so it shows in the Comment.
+    drive_with(&app, &mut model, typing("please")).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    assert!(tracker.writes().is_empty());
+    assert!(screen(&model).contains("public comment"));
+    // On the summary, p switches the privacy.
+    drive_with(&app, &mut model, [key('p')]).await;
+    assert!(screen(&model).contains("private comment"));
+    drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
+
+    let writes = tracker.writes();
+    assert_eq!(writes.len(), 1);
+    let comment = writes[0].comment.clone().unwrap();
+    assert_eq!(comment.text, "please");
+    assert!(comment.private);
+    assert!(model.update_dialog.is_none());
+}
+
+#[tokio::test]
+async fn the_footer_names_the_update_keys() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let model = on_details(&app).await;
+    let shown = screen(&model);
+    let last = shown.lines().last().unwrap();
+    for hint in ["u update", "c comment", "r reply"] {
+        assert!(last.contains(hint), "{hint}: {last}");
+    }
+}
+
+#[tokio::test]
+async fn removing_a_name_from_the_cc_field_removes_the_person() {
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('u')]).await;
+    // Status, Assignee, QA contact, Priority, Severity, then CC.
+    drive_with(&app, &mut model, tabs(5)).await;
+    assert!(screen(&model).contains("carol@example.org"));
+    drive_with(&app, &mut model, [ctrl('u')]).await;
+    drive_with(&app, &mut model, [ctrl('s')]).await;
+    insta::assert_snapshot!("removing_someone_from_the_cc", screen(&model));
+    drive_with(&app, &mut model, [key('y')]).await;
+    assert_eq!(tracker.writes()[0].cc_remove, ["carol@example.org"]);
+    assert!(tracker.writes()[0].cc_add.is_empty());
 }

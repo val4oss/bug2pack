@@ -461,6 +461,8 @@ pub struct Model {
     pub group_dialog: Option<GroupDialogState>,
     /// Active dialog to update a Bug.
     pub update_dialog: Option<crate::edit::UpdateDialog>,
+    /// The list of Comments, to choose the one to reply to.
+    pub reply_picker: Option<crate::edit::ReplyPicker>,
     /// Counter behind [`Model::next_request_id`].
     last_request: u64,
 }
@@ -498,6 +500,7 @@ impl Model {
             note_dialog: None,
             group_dialog: None,
             update_dialog: None,
+            reply_picker: None,
             last_request: 0,
         }
     }

@@ -120,13 +120,14 @@ async fn refresh_key_triggers_fresh_fetch() {
 
     let mut model = searched("bsc#1000001").await;
     assert_eq!(model.screen(), Screen::Details);
-    let commands = update(&mut model, press(KeyCode::Char('r')));
+    // On the details `r` replies; F5 re-fetches.
+    let commands = update(&mut model, press(KeyCode::F(5)));
     assert!(
         commands.iter().any(|c| match c {
             b2p_app::Command::OpenBug { bypass_cache, .. } => *bypass_cache,
             _ => false,
         }),
-        "r key on details should trigger open_bug_fresh"
+        "F5 on details should trigger open_bug_fresh"
     );
 }
 

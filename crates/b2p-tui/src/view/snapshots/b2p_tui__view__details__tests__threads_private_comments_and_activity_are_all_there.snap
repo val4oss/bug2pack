@@ -32,4 +32,4 @@ expression: shown
 "│  | status: NEW → IN_PROGRESS                                                                     │"
 "│  | priority: P3 - Medium → P2 - High                                                             │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"j/k scroll · t tag · n note · l link · Esc back                                              F1 help"
+"j/k scroll · u update · c comment · r reply · Esc back                                       F1 help"

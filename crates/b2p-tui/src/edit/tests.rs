@@ -375,9 +375,7 @@ fn a_failed_write_comes_back_to_the_form_with_the_reason() {
 #[test]
 fn a_reply_to_a_private_comment_is_private_until_made_public() {
     let mut model = Model::new();
-    open(&mut model, bug(), Field::ReplyTo);
-    type_text(&mut model, "2");
-    on_key(&mut model, press(KeyCode::Tab));
+    open_comment(&mut model, bug(), Some(2));
     assert_eq!(dialog(&model).field, Field::Comment);
     type_text(&mut model, "thanks");
     let update = dialog(&model).build().unwrap();
@@ -386,42 +384,156 @@ fn a_reply_to_a_private_comment_is_private_until_made_public() {
     assert_eq!(comment.replies_to, Some(2));
     assert!(comment.text.starts_with("(In reply to carol@example.org"));
 
-    // Making it public takes an explicit toggle.
+    // Making it public takes an explicit toggle: p off a text field.
     on_key(&mut model, press(KeyCode::Tab));
     assert_eq!(dialog(&model).field, Field::Private);
-    on_key(&mut model, press(KeyCode::Char(' ')));
+    on_key(&mut model, press(KeyCode::Char('p')));
     let comment = dialog(&model).build().unwrap().comment.unwrap();
     assert!(!comment.private);
 }
 
 #[test]
-fn a_reply_to_a_missing_comment_is_an_error() {
+fn p_types_a_letter_in_the_comment_and_control_p_makes_it_private() {
     let mut model = Model::new();
-    open(&mut model, bug(), Field::ReplyTo);
-    type_text(&mut model, "9");
-    on_key(&mut model, press(KeyCode::Tab));
-    type_text(&mut model, "hello");
-    assert!(
-        dialog(&model)
-            .build()
-            .unwrap_err()
-            .contains("no comment #9")
-    );
+    open_comment(&mut model, bug(), None);
+    type_text(&mut model, "pp");
+    assert_eq!(dialog(&model).comment.text(), "pp");
+    assert!(!dialog(&model).is_private());
+    on_key(&mut model, ctrl('p'));
+    assert!(dialog(&model).is_private());
+    assert_eq!(dialog(&model).comment.text(), "pp");
 }
 
 #[test]
-fn enter_in_the_comment_starts_a_line_instead_of_sending() {
+fn p_switches_privacy_on_the_summary_too() {
     let mut model = Model::new();
-    open(&mut model, bug(), Field::Status);
-    for _ in 0..10 {
-        on_key(&mut model, press(KeyCode::Tab));
-    }
-    assert_eq!(dialog(&model).field, Field::Comment);
-    type_text(&mut model, "one");
-    assert!(on_key(&mut model, press(KeyCode::Enter)).is_empty());
-    type_text(&mut model, "two");
-    assert_eq!(dialog(&model).comment.text(), "one\ntwo");
+    open_comment(&mut model, bug(), None);
+    type_text(&mut model, "hello");
+    assert!(on_key(&mut model, ctrl('s')).is_empty());
+    assert!(matches!(dialog(&model).stage, Stage::Confirm(_)));
+    on_key(&mut model, press(KeyCode::Char('p')));
+    assert!(dialog(&model).build().unwrap().comment.unwrap().private);
+    on_key(&mut model, press(KeyCode::Char('p')));
+    assert!(!dialog(&model).build().unwrap().comment.unwrap().private);
+}
+
+#[test]
+fn a_comment_dialog_has_only_the_comment_and_its_privacy() {
+    let mut model = Model::new();
+    open_comment(&mut model, bug(), None);
+    assert_eq!(dialog(&model).fields(), [Field::Comment, Field::Private]);
+    // Nothing to send without text.
+    assert!(on_key(&mut model, ctrl('s')).is_empty());
     assert_eq!(dialog(&model).stage, Stage::Editing);
+    assert!(dialog(&model).error.is_some());
+}
+
+#[test]
+fn a_comment_goes_through_the_summary_before_it_is_sent() {
+    let mut model = Model::new();
+    open_comment(&mut model, bug(), None);
+    type_text(&mut model, "hello");
+    assert!(on_key(&mut model, ctrl('s')).is_empty());
+    let commands = on_key(&mut model, press(KeyCode::Enter));
+    let [
+        Command::SubmitUpdate {
+            update, approval, ..
+        },
+    ] = commands.as_slice()
+    else {
+        panic!("expected the write: {commands:?}");
+    };
+    assert_eq!(*approval, Approval::confirmed());
+    assert_eq!(update.comment.as_ref().unwrap().text, "hello");
+    assert_eq!(update.summary(), ["public comment (5 characters)"]);
+}
+
+#[test]
+fn the_picker_lists_the_comments_and_opens_a_reply() {
+    let mut model = Model::new();
+    open_picker(&mut model, bug());
+    let picker = model.reply_picker.as_ref().unwrap();
+    // It starts on the last Comment.
+    assert_eq!(picker.cursor, 1);
+    on_picker_key(&mut model, press(KeyCode::Char('k')));
+    assert_eq!(model.reply_picker.as_ref().unwrap().cursor, 0);
+    on_picker_key(&mut model, press(KeyCode::Char('k')));
+    assert_eq!(model.reply_picker.as_ref().unwrap().cursor, 0);
+    on_picker_key(&mut model, press(KeyCode::Char('j')));
+
+    let commands = on_picker_key(&mut model, press(KeyCode::Enter));
+    assert!(matches!(commands.as_slice(), [Command::LoadDraft { .. }]));
+    assert!(model.reply_picker.is_none());
+    assert_eq!(dialog(&model).reply, Some(2));
+    assert_eq!(dialog(&model).fields(), [Field::Comment, Field::Private]);
+}
+
+#[test]
+fn escape_closes_the_picker_and_a_bug_without_comments_has_none() {
+    let mut model = Model::new();
+    open_picker(&mut model, bug());
+    on_picker_key(&mut model, press(KeyCode::Esc));
+    assert!(model.reply_picker.is_none());
+    assert!(model.update_dialog.is_none());
+
+    let mut model = Model::new();
+    let mut empty = bug();
+    empty.comments.clear();
+    open_picker(&mut model, empty);
+    assert!(model.reply_picker.is_none());
+    assert!(model.notice.is_some());
+}
+
+#[test]
+fn nothing_opens_in_anonymous_mode() {
+    let mut model = Model::new();
+    model.anonymous = true;
+    assert!(open_comment(&mut model, bug(), None).is_empty());
+    open_picker(&mut model, bug());
+    assert!(model.update_dialog.is_none() && model.reply_picker.is_none());
+}
+
+#[test]
+fn the_cc_and_needinfo_start_with_what_the_bug_has() {
+    let mut bug = bug();
+    bug.cc = vec!["a@example.com".into(), "b@example.com".into()];
+    bug.needinfo = vec![b2p_app::domain::NeedinfoRequest {
+        requestee: "c@example.com".into(),
+        requester: "d@example.com".into(),
+        date: jiff::Timestamp::UNIX_EPOCH,
+    }];
+    let mut model = Model::new();
+    open(&mut model, bug, Field::Cc);
+    assert_eq!(dialog(&model).cc.text(), "a@example.com, b@example.com");
+    assert_eq!(dialog(&model).needinfo.text(), "c@example.com");
+    // Untouched, they change nothing.
+    assert!(dialog(&model).build().is_err());
+
+    // Removing a name from the field removes the person; adding adds.
+    on_key(&mut model, ctrl('u'));
+    type_text(&mut model, "b@example.com, new@example.com");
+    let update = dialog(&model).build().unwrap();
+    assert_eq!(update.cc_add, ["new@example.com"]);
+    assert_eq!(update.cc_remove, ["a@example.com"]);
+    assert!(update.needinfo_set.is_empty() && update.needinfo_clear.is_empty());
+
+    // Only what is added is looked up.
+    assert_eq!(update.emails_to_check(), ["new@example.com"]);
+}
+
+#[test]
+fn clearing_the_needinfo_field_clears_every_request() {
+    let mut bug = bug();
+    bug.needinfo = vec![b2p_app::domain::NeedinfoRequest {
+        requestee: "c@example.com".into(),
+        requester: "d@example.com".into(),
+        date: jiff::Timestamp::UNIX_EPOCH,
+    }];
+    let mut model = Model::new();
+    open(&mut model, bug, Field::Needinfo);
+    on_key(&mut model, ctrl('u'));
+    let update = dialog(&model).build().unwrap();
+    assert_eq!(update.needinfo_clear, ["c@example.com"]);
 }
 
 #[test]
@@ -455,7 +567,7 @@ fn moving_on_saves_the_draft() {
 #[test]
 fn people_are_split_on_commas_spaces_and_semicolons() {
     let mut model = Model::new();
-    open(&mut model, bug(), Field::CcAdd);
+    open(&mut model, bug(), Field::Cc);
     type_text(&mut model, "a@example.com, b@example.com;c@example.com");
     assert_eq!(
         dialog(&model).build().unwrap().cc_add,

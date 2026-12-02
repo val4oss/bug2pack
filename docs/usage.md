@@ -270,16 +270,20 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 - `n`: Open Note editor dialog.
 - `l`: Open Package Link dialog.
 - `u`: Update the Bug (see [Updating a Bug](#updating-a-bug)).
-- `R`: Reply to a Comment.
+- `c`: Add a Comment.
+- `r`: Reply: a list of the Comments asks which one.
+- `F5`: Re-fetch the Bug (`r` replies here).
 - `Esc` or `Backspace`: Return to the previous screen (Results or Groups).
 
 ---
 
 ## Updating a Bug
 
-`u` (or `R` to reply) opens the update dialog on the selected Bug, from
-Results, Details or Groups. It is the only way `b2p` writes to a Bug
-Tracker. It needs an API key: in anonymous mode the dialog refuses to open.
+`u` opens the update dialog on the selected Bug, from Results, Details or
+Groups. `c` adds a Comment only, and on the Details screen `r` lists the
+Comments so you choose the one to reply to. These are the only ways `b2p`
+writes to a Bug Tracker. They need an API key: in anonymous mode they refuse
+to open.
 
 ### The form
 
@@ -292,18 +296,28 @@ changed.
 | Resolution | Shown only with `RESOLVED`, and required then |
 | Assignee, QA contact | An email address |
 | Priority, Severity | `←` / `→` choose |
-| Add to CC, Remove from CC | Emails, separated by commas |
-| Ask needinfo, Clear needinfo | Emails, separated by commas |
-| Reply to # | A Comment number: the reply marker is written for you |
+| CC | The people now in CC: delete a name to remove, add one to add |
+| Needinfo | The people now asked: delete a name to clear, add one to ask |
 | Comment | Several lines: `Enter` starts a new line |
-| Private | `Space` toggles; a Reply to a Private Comment is private |
+| Private | `Space` or `p` toggles |
+
+`p` switches the Comment between public and private anywhere but in a text
+field, where it types a letter: use `Ctrl-P` there. On the summary, `p`
+switches too.
+
+### Comment and Reply
+
+`c` shows only the Comment and its privacy. `r` first lists the Comments
+(`j` / `k`, `Enter`); the dialog then quotes the one you answer and writes
+the reply marker. A Reply to a Private Comment is private until you switch it.
+The same summary and confirmation follow.
 
 ### Sending
 
 1. `Ctrl-S` (or `Enter` outside the Comment) checks the form. A Status of
    `RESOLVED` without a Resolution is refused here, before any request.
-2. Every email you write (assignee, QA contact, CC to add, needinfo) is
-   first looked up on the Bug Tracker. Removals are not checked.
+2. Every email you add (assignee, QA contact, CC, needinfo) is first looked
+   up on the Bug Tracker. Removals are not checked.
 3. A summary lists every change and what the lookup found. `Enter` or `y`
    writes it; `Esc` goes back to the form. Nothing is sent before this.
 
@@ -585,7 +599,9 @@ or **Groups** screens.
 | `n` | Open Note dialog |
 | `l` | Open Package Link dialog |
 | `u` | Update the Bug |
-| `R` | Reply to a Comment |
+| `c` | Add a Comment |
+| `r` | Reply: choose which Comment |
+| `F5` | Re-fetch the Bug |
 | `Esc` / `Backspace` | Return to Results or Groups |
 
 ### Groups Screen (Tab 3)

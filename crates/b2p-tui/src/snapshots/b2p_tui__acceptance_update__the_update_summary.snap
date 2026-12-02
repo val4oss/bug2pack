@@ -36,4 +36,4 @@ expression: screen(&model)
 "│No change │Enter/y write it · Esc back to the form                                     │          │"
 "│          ╰────────────────────────────────────────────────────────────────────────────╯          │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"Tab field · Ctrl-S send · Esc keep draft                                                     F1 help"
+"Enter write · p private · F force · Esc back                                                 F1 help"
