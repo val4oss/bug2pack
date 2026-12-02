@@ -20,7 +20,8 @@ pub use handle::{
 };
 pub use ports::{
     AnnotationStore, BugTracker, BuildService, BuildStatus, Cache, CacheEntry,
-    CacheKind, ChangelogEntry, PackageInfo, SearchHit, TrackerQuery,
+    CacheKind, ChangelogEntry, GroupStore, NoGroupStore, PackageInfo,
+    SearchHit, TrackerQuery,
 };
 pub use registry::TrackerRegistry;
 pub use use_cases::{GetBug, SearchBugs, SearchHits, SearchOutcome};

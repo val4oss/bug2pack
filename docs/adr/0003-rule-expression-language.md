@@ -8,6 +8,13 @@ deadline, tag/tags, package/packages, cve/cves, needinfo`) with
 patterns, and parentheses. The same grammar will become the search box's
 field qualifiers, so it is designed once and users learn it once.
 
+Patterns are regular expressions with two glob conveniences, translated
+before compiling: `*` becomes `.*` and `?` becomes `.`, except where they
+already have a regex meaning, namely a `*` right after `.` or `\`, and a
+`?` right after `(`, `*`, `+` or `\`. So `curl*` is a glob, `curl.*` is a
+regex, and `(?i)curl` keeps its flag. Write `\*` or `\?` for a literal
+character.
+
 ## Considered Options
 
 - **Structured TOML tables** (`all = [{ summary_matches = "..." }, ...]`): no

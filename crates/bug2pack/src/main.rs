@@ -1,6 +1,7 @@
 //! Binary `b2p`: configuration and wiring of the adapters.
 
 mod config;
+mod group_store;
 mod logging;
 mod wiring;
 

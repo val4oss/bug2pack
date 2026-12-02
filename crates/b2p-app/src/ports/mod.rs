@@ -8,6 +8,7 @@ mod annotation_store;
 mod bug_tracker;
 mod build_service;
 mod cache;
+mod group_store;
 
 pub use annotation_store::AnnotationStore;
 pub use bug_tracker::{BugTracker, SearchHit, TrackerQuery};
@@ -15,6 +16,7 @@ pub use build_service::{
     BuildService, BuildStatus, ChangelogEntry, PackageInfo,
 };
 pub use cache::{Cache, CacheEntry, CacheKind};
+pub use group_store::{GroupStore, NoGroupStore};
 
 #[cfg(test)]
 mod tests {
@@ -28,6 +30,7 @@ mod tests {
             _: Option<&dyn BuildService>,
             _: Option<&dyn AnnotationStore>,
             _: Option<&dyn Cache>,
+            _: Option<&dyn GroupStore>,
         ) {
         }
     }

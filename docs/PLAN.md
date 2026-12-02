@@ -254,6 +254,8 @@ Groups.
   crashing.
 - Bugs that cannot be fetched keep their Annotations and show
   *unavailable*.
+- Added during the slice: top tab bar, in-TUI Group add/edit/delete saved
+  through the `GroupStore` port, richer Rule syntax (ADR 0003).
 
 Done when:
 

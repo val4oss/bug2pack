@@ -77,6 +77,14 @@ are read on a dedicated thread and forwarded over a channel. The terminal is
 restored on every exit, including a panic. Key bindings are a table of
 `Action`s (`Keymap`), so they can be remapped from the config.
 
+A tab bar on the first row names the three main screens: Search, Results
+and Groups. `1`/`2`/`3`, `Alt+1`/`2`/`3` or a mouse click switch between
+them. A blank row separates it from the screen. In the Groups view the
+Maintainer adds (`a`), edits (`e`) and deletes (`d`) Groups in a dialog; the
+Rule is validated with its position when a connector is typed, when the
+field is left and on save, and the `From` field picks Saved Searches in a
+dropdown. Changes are saved through `GroupStore`.
+
 ### Clean Architecture
 
 The code follows Clean Architecture: dependencies point inwards only.
@@ -461,6 +469,10 @@ setfield := tag | package | cve | needinfo
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
   recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
+- `GroupStore`: saves the Maintainer's Groups. The `b2p` binary implements
+  it over `config.toml`: only the `[[group]]` tables are replaced, every
+  other line is kept, and the file is written to a temporary file then
+  renamed, so a failure never leaves a half-written configuration.
 
 Application layer details:
 

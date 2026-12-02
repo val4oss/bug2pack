@@ -692,3 +692,57 @@ async fn handle_populates_groups_and_handles_overlaps_and_unavailable() {
         other => panic!("unexpected event: {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn only_an_explicit_remove_command_deletes_annotations() {
+    let mut stub = Stub::new("bugzilla");
+    stub.bugs.push(bug(BugId::Bugzilla(1), "curl: overflow"));
+    let annotations = Arc::new(StubAnnotations::default());
+    let tag = b2p_domain::Tag::new(BugId::Bugzilla(1), "urgent").unwrap();
+    annotations.add_tag(&tag).await.unwrap();
+
+    let app = App::new(bugzilla(stub), annotations.clone(), Tracker::Bugzilla);
+    let mut handle = AppHandle::spawn(app);
+
+    let others = vec![
+        Command::search(RequestId(1), "curl".into()),
+        Command::search_fresh(RequestId(2), "curl".into()),
+        Command::LoadAnnotations {
+            id: RequestId(3),
+            bug_id: BugId::Bugzilla(1),
+        },
+        Command::LoadAllAnnotations { id: RequestId(4) },
+        Command::PopulateGroups {
+            id: RequestId(5),
+            groups: Vec::new(),
+            saved_searches: Vec::new(),
+            bypass_cache: true,
+        },
+        Command::SaveGroups {
+            id: RequestId(6),
+            groups: Vec::new(),
+        },
+    ];
+    for command in others {
+        handle.send(command).unwrap();
+        handle.next_event().await.expect("an event");
+    }
+    let kept = annotations.tags(&BugId::Bugzilla(1)).await.unwrap();
+    assert_eq!(kept, vec![tag]);
+
+    handle
+        .send(Command::RemoveTag {
+            id: RequestId(7),
+            bug_id: BugId::Bugzilla(1),
+            name: "urgent".into(),
+        })
+        .unwrap();
+    handle.next_event().await.expect("an event");
+    assert!(
+        annotations
+            .tags(&BugId::Bugzilla(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

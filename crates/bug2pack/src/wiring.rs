@@ -13,6 +13,7 @@ use b2p_store::{SqliteAnnotationStore, SqliteCache};
 use color_eyre::eyre::Result;
 
 use crate::config::ResolvedConfig;
+use crate::group_store::ConfigGroupStore;
 
 /// The Bug Tracker a bare number in the search box refers to.
 const DEFAULT_TRACKER: Tracker = Tracker::Bugzilla;
@@ -54,8 +55,13 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
     };
-    Ok(App::new(Arc::new(registry), annotations, DEFAULT_TRACKER)
-        .with_config_path(config.config_path.clone()))
+    let app = App::new(Arc::new(registry), annotations, DEFAULT_TRACKER);
+    Ok(match &config.config_path {
+        Some(path) => {
+            app.with_group_store(Arc::new(ConfigGroupStore::new(path.clone())))
+        }
+        None => app,
+    })
 }
 
 #[cfg(test)]

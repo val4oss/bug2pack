@@ -16,6 +16,7 @@ b2p-bugzilla = { path = "../b2p-bugzilla" }
 b2p-fake = { path = "../b2p-fake" }
 b2p-store = { path = "../b2p-store" }
 b2p-tui = { path = "../b2p-tui" }
+async-trait.workspace = true
 clap.workspace = true
 color-eyre.workspace = true
 serde.workspace = true
