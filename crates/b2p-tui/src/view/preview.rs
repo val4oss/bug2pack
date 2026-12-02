@@ -176,7 +176,7 @@ enum Value {
 
 /// The labelled fields; absent ones are left out. The Status is a chip and
 /// the priority is coloured, as in the list.
-fn fields(
+pub(super) fn fields(
     roles: &[Role],
     bug: &Bug,
     width: usize,
@@ -361,19 +361,12 @@ fn extra_label(name: &str) -> String {
         .collect()
 }
 
-/// The Activity of a Bug, oldest first: when and who, then each change.
-fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
-    let mut lines = vec![
-        Line::from(format!("Activity ({})", bug.activity.len()))
-            .fg(PRIMARY)
-            .bold(),
-    ];
+/// The activity entries of a Bug, oldest first.
+pub(super) fn activity_lines(bug: &Bug, width: usize) -> Vec<Line<'static>> {
     if bug.activity.is_empty() {
-        lines.push(Line::from("No change recorded").dim());
-        return lines;
+        return vec![Line::from("No change recorded").dim()];
     }
-    lines.push(Line::default());
-
+    let mut lines = Vec::new();
     let shown = |value: &str| {
         if value.is_empty() {
             "(none)".to_owned()
@@ -414,6 +407,22 @@ fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
             ]));
         }
     }
+    lines
+}
+
+/// The Activity of a Bug, oldest first: when and who, then each change.
+fn activity(bug: &Bug, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        Line::from(format!("Activity ({})", bug.activity.len()))
+            .fg(PRIMARY)
+            .bold(),
+    ];
+    if bug.activity.is_empty() {
+        lines.push(Line::from("No change recorded").dim());
+        return lines;
+    }
+    lines.push(Line::default());
+    lines.extend(activity_lines(bug, width));
     lines
 }
 
@@ -479,15 +488,19 @@ fn format_comment_header(
 ///
 /// The `[private]` marker comes right after the Comment number, so that no
 /// amount of wrapping or clipping can hide it.
-fn comments(bug: &Bug, width: usize) -> (Vec<Line<'static>>, Segments) {
+pub(super) fn comment_threads(
+    bug: &Bug,
+    width: usize,
+) -> (Vec<Line<'static>>, Segments) {
     let mut parts: Segments = Vec::new();
-    let mut lines = vec![
-        Line::from(format!("Comments ({})", bug.comments.len()))
-            .fg(PRIMARY)
-            .bold(),
-    ];
-    for thread in build_threads(&bug.comments) {
-        lines.push(Line::default());
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if bug.comments.is_empty() {
+        return (lines, parts);
+    }
+    for (i, thread) in build_threads(&bug.comments).into_iter().enumerate() {
+        if i > 0 {
+            lines.push(Line::default());
+        }
         for entry in thread.entries() {
             let c = entry.comment;
             let start = lines.len();
@@ -534,6 +547,27 @@ fn comments(bug: &Bug, width: usize) -> (Vec<Line<'static>>, Segments) {
         }
     }
     (lines, parts)
+}
+
+fn comments(bug: &Bug, width: usize) -> (Vec<Line<'static>>, Segments) {
+    let mut lines = vec![
+        Line::from(format!("Comments ({})", bug.comments.len()))
+            .fg(PRIMARY)
+            .bold(),
+    ];
+    let (tlines, parts) = comment_threads(bug, width);
+    if !tlines.is_empty() {
+        lines.push(Line::default());
+        let shift = lines.len();
+        lines.extend(tlines);
+        let shifted = parts
+            .into_iter()
+            .map(|(s, e, l)| (s + shift, e + shift, l))
+            .collect();
+        (lines, shifted)
+    } else {
+        (lines, parts)
+    }
 }
 
 #[cfg(test)]

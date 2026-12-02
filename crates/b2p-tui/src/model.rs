@@ -115,6 +115,20 @@ pub struct SearchState {
     pub pending_record: Option<String>,
 }
 
+/// Which box has focus on the details screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DetailsFocus {
+    /// The Details/fields box at the top.
+    #[default]
+    Fields,
+    /// The Comments box.
+    Comments,
+    /// The Notes box (if any notes exist).
+    Notes,
+    /// The Activity box (if loaded).
+    Activity,
+}
+
 /// The Bug shown on the details screen.
 #[derive(Debug, Clone)]
 pub struct DetailsState {
@@ -127,6 +141,10 @@ pub struct DetailsState {
     pub roles: Vec<Role>,
     /// The scroll position of the screen.
     pub scroll: Scroller,
+    /// Which box is currently focused.
+    pub focus: DetailsFocus,
+    /// When true, render will ensure the focused box is scrolled into view.
+    pub ensure_visible: Cell<bool>,
 }
 
 impl DetailsState {
@@ -138,7 +156,48 @@ impl DetailsState {
             fallback,
             roles,
             scroll: Scroller::new(),
+            focus: DetailsFocus::Fields,
+            ensure_visible: Cell::new(false),
         }
+    }
+
+    /// Return the list of currently visible/available boxes on Details.
+    #[must_use]
+    pub fn available_boxes(
+        &self,
+        has_notes: bool,
+        has_activity: bool,
+    ) -> Vec<DetailsFocus> {
+        let mut boxes = vec![DetailsFocus::Fields, DetailsFocus::Comments];
+        if has_notes {
+            boxes.push(DetailsFocus::Notes);
+        }
+        if has_activity {
+            boxes.push(DetailsFocus::Activity);
+        }
+        boxes
+    }
+
+    /// Switch focus to the next or previous box and mark it to be revealed.
+    pub fn cycle_focus(
+        &mut self,
+        has_notes: bool,
+        has_activity: bool,
+        forward: bool,
+    ) {
+        let boxes = self.available_boxes(has_notes, has_activity);
+        if boxes.is_empty() {
+            return;
+        }
+        let current_idx =
+            boxes.iter().position(|b| *b == self.focus).unwrap_or(0);
+        let next_idx = if forward {
+            (current_idx + 1) % boxes.len()
+        } else {
+            (current_idx + boxes.len() - 1) % boxes.len()
+        };
+        self.focus = boxes[next_idx];
+        self.ensure_visible.set(true);
     }
 }
 

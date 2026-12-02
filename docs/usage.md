@@ -266,6 +266,8 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 ### Keys in Details View
 
 - `j` / `k`, `PageUp` / `PageDown`, `g` / `G`: Scroll through details content.
+- `Tab` / `Shift-Tab`: Switch focus between boxes (Details, Comments, Notes,
+  Activity), automatically scrolling off-screen boxes into view.
 - `t`: Open Tag management dialog.
 - `n`: Open Note editor dialog.
 - `l`: Open Package Link dialog.
@@ -595,6 +597,7 @@ or **Groups** screens.
 | `j` / `k` or `↓` / `↑` | Scroll content up / down |
 | `g` / `G` | Jump to top / bottom |
 | `PageUp` / `PageDown` | Scroll page up / down |
+| `Tab` / `Shift-Tab` | Switch between boxes (auto-scrolls into view) |
 | `t` | Open Tag dialog |
 | `n` | Open Note dialog |
 | `l` | Open Package Link dialog |

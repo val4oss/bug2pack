@@ -83,11 +83,36 @@ impl Scroller {
         self.offset.set(offset);
         offset
     }
+
+    /// Scroll so that `start..end` is visible in the viewport.
+    pub fn reveal(&self, start: u16, end: u16) {
+        let now = self.offset.get();
+        let viewport = self.viewport.get();
+        if start < now || end > now.saturating_add(viewport) {
+            self.offset.set(start);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_scrolls_to_make_range_visible() {
+        let s = Scroller::new();
+        s.fit(100, 20);
+        assert_eq!(s.offset(), 0);
+
+        s.reveal(5, 15);
+        assert_eq!(s.offset(), 0);
+
+        s.reveal(25, 35);
+        assert_eq!(s.offset(), 25);
+
+        s.reveal(5, 15);
+        assert_eq!(s.offset(), 5);
+    }
 
     #[test]
     fn it_starts_at_the_top_with_a_default_page() {

@@ -138,7 +138,7 @@ fn hint(model: &Model) -> &'static str {
     match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
         Screen::Details => {
-            "j/k scroll · u update · c comment · r reply · Esc back"
+            "j/k scroll · Tab box · u update · c comment · r reply · Esc back"
         }
         Screen::Results => {
             if model.results.as_ref().is_some_and(|r| r.filtering) {

@@ -2,44 +2,278 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::Line;
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::panel;
-use super::preview::{bug_content, register_segments};
-use crate::model::{Model, Zone};
+use super::preview::{
+    Segments, activity_lines, comment_threads, fields, register_segments,
+};
+use super::spinner;
+use super::text::{one_line, width as text_width, wrap};
+use super::{PRIMARY, UNFOCUSED};
+use crate::model::{DetailsFocus, Model, Zone};
+
+/// Wrap `content` in a rounded box with `title` styled in [`PRIMARY`] green
+/// when focused, or [`UNFOCUSED`] gray when unfocused.
+fn boxed_section(
+    title: &str,
+    content: Vec<Line<'static>>,
+    box_width: usize,
+    focused: bool,
+) -> Vec<Line<'static>> {
+    if box_width < 2 {
+        return Vec::new();
+    }
+    let (border_style, title_style) = if focused {
+        (Style::new().fg(PRIMARY), Style::new().fg(PRIMARY).bold())
+    } else {
+        (Style::new().fg(UNFOCUSED), Style::new().fg(UNFOCUSED))
+    };
+
+    let mut lines = Vec::new();
+    let inner_width = box_width.saturating_sub(2);
+
+    // Top border: ╭ Title ──────────╮
+    let title_text = format!(" {title} ");
+    let title_w = text_width(&title_text);
+    let (shown_title, dashes) = if title_w <= inner_width {
+        (title_text, inner_width - title_w)
+    } else {
+        let safe: String = title_text.chars().take(inner_width).collect();
+        let safe_w = text_width(&safe);
+        (safe, inner_width.saturating_sub(safe_w))
+    };
+
+    lines.push(Line::from(vec![
+        Span::styled("╭", border_style),
+        Span::styled(shown_title, title_style),
+        Span::styled("─".repeat(dashes), border_style),
+        Span::styled("╮", border_style),
+    ]));
+
+    // Content lines: │ content ...   │
+    for line in content {
+        let line_w = line.width();
+        let mut spans = vec![Span::styled("│", border_style)];
+        if line_w <= inner_width {
+            spans.extend(line.spans);
+            spans.push(Span::raw(" ".repeat(inner_width - line_w)));
+        } else {
+            let mut remaining = inner_width;
+            for span in line.spans {
+                let sw = text_width(&span.content);
+                if sw <= remaining {
+                    remaining -= sw;
+                    spans.push(span);
+                } else if remaining > 0 {
+                    let part: String =
+                        span.content.chars().take(remaining).collect();
+                    remaining = 0;
+                    spans.push(Span::styled(part, span.style));
+                }
+            }
+        }
+        spans.push(Span::styled("│", border_style));
+        lines.push(Line::from(spans));
+    }
+
+    // Bottom border: ╰───────────────╯
+    lines.push(Line::from(vec![
+        Span::styled("╰", border_style),
+        Span::styled("─".repeat(inner_width), border_style),
+        Span::styled("╯", border_style),
+    ]));
+
+    lines
+}
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(details) = model.details.as_ref() else {
         return;
     };
+    if area.width < 4 || area.height < 2 {
+        return;
+    }
+
+    let box_width = usize::from(area.width);
+    let inner_width = box_width.saturating_sub(2);
+    let id = &details.bug_id;
+    let bug = model.bugs.get(id).unwrap_or(&details.fallback);
+
+    // --- Box 1: Details with fields ---
     let is_stale = details.fallback.stale
         || model.bugs.get(&details.bug_id).is_some_and(|b| b.stale);
     let stale_marker = if is_stale { " [stale]" } else { "" };
-    let block = panel(&format!("Bug {}{stale_marker}", details.bug_id), true);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let details_title = format!("Bug {}{stale_marker}", details.bug_id);
 
-    let width = usize::from(inner.width);
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    // A Bug that cannot be fetched keeps what the search told about it, and
-    // says so.
+    let mut details_content: Vec<Line<'static>> = Vec::new();
     if model.failed.contains_key(&details.bug_id) {
-        lines.push(
+        details_content.push(
             Line::from("Unavailable: showing the last known data")
                 .style(Style::new().red().bold()),
         );
-        lines.push(Line::default());
+        details_content.push(Line::default());
     }
-    let shift = lines.len();
-    let (rows, segments) =
-        bug_content(model, &details.fallback, &details.roles, width, true);
-    lines.extend(rows);
+    details_content.push(Line::from(id.to_string()).fg(PRIMARY).bold());
+    for row in wrap(&one_line(&bug.summary), inner_width) {
+        details_content.push(Line::from(row).bold());
+    }
+    details_content.push(Line::default());
+    details_content.extend(fields(
+        &details.roles,
+        bug,
+        inner_width,
+        true,
+        model.annotations.get(id),
+    ));
 
-    let scroll = details.scroll.fit(lines.len(), inner.height);
-    frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
-    register_segments(model, &segments, inner, scroll, shift, Zone::Details);
+    let box1 = boxed_section(
+        &details_title,
+        details_content,
+        box_width,
+        details.focus == DetailsFocus::Fields,
+    );
+
+    // --- Box 2: Comments ---
+    let (comments_title, comments_content, comment_parts) =
+        if let Some(reason) = model.failed.get(id) {
+            let text = format!("Comments unavailable: {}", one_line(reason));
+            let mut clines = Vec::new();
+            for row in wrap(&text, inner_width) {
+                clines.push(Line::from(row).red());
+            }
+            ("Comments".to_owned(), clines, Vec::new())
+        } else if model.bugs.contains_key(id) {
+            let (tlines, parts) = comment_threads(bug, inner_width);
+            let content = if tlines.is_empty() {
+                vec![Line::from("No comment posted").dim()]
+            } else {
+                tlines
+            };
+            (format!("Comments ({})", bug.comments.len()), content, parts)
+        } else {
+            let clines = vec![
+                Line::from(format!("{} Loading Comments…", spinner(model)))
+                    .yellow(),
+            ];
+            ("Comments".to_owned(), clines, Vec::new())
+        };
+
+    let box2 = boxed_section(
+        &comments_title,
+        comments_content,
+        box_width,
+        details.focus == DetailsFocus::Comments,
+    );
+
+    // --- Box 3: Notes (if any) ---
+    let notes_box = if let Some(ann) = model.annotations.get(id)
+        && !ann.notes.is_empty()
+    {
+        let mut nlines = Vec::new();
+        for (i, note) in ann.notes.iter().enumerate() {
+            if i > 0 {
+                nlines.push(Line::default());
+            }
+            nlines.push(
+                Line::from(format!(
+                    "── {}",
+                    note.created().strftime("%Y-%m-%d %H:%M")
+                ))
+                .style(Style::new().fg(Color::DarkGray)),
+            );
+            for text_line in note.text().lines() {
+                nlines.push(Line::from(format!("  {text_line}")));
+            }
+        }
+        Some(boxed_section(
+            "Notes",
+            nlines,
+            box_width,
+            details.focus == DetailsFocus::Notes,
+        ))
+    } else {
+        None
+    };
+
+    // --- Box 4: Activity ---
+    let activity_box = if model.bugs.contains_key(id) {
+        let title = format!("Activity ({})", bug.activity.len());
+        Some(boxed_section(
+            &title,
+            activity_lines(bug, inner_width),
+            box_width,
+            details.focus == DetailsFocus::Activity,
+        ))
+    } else {
+        None
+    };
+
+    // --- Combine all boxes ---
+    let mut all_lines: Vec<Line<'static>> = Vec::new();
+    let mut segments: Segments = Vec::new();
+
+    // Box 1
+    let b1_start = all_lines.len();
+    all_lines.extend(box1);
+    let b1_end = all_lines.len();
+    segments.push((b1_start + 1, b1_end - 1, "Bug fields".to_owned()));
+
+    all_lines.push(Line::default());
+
+    // Box 2
+    let b2_start = all_lines.len();
+    all_lines.extend(box2);
+    let b2_end = all_lines.len();
+    for (s, e, label) in comment_parts {
+        segments.push((b2_start + 1 + s, b2_start + 1 + e, label));
+    }
+
+    // Box 3 (Notes if any)
+    let (b3_start, b3_end) = if let Some(box3) = notes_box {
+        all_lines.push(Line::default());
+        let s = all_lines.len();
+        all_lines.extend(box3);
+        let e = all_lines.len();
+        segments.push((s + 1, e - 1, "Notes".to_owned()));
+        (Some(s), Some(e))
+    } else {
+        (None, None)
+    };
+
+    // Box 4 (Activity if loaded)
+    let (b4_start, b4_end) = if let Some(box4) = activity_box {
+        all_lines.push(Line::default());
+        let s = all_lines.len();
+        all_lines.extend(box4);
+        let e = all_lines.len();
+        segments.push((s + 1, e - 1, "Activity".to_owned()));
+        (Some(s), Some(e))
+    } else {
+        (None, None)
+    };
+
+    // When focus changed, scroll smoothly so the focused box is in view.
+    if details.ensure_visible.get() {
+        details.ensure_visible.set(false);
+        let (target_start, target_end) = match details.focus {
+            DetailsFocus::Fields => (b1_start, b1_end),
+            DetailsFocus::Comments => (b2_start, b2_end),
+            DetailsFocus::Notes => (b3_start.unwrap_or(0), b3_end.unwrap_or(0)),
+            DetailsFocus::Activity => {
+                (b4_start.unwrap_or(0), b4_end.unwrap_or(0))
+            }
+        };
+        let start_u16 = u16::try_from(target_start).unwrap_or(0);
+        let end_u16 = u16::try_from(target_end).unwrap_or(u16::MAX);
+        details.scroll.reveal(start_u16, end_u16);
+    }
+
+    // Scroll & Render
+    let scroll = details.scroll.fit(all_lines.len(), area.height);
+    frame.render_widget(Paragraph::new(all_lines).scroll((scroll, 0)), area);
+    register_segments(model, &segments, area, scroll, 0, Zone::Details);
 }
 
 #[cfg(test)]
@@ -150,11 +384,11 @@ mod tests {
     #[tokio::test]
     async fn a_page_is_one_line_shorter_than_the_screen() {
         let mut model = cve_bug().await;
-        // 12 rows: 1 for tabs, 1 for bar and 2 for borders leave 8 for Bug.
+        // 12 rows: 1 for tabs, 1 for bar leave 10 for Bug details.
         screen(&model, 100, 12);
-        assert_eq!(model.details.as_ref().unwrap().scroll.viewport(), 8);
+        assert_eq!(model.details.as_ref().unwrap().scroll.viewport(), 10);
         update(&mut model, press(KeyCode::PageDown));
-        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 7);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 9);
         update(&mut model, press(KeyCode::PageUp));
         assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 0);
     }
@@ -164,7 +398,159 @@ mod tests {
         let mut model = cve_bug().await;
         screen(&model, 100, 3);
         update(&mut model, press(KeyCode::PageDown));
-        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 1);
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 2);
+    }
+
+    #[tokio::test]
+    async fn notes_are_in_their_own_box_when_present() {
+        let mut model = opened("bsc#1000008").await;
+        let shown = screen(&model, 100, 40);
+        // Without notes, no Notes box.
+        assert!(!shown.contains("╭ Notes ─"));
+
+        let bug_id = model.details.as_ref().unwrap().bug_id.clone();
+        let mut ann = b2p_app::domain::BugAnnotations::default();
+        ann.notes.push(
+            b2p_app::domain::Note::new(
+                bug_id.clone(),
+                "local note text",
+                jiff::Timestamp::now(),
+            )
+            .unwrap(),
+        );
+        model.annotations.insert(bug_id, ann);
+        let shown = screen(&model, 100, 40);
+        assert!(shown.contains("╭ Notes ─"));
+        assert!(shown.contains("local note text"));
+    }
+
+    #[tokio::test]
+    async fn tab_cycles_focus_and_only_focused_box_is_primary() {
+        let mut model = opened("bsc#1000008").await;
+        let bug_id = model.details.as_ref().unwrap().bug_id.clone();
+        let mut ann = b2p_app::domain::BugAnnotations::default();
+        ann.notes.push(
+            b2p_app::domain::Note::new(
+                bug_id.clone(),
+                "test note",
+                jiff::Timestamp::now(),
+            )
+            .unwrap(),
+        );
+        model.annotations.insert(bug_id, ann);
+
+        // Initially Fields is focused
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Fields);
+
+        // Tab to Comments
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Comments
+        );
+
+        // Tab to Notes
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Notes);
+
+        // Tab to Activity
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Activity
+        );
+
+        // Tab wraps back to Fields
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Fields);
+
+        // BackTab moves backwards to Activity
+        update(&mut model, press(KeyCode::BackTab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Activity
+        );
+    }
+
+    #[tokio::test]
+    async fn tab_focus_scrolls_target_box_into_view() {
+        let mut model = cve_bug().await;
+        let bug_id = model.details.as_ref().unwrap().bug_id.clone();
+        let mut ann = b2p_app::domain::BugAnnotations::default();
+        ann.notes.push(
+            b2p_app::domain::Note::new(
+                bug_id.clone(),
+                "important note",
+                jiff::Timestamp::now(),
+            )
+            .unwrap(),
+        );
+        model.annotations.insert(bug_id, ann);
+
+        // Screen height 16: initially at offset 0 (Fields box visible)
+        let shown = screen(&model, 100, 16);
+        assert!(shown.contains("╭ Bug bsc#1000002 ─"));
+        assert!(!shown.contains("╭ Notes ─"));
+        assert_eq!(model.details.as_ref().unwrap().scroll.offset(), 0);
+
+        // Tab to Comments
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Comments
+        );
+        let shown = screen(&model, 100, 16);
+        assert!(shown.contains("╭ Comments (5) ─"));
+        assert!(model.details.as_ref().unwrap().scroll.offset() > 0);
+
+        // Tab to Notes: scrolls down until Notes box becomes visible
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Notes);
+        let shown = screen(&model, 100, 16);
+        assert!(shown.contains("╭ Notes ─"));
+        assert!(shown.contains("important note"));
+
+        // BackTab to Comments: scrolls back up to Comments box
+        update(&mut model, press(KeyCode::BackTab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Comments
+        );
+        let shown = screen(&model, 100, 16);
+        assert!(shown.contains("╭ Comments (5) ─"));
+    }
+
+    #[tokio::test]
+    async fn only_the_focused_box_has_the_primary_colour() {
+        use super::UNFOCUSED;
+        use crate::testing::buffer_after;
+
+        let mut model = opened("bsc#1000008").await;
+        let buf = buffer_after(100, 40, |f| view(&model, f));
+
+        // Row 1 is Box 1's top border. Col 0 is '╭'
+        assert_eq!(buf[(0, 1)].symbol(), "╭");
+        assert_eq!(buf[(0, 1)].fg, PRIMARY);
+
+        // Find Box 2's top border '╭ Comments'
+        let mut box2_row = 0;
+        for y in 2..40 {
+            if buf[(0, y)].symbol() == "╭" {
+                box2_row = y;
+                break;
+            }
+        }
+        assert!(box2_row > 0);
+        // Unfocused Box 2 has UNFOCUSED color
+        assert_eq!(buf[(0, box2_row)].fg, UNFOCUSED);
+
+        // Tab to Box 2
+        update(&mut model, press(KeyCode::Tab));
+        let buf2 = buffer_after(100, 40, |f| view(&model, f));
+
+        // Now Box 1 is UNFOCUSED, Box 2 is PRIMARY!
+        assert_eq!(buf2[(0, 1)].fg, UNFOCUSED);
+        assert_eq!(buf2[(0, box2_row)].fg, PRIMARY);
     }
 
     #[tokio::test]

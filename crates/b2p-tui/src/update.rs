@@ -625,8 +625,37 @@ fn open_details(model: &mut Model) {
     model.push(Screen::Details);
 }
 
+/// Cycle the focused box on the details screen.
+fn cycle_details_focus(model: &mut Model, forward: bool) {
+    let Some(details) = model.details.as_ref() else {
+        return;
+    };
+    let bug_id = details.bug_id.clone();
+    let has_notes = model
+        .annotations
+        .get(&bug_id)
+        .is_some_and(|a| !a.notes.is_empty());
+    let has_activity = model.bugs.contains_key(&bug_id);
+    if let Some(details) = model.details.as_mut() {
+        details.cycle_focus(has_notes, has_activity, forward);
+    }
+}
+
 /// Keys on the details screen: scrolling, and leaving.
 fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    // Tab / Shift+Tab cycles focus between boxes.
+    if key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT)
+    {
+        cycle_details_focus(model, true);
+        return Vec::new();
+    }
+    if key.code == KeyCode::BackTab
+        || (key.code == KeyCode::Tab
+            && key.modifiers.contains(KeyModifiers::SHIFT))
+    {
+        cycle_details_focus(model, false);
+        return Vec::new();
+    }
     // `r` replies here, where the Comments are; F5 re-fetches.
     if key.code == KeyCode::Char('r') && key.modifiers.is_empty() {
         if let Some(bug) = selected_bug(model) {
@@ -643,6 +672,7 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             model.back();
             model.details = None;
         }
+        Action::NextPanel => cycle_details_focus(model, true),
         Action::Help => open_help(model),
         Action::Refresh => {
             if let Some(details) = &model.details {
