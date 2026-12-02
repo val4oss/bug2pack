@@ -74,6 +74,7 @@ navigate between the search input, Saved Searches, and Recent searches.
 
 ## Documentation
 
+- [User Guide](docs/usage.md)
 - [Technical Design Document](docs/TDD.md)
 - [Glossary](GLOSSARY.md)
 - [Architecture Decision Records](docs/adr/)
