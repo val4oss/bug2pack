@@ -271,7 +271,12 @@ Goal: the Maintainer changes Bugs safely from the TUI.
 
 - `BugTracker` port: update fields, add Comment, set/clear Needinfo;
   `b2p-bugzilla`: `PUT /bug/{id}` (fields, `cc`, `flags`, comment with
-  `is_private`), `POST /bug/{id}/comment`.
+  `is_private`), `POST /bug/{id}/comment`; `BugTracker::find_user`
+  checks that an email is a known user (`GET /user`).
+- Email check: when the Maintainer changes an email field (assignee,
+  qa_contact, CC, needinfo target, ...), the TUI first asks the Bug
+  Tracker whether that email is known and refuses an unknown one before
+  any write; the field shows *checking*, *known* or *unknown*.
 - Update view: Status, resolution, assignee, priority, severity, CC,
   Needinfo; a Resolution (from the TDD list) is required when the Status
   becomes RESOLVED and not offered otherwise; Comment and Reply composer
@@ -288,6 +293,9 @@ Done when:
 - `wiremock` tests assert exact request bodies, and that **no request is
   sent** without confirmation.
 - Collision, Private Reply and anonymous-mode cases are tested.
+- Tests: an unknown email is refused and nothing is written; a known one
+  passes; a tracker that cannot answer gives a visible error, not a
+  silent pass.
 - Tests: RESOLVED without a Resolution is refused before any request.
 - Manual check on a test Bug the Maintainer owns.
 
@@ -340,9 +348,9 @@ All decided and reflected in the TDD, the glossary and `AGENTS.md`.
 - **D3, `bnc#`**: old Novell Bugzilla references in changelogs use the
   same numbers as `bsc#`. Decided: treat `bnc#` like `boo#`.
 - **D4, Text editing**: Notes and Comments need a multi-line editor.
-  Decided: an inline editor (`ratatui-textarea`, which supports
-  ratatui 0.30; `tui-textarea` is stuck on 0.29), plus a key that opens
-  `$EDITOR` for long texts.
+  Decided: the native `TextInput` of `b2p-tui`, extended to several
+  lines. No `ratatui-textarea`, no `$EDITOR` (they caused terminal
+  glitches in Slice 5).
 - **D5, Draft storage**: "the draft is never lost" should survive a crash
   or a closed terminal. Decided: one file per Bug in
   `$XDG_STATE_HOME/b2p/drafts/`, deleted after a successful submit.
@@ -353,7 +361,7 @@ All decided and reflected in the TDD, the glossary and `AGENTS.md`.
   `tracing-subscriber`, `tracing-appender`, `clap`, `ratatui`,
   `crossterm`, `rusqlite` (bundled), `rusqlite_migration`, `quick-xml`,
   `regex`, `jiff`, `async-trait`; dev: `insta`, `wiremock`; later
-  `ratatui-textarea` (D4).
+  none.
 - **D8, Codestreams to show**: discovering every Codestream holding a
   Package is expensive and noisy. Decided: a configured list per
   Build Service, with `openSUSE:Factory` as the default on OBS.

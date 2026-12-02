@@ -57,7 +57,7 @@ are licensed compatibly with AGPL-3.0-or-later (checked by `cargo deny`).
 - Runtime and I/O: `tokio`, `reqwest` (rustls), `async-trait`
 - Data: `serde`, `serde_json`, `toml`, `quick-xml`, `regex`, `jiff`
 - Storage: `rusqlite` (bundled SQLite), `rusqlite_migration`
-- UI: `ratatui`, `crossterm`, `ratatui-textarea`
+- UI: `ratatui`, `crossterm`
 - CLI, errors, logs: `clap`, `thiserror`, `color-eyre`, `tracing`,
   `tracing-subscriber`, `tracing-appender`
 - Tests only: `insta`, `wiremock`
@@ -275,8 +275,15 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Update fields of a Bug: Status, assignee, priority, severity.
 - Set and clear Needinfo Requests.
 - Add or update Tags, Package Links, Notes (Annotations: stored locally only).
-- Notes and Comments are written in an inline editor (`ratatui-textarea`);
-  a key opens the text in `$EDITOR` for long texts.
+- Notes and Comments are written in the multi-line `TextInput` of
+  `b2p-tui`, the same editor as every other field.
+- **Email check**: a field holding a person (assignee, qa_contact,
+  reporter, CC, Needinfo target) is checked against the Bug Tracker before
+  the update can be confirmed. On Bugzilla this is `GET /rest/user` with
+  the email; the login must match exactly. An unknown email blocks the
+  submit and says so next to the field. If the tracker cannot answer, or
+  hides the user from the Maintainer, the Maintainer sees that reason and
+  may not submit silently.
 - Add a Comment or a Reply, with or without field changes. Reply writes the
   tracker's reply marker for you (on Bugzilla:
   `(In reply to X from comment #N)`).
@@ -464,6 +471,7 @@ setfield := tag | package | cve | needinfo
 
 - `BugTracker`: search, get Bug (with Comments, Activity), update fields,
   add Comment, set/clear Needinfo. One instance per prefix.
+  `find_user(email)` tells whether an email is a known user of the tracker.
 - `BuildService`: Package versions per Codestream, changelog, build status,
   open requests. One instance per Build Service (OBS, IBS).
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
