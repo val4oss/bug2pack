@@ -313,3 +313,43 @@ async fn removing_a_name_from_the_cc_field_removes_the_person() {
     assert_eq!(tracker.writes()[0].cc_remove, ["carol@example.org"]);
     assert!(tracker.writes()[0].cc_add.is_empty());
 }
+
+#[tokio::test]
+async fn a_long_comment_is_wrapped_and_has_a_single_cursor() {
+    use crate::testing::{buffer_after, cursor_after};
+
+    let tracker = FakeBugTracker::bundled();
+    let (app, _) = app_with(&tracker);
+    let mut model = on_details(&app).await;
+    drive_with(&app, &mut model, [key('c')]).await;
+    let long = "word ".repeat(40);
+    for _ in 0..3 {
+        drive_with(&app, &mut model, typing(&long)).await;
+        drive_with(&app, &mut model, [press(KeyCode::Enter)]).await;
+    }
+    drive_with(&app, &mut model, typing("end")).await;
+
+    // Go up through the rows one by one; the terminal cursor always sits on
+    // the one drawn cursor, never on another row.
+    for _ in 0..8 {
+        drive_with(&app, &mut model, [press(KeyCode::Up)]).await;
+        let at = cursor_after(100, 34, |f| view(&model, f));
+        let buffer = buffer_after(100, 34, |f| view(&model, f));
+        let drawn: Vec<_> = buffer
+            .content
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.bg == crate::view::PRIMARY || c.symbol() == "█")
+            .map(|(i, _)| {
+                let w = usize::from(buffer.area.width);
+                (i % w, i / w)
+            })
+            .collect();
+        assert_eq!(drawn.len(), 1, "cursors drawn: {drawn:?}");
+        assert_eq!(
+            (usize::from(at.x), usize::from(at.y)),
+            drawn[0],
+            "terminal cursor and drawn cursor differ"
+        );
+    }
+}

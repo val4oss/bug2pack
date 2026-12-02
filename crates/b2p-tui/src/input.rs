@@ -1,5 +1,7 @@
 //! [`TextInput`]: a text field with a cursor, on one line or on several.
 
+use std::cell::Cell;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
@@ -19,6 +21,11 @@ pub fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// Display width of one character.
+fn char_width(c: char) -> usize {
+    Span::raw(c.to_string()).width()
+}
+
 fn cursor_style() -> Style {
     Style::new()
         .bg(Color::Rgb(0x30, 0xBA, 0x78))
@@ -33,6 +40,9 @@ pub struct TextInput {
     text: String,
     cursor: usize,
     multiline: bool,
+    /// Columns a row may use when the view wraps the text; zero means the
+    /// lines are not wrapped. Set by the view that draws the field.
+    wrap: Cell<usize>,
 }
 
 impl TextInput {
@@ -134,29 +144,92 @@ impl TextInput {
         self.cursor = self.line_end();
     }
 
-    /// Move the cursor one line up, keeping its column when it can.
-    pub fn up(&mut self) {
-        let start = self.line_start();
-        if start == 0 {
-            return;
-        }
-        let column = self.text[start..self.cursor].chars().count();
-        let previous = self.text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
-        self.cursor = self.at_column(previous, start - 1, column);
+    /// Tell the field how many columns a row has, so that long lines are
+    /// wrapped the same way when drawn and when the cursor moves.
+    pub fn set_wrap_width(&self, columns: usize) {
+        self.wrap.set(columns);
     }
 
-    /// Move the cursor one line down, keeping its column when it can.
-    pub fn down(&mut self) {
-        let end = self.line_end();
-        if end == self.text.len() {
-            return;
+    /// The rows the text is shown on: byte ranges, and whether the row is
+    /// the last one of its line. A line longer than the wrap width is cut
+    /// into several rows.
+    fn rows(&self) -> Vec<(usize, usize, bool)> {
+        let wrap = self.wrap.get();
+        let mut rows = Vec::new();
+        let mut offset = 0;
+        for line in self.text.split('\n') {
+            let line_end = offset + line.len();
+            if wrap == 0 || line.is_empty() {
+                rows.push((offset, line_end, true));
+            } else {
+                let (mut start, mut used) = (offset, 0);
+                for (i, c) in line.char_indices() {
+                    let at = offset + i;
+                    let width = char_width(c);
+                    if used + width > wrap && at > start {
+                        rows.push((start, at, false));
+                        (start, used) = (at, 0);
+                    }
+                    used += width;
+                }
+                rows.push((start, line_end, true));
+            }
+            offset = line_end + 1;
         }
-        let column = self.text[self.line_start()..self.cursor].chars().count();
-        let next = end + 1;
-        let next_end = self.text[next..]
-            .find('\n')
-            .map_or(self.text.len(), |i| next + i);
-        self.cursor = self.at_column(next, next_end, column);
+        rows
+    }
+
+    /// The index of the row the cursor is on.
+    fn cursor_row(&self, rows: &[(usize, usize, bool)]) -> usize {
+        rows.iter()
+            .position(|&(_, end, last)| {
+                self.cursor < end || (self.cursor == end && last)
+            })
+            .unwrap_or(rows.len().saturating_sub(1))
+    }
+
+    /// The byte index `column` columns into `row`, or its end.
+    fn at_column(&self, row: (usize, usize, bool), column: usize) -> usize {
+        let (start, end, last) = row;
+        let mut used = 0;
+        let mut final_start = start;
+        for (i, c) in self.text[start..end].char_indices() {
+            if used >= column {
+                return start + i;
+            }
+            used += char_width(c);
+            final_start = start + i;
+        }
+        // Past the text: the end, but not the start of the next row.
+        if last { end } else { final_start }
+    }
+
+    fn move_rows(&mut self, down: bool) {
+        let rows = self.rows();
+        let at = self.cursor_row(&rows);
+        let target = if down {
+            if at + 1 >= rows.len() {
+                return;
+            }
+            at + 1
+        } else {
+            if at == 0 {
+                return;
+            }
+            at - 1
+        };
+        let column = Line::from(&self.text[rows[at].0..self.cursor]).width();
+        self.cursor = self.at_column(rows[target], column);
+    }
+
+    /// Move the cursor one row up, keeping its column when it can.
+    pub fn up(&mut self) {
+        self.move_rows(false);
+    }
+
+    /// Move the cursor one row down, keeping its column when it can.
+    pub fn down(&mut self) {
+        self.move_rows(true);
     }
 
     /// Start a new line at the cursor (multi-line fields only).
@@ -164,36 +237,36 @@ impl TextInput {
         self.insert('\n');
     }
 
-    /// The (line, display column) of the cursor, both from zero.
+    /// The (row, display column) of the cursor, both from zero. A long
+    /// line is several rows once the wrap width is set.
     #[must_use]
     pub fn cursor_line_col(&self) -> (usize, usize) {
-        let before = self.before_cursor();
-        let line = before.matches('\n').count();
-        let start = self.line_start();
-        (line, Line::from(&self.text[start..self.cursor]).width())
+        let rows = self.rows();
+        let at = self.cursor_row(&rows);
+        let start = rows[at].0;
+        (at, Line::from(&self.text[start..self.cursor]).width())
     }
 
-    /// The text as lines, the cursor drawn when `focused`.
+    /// The text as rows, the cursor drawn when `focused`.
     #[must_use]
     pub fn lines(&self, focused: bool) -> Vec<Line<'static>> {
-        let mut offset = 0;
-        self.text
-            .split('\n')
-            .map(|line| {
-                let start = offset;
-                offset += line.len() + 1;
-                let end = start + line.len();
-                if !focused || self.cursor < start || self.cursor > end {
-                    return Line::from(line.to_owned());
+        let rows = self.rows();
+        let on = self.cursor_row(&rows);
+        rows.iter()
+            .enumerate()
+            .map(|(n, &(start, end, _))| {
+                let row = &self.text[start..end];
+                if !focused || n != on {
+                    return Line::from(row.to_owned());
                 }
                 let at = self.cursor - start;
                 let mut spans = Vec::new();
                 if at > 0 {
-                    spans.push(Span::raw(line[..at].to_owned()));
+                    spans.push(Span::raw(row[..at].to_owned()));
                 }
-                if let Some(c) = line[at..].chars().next() {
+                if let Some(c) = row[at..].chars().next() {
                     spans.push(Span::styled(c.to_string(), cursor_style()));
-                    spans.push(Span::raw(line[at + c.len_utf8()..].to_owned()));
+                    spans.push(Span::raw(row[at + c.len_utf8()..].to_owned()));
                 } else {
                     spans.push(Span::styled(
                         "█",
@@ -316,15 +389,6 @@ impl TextInput {
         self.text[self.cursor..]
             .find('\n')
             .map_or(self.text.len(), |i| self.cursor + i)
-    }
-
-    /// The byte index `column` characters into the line `start..end`, or
-    /// the end of the line when it is shorter.
-    fn at_column(&self, start: usize, end: usize, column: usize) -> usize {
-        self.text[start..end]
-            .char_indices()
-            .nth(column)
-            .map_or(end, |(i, _)| start + i)
     }
 
     /// Byte index of the character before the cursor, if any.
@@ -516,5 +580,52 @@ mod tests {
         i.end();
         i.down();
         assert_eq!(i.text()[..i.cursor()].chars().last(), Some('a'));
+    }
+
+    #[test]
+    fn a_long_line_is_moved_through_row_by_row_with_one_cursor() {
+        let mut i = lines("aaaaaaaaaa\nbbbb");
+        i.set_wrap_width(4);
+        // "aaaa" "aaaa" "aa" "bbbb"
+        assert_eq!(i.lines(false).len(), 4);
+        assert_eq!(i.cursor_line_col(), (3, 4));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (2, 2));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (1, 2));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (0, 2));
+        i.up();
+        assert_eq!(i.cursor_line_col(), (0, 2));
+        i.down();
+        i.down();
+        i.down();
+        assert_eq!(i.cursor_line_col(), (3, 2));
+        // Exactly one cursor is drawn, whatever the row.
+        for _ in 0..3 {
+            i.up();
+            let drawn = i
+                .lines(true)
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .filter(|s| s.style.bg.is_some() || s.content == "█")
+                .count();
+            assert_eq!(drawn, 1);
+        }
+    }
+
+    #[test]
+    fn a_row_cut_in_the_middle_never_puts_the_cursor_on_the_next_row() {
+        let mut i = lines("abcdefgh");
+        i.set_wrap_width(4);
+        i.home();
+        i.right();
+        i.right();
+        i.right();
+        i.right();
+        assert_eq!(i.cursor_line_col(), (1, 0));
+        i.up();
+        i.end();
+        assert!(i.cursor_line_col().0 <= 1);
     }
 }

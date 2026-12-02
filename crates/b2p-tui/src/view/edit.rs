@@ -20,6 +20,9 @@ const LABEL: u16 = 15;
 /// Lines of the comment shown at once.
 const COMMENT_LINES: usize = 5;
 
+/// Lines of the comment shown at once when it is the whole dialog.
+const COMMENT_LINES_ALONE: usize = 10;
+
 fn label(field: Field) -> &'static str {
     match field {
         Field::Status => "Status",
@@ -250,16 +253,26 @@ fn form(
             ]));
         } else if field == Field::Comment {
             lines.push(Line::from(name));
+            // Wrap here, so that what is drawn and where the cursor moves
+            // agree; one column is kept for the cursor at the end of a row.
+            dialog
+                .comment
+                .set_wrap_width(usize::from(width).saturating_sub(3).max(1));
+            let shown = if dialog.mode == Mode::Comment {
+                COMMENT_LINES_ALONE
+            } else {
+                COMMENT_LINES
+            };
             let rows = dialog.comment.lines(focused);
             let (line, col) = dialog.comment.cursor_line_col();
-            let first = line.saturating_sub(COMMENT_LINES - 1);
+            let first = line.saturating_sub(shown - 1);
             let row = lines.len();
-            for l in rows.into_iter().skip(first).take(COMMENT_LINES) {
+            for l in rows.into_iter().skip(first).take(shown) {
                 let mut spans = vec![Span::raw("  ")];
                 spans.extend(l.spans);
                 lines.push(Line::from(spans));
             }
-            for _ in lines.len() - row..COMMENT_LINES {
+            for _ in lines.len() - row..shown {
                 lines.push(Line::default());
             }
             if focused {
@@ -284,7 +297,6 @@ fn form(
             lines.push(Line::from(spans));
         }
     }
-    let _ = width;
     (
         lines,
         "Tab field · p private · Ctrl-S review · Esc draft · Ctrl-X drop",
