@@ -215,6 +215,17 @@ impl BugTracker for CachingBugTracker {
     async fn get_bug_fresh(&self, id: &BugId) -> Result<Bug, AppError> {
         self.get_bug_internal(id, true).await
     }
+
+    async fn update_bug(
+        &self,
+        update: &b2p_domain::BugUpdate,
+    ) -> Result<(), AppError> {
+        self.inner.update_bug(update).await
+    }
+
+    async fn find_user(&self, email: &str) -> Result<bool, AppError> {
+        self.inner.find_user(email).await
+    }
 }
 
 /// A [`BuildService`] decorator that caches results in a [`Cache`].

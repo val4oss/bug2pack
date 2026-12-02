@@ -10,6 +10,7 @@ mod error;
 mod handle;
 mod ports;
 mod registry;
+mod update;
 mod use_cases;
 
 pub use b2p_domain as domain;
@@ -24,6 +25,9 @@ pub use ports::{
     SearchHit, TrackerQuery,
 };
 pub use registry::TrackerRegistry;
+pub use update::{
+    Approval, Collision, EmailCheck, EmailStatus, UpdateBug, UpdateOutcome,
+};
 pub use use_cases::{GetBug, SearchBugs, SearchHits, SearchOutcome};
 
 #[cfg(test)]

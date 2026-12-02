@@ -26,6 +26,13 @@ pub enum AppError {
     /// The input cannot be used (blank search, malformed value, ...).
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    /// The Bug Tracker is used without credentials, so nothing may be
+    /// written.
+    #[error("read-only: {0}")]
+    ReadOnly(String),
+    /// The Bug Tracker cannot do this.
+    #[error("not supported: {0}")]
+    Unsupported(String),
     /// No Bug Tracker is configured for this Bug ID prefix.
     #[error("no Bug Tracker configured for `{0}`")]
     NoTracker(Tracker),

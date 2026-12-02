@@ -11,6 +11,7 @@ pub mod rule;
 pub mod search;
 pub mod status;
 pub mod thread;
+pub mod update;
 
 pub use annotation::{
     Annotation, AnnotationError, BugAnnotations, Note, PackageLink, Tag,
@@ -28,3 +29,4 @@ pub use rule::{Candidate, Rule, RuleError};
 pub use search::{RecentSearch, SavedSearch, SearchQuery};
 pub use status::{Openness, Status, StatusFilter};
 pub use thread::{Thread, ThreadEntry, build_threads};
+pub use update::{BugUpdate, NewComment, UpdateError};

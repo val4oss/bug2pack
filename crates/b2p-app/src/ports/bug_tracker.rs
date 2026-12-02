@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use b2p_domain::{Bug, BugId, Role};
+use b2p_domain::{Bug, BugId, BugUpdate, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::AppError;
@@ -66,5 +66,38 @@ pub trait BugTracker: Send + Sync {
         query: &TrackerQuery,
     ) -> Result<Vec<SearchHit>, AppError> {
         self.search(query).await
+    }
+
+    /// Write `update` to the tracker: fields, CC, Needinfo Requests and the
+    /// Comment, in one request.
+    ///
+    /// The caller has already validated the update and obtained the
+    /// Maintainer's confirmation; the adapter only sends it.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::ReadOnly`] without credentials,
+    /// [`AppError::Unsupported`] when the tracker cannot be written to,
+    /// plus the errors of [`BugTracker::search`].
+    async fn update_bug(&self, update: &BugUpdate) -> Result<(), AppError> {
+        let _ = update;
+        Err(AppError::Unsupported(format!(
+            "{} cannot update Bugs",
+            self.name()
+        )))
+    }
+
+    /// Whether `email` is a known user of the tracker.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::Unsupported`] when the tracker cannot tell, plus the
+    /// errors of [`BugTracker::search`].
+    async fn find_user(&self, email: &str) -> Result<bool, AppError> {
+        let _ = email;
+        Err(AppError::Unsupported(format!(
+            "{} cannot look users up",
+            self.name()
+        )))
     }
 }
