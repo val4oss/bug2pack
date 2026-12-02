@@ -2,9 +2,10 @@
 
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use b2p_app::SearchHit;
-use b2p_app::domain::{Bug, BugId};
+use b2p_app::domain::{Bug, BugAnnotations, BugId};
 
 use crate::input::TextInput;
 
@@ -97,16 +98,22 @@ pub enum SplitBy {
     Assignee,
     /// The reporter.
     Reporter,
+    /// Tags attached to the Bug.
+    Tag,
+    /// Package Links attached to the Bug.
+    Package,
 }
 
 impl SplitBy {
     /// Every field, in the order `b` cycles through them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Status,
         Self::Priority,
         Self::Severity,
         Self::Assignee,
         Self::Reporter,
+        Self::Tag,
+        Self::Package,
     ];
 
     /// The name shown in the list title.
@@ -118,25 +125,42 @@ impl SplitBy {
             Self::Severity => "Severity",
             Self::Assignee => "Assignee",
             Self::Reporter => "Reporter",
+            Self::Tag => "Tag",
+            Self::Package => "Package",
         }
     }
 
     /// The group a Bug belongs to; `None` when it has no value.
-    fn key(self, bug: &Bug) -> Option<String> {
+    fn key(
+        self,
+        bug: &Bug,
+        annotations: &HashMap<BugId, BugAnnotations>,
+    ) -> Option<String> {
         let value = match self {
-            Self::Status => Some(bug.status.native()),
+            Self::Status => Some(bug.status.native().to_owned()),
             Self::Priority => bug
                 .priority
                 .as_deref()
-                .map(|p| p.split(" - ").next().unwrap_or(p)),
-            Self::Severity => bug.severity.as_deref(),
-            Self::Assignee => bug.assignee.as_deref(),
-            Self::Reporter => bug.reporter.as_deref(),
+                .map(|p| p.split(" - ").next().unwrap_or(p).trim().to_owned()),
+            Self::Severity => {
+                bug.severity.as_deref().map(str::trim).map(str::to_owned)
+            }
+            Self::Assignee => {
+                bug.assignee.as_deref().map(str::trim).map(str::to_owned)
+            }
+            Self::Reporter => {
+                bug.reporter.as_deref().map(str::trim).map(str::to_owned)
+            }
+            Self::Tag => annotations
+                .get(&bug.id)
+                .and_then(|a| a.tags.first())
+                .map(|t| t.name().to_owned()),
+            Self::Package => annotations
+                .get(&bug.id)
+                .and_then(|a| a.package_links.first())
+                .map(|p| p.package.as_str().to_owned()),
         };
-        value
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
+        value.filter(|v| !v.is_empty())
     }
 }
 
@@ -187,6 +211,8 @@ pub struct ResultsState {
     pub list_offset: Cell<usize>,
     /// First line shown in the preview; the view clamps it to the content.
     pub preview_scroll: Cell<u16>,
+    /// Annotations for Bugs in the results list.
+    pub annotations: HashMap<BugId, BugAnnotations>,
 }
 
 impl ResultsState {
@@ -208,10 +234,20 @@ impl ResultsState {
             show_roles,
             list_offset: Cell::new(0),
             preview_scroll: Cell::new(0),
+            annotations: HashMap::new(),
             hits,
         };
         state.rebuild();
         state
+    }
+
+    /// Update annotations and recompute grouping/order.
+    pub fn set_annotations(
+        &mut self,
+        annotations: HashMap<BugId, BugAnnotations>,
+    ) {
+        self.annotations = annotations;
+        self.rebuild();
     }
 
     /// How many Bugs are listed, after the filter.
@@ -270,11 +306,14 @@ impl ResultsState {
         for (position, index) in self.order.iter().enumerate() {
             let hit = &self.hits[*index];
             if let Some(by) = self.split {
-                let key = by.key(&hit.bug);
+                let key = by.key(&hit.bug, &self.annotations);
                 if current.as_ref() != Some(&key) {
                     let count = self.order[position..]
                         .iter()
-                        .take_while(|j| by.key(&self.hits[**j].bug) == key)
+                        .take_while(|j| {
+                            by.key(&self.hits[**j].bug, &self.annotations)
+                                == key
+                        })
                         .count();
                     rows.push(DisplayRow::Group {
                         label: key.clone().unwrap_or_else(|| "(none)".into()),
@@ -388,15 +427,19 @@ impl ResultsState {
             .split_whitespace()
             .map(str::to_lowercase)
             .collect();
-        let (sort, split, hits) = (self.sort, self.split, &self.hits);
+        let (sort, split, hits, annotations) =
+            (self.sort, self.split, &self.hits, &self.annotations);
 
         let mut order: Vec<usize> = (0..hits.len())
-            .filter(|i| matches(&hits[*i].bug, &words))
+            .filter(|i| matches(&hits[*i].bug, &words, annotations))
             .collect();
         order.sort_by(|a, b| {
             let (a, b) = (&hits[*a].bug, &hits[*b].bug);
             let group = match split {
-                Some(by) => group_order(&by.key(a), &by.key(b)),
+                Some(by) => group_order(
+                    &by.key(a, annotations),
+                    &by.key(b, annotations),
+                ),
                 None => Ordering::Equal,
             };
             group.then_with(|| compare(sort, a, b))
@@ -417,7 +460,11 @@ impl ResultsState {
 
 /// Does the Bug match every word of the filter, in any of the fields shown
 /// for it? Case is ignored.
-fn matches(bug: &Bug, words: &[String]) -> bool {
+fn matches(
+    bug: &Bug,
+    words: &[String],
+    annotations: &HashMap<BugId, BugAnnotations>,
+) -> bool {
     if words.is_empty() {
         return true;
     }
@@ -437,6 +484,12 @@ fn matches(bug: &Bug, words: &[String]) -> bool {
     for cve in &bug.cves {
         text.push(' ');
         text.push_str(&cve.to_string());
+    }
+    if let Some(ann) = annotations.get(&bug.id) {
+        for tag in &ann.tags {
+            text.push(' ');
+            text.push_str(tag.name());
+        }
     }
     let text = text.to_lowercase();
     words.iter().all(|word| text.contains(word.as_str()))
@@ -790,6 +843,39 @@ mod tests {
         assert_eq!(s.split(), None);
         // Not split: no headings, one row per Bug.
         assert_eq!(s.display_rows().len(), 4);
+    }
+
+    #[test]
+    fn splitting_by_tag_and_package() {
+        let mut s = bugs();
+        let mut anns = HashMap::new();
+        let bug1 = BugId::Bugzilla(1);
+        let tag = b2p_app::domain::Tag::new(bug1.clone(), "urgent").unwrap();
+        anns.insert(
+            bug1,
+            BugAnnotations {
+                tags: vec![tag],
+                notes: Vec::new(),
+                package_links: Vec::new(),
+            },
+        );
+        s.set_annotations(anns);
+
+        for _ in 0..6 {
+            s.cycle_split();
+        }
+        assert_eq!(s.split(), Some(SplitBy::Tag));
+        let heads: Vec<String> = s
+            .display_rows()
+            .iter()
+            .filter_map(|row| match row {
+                DisplayRow::Group { label, count } => {
+                    Some(format!("{label}:{count}"))
+                }
+                DisplayRow::Bug { .. } => None,
+            })
+            .collect();
+        assert_eq!(heads, ["urgent:1", "(none):3"]);
     }
 
     #[test]

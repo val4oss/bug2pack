@@ -5,12 +5,15 @@
 
 use std::sync::Arc;
 
-use b2p_domain::{Bug, BugId, Tracker};
+use b2p_domain::{
+    Bug, BugAnnotations, BugId, Candidate, Group, Note, Openness, Package,
+    PackageLink, Role, SavedSearch, Status, Tag, Tracker,
+};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::{
-    AnnotationStore, AppError, GetBug, SearchBugs, SearchOutcome,
+    AnnotationStore, AppError, GetBug, SearchBugs, SearchHit, SearchOutcome,
     TrackerRegistry,
 };
 
@@ -18,6 +21,15 @@ use crate::{
 /// answer to a request it has since replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestId(pub u64);
+
+/// A Group with the matching candidate Bugs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupBugs {
+    /// The Group.
+    pub group: Group,
+    /// Bugs matching the Group's rule and source criteria.
+    pub hits: Vec<SearchHit>,
+}
 
 /// What the TUI asks the application to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +71,77 @@ pub enum Command {
         id: RequestId,
         /// Maximum number of searches to load.
         limit: usize,
+    },
+    /// Add a Tag to a Bug.
+    AddTag {
+        /// Request identifier.
+        id: RequestId,
+        /// The Tag to add.
+        tag: Tag,
+    },
+    /// Remove a Tag from a Bug.
+    RemoveTag {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug to remove the Tag from.
+        bug_id: BugId,
+        /// The name of the Tag to remove.
+        name: String,
+    },
+    /// Save a Note on a Bug.
+    SaveNote {
+        /// Request identifier.
+        id: RequestId,
+        /// The Note to save.
+        note: Note,
+    },
+    /// Delete a Note on a Bug.
+    DeleteNote {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug the Note belongs to.
+        bug_id: BugId,
+        /// Creation timestamp identifying the Note.
+        created: jiff::Timestamp,
+    },
+    /// Add a Package Link on a Bug.
+    AddPackageLink {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package Link to add.
+        link: PackageLink,
+    },
+    /// Remove a Package Link from a Bug.
+    RemovePackageLink {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug to unlink.
+        bug_id: BugId,
+        /// The Package to unlink.
+        package: Package,
+    },
+    /// Load all Annotations on a Bug.
+    LoadAnnotations {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug whose Annotations to load.
+        bug_id: BugId,
+    },
+    /// Populate groups from saved searches and annotated bugs.
+    PopulateGroups {
+        /// Request identifier.
+        id: RequestId,
+        /// The groups to populate.
+        groups: Vec<Group>,
+        /// Available saved searches.
+        saved_searches: Vec<SavedSearch>,
+        /// Whether to bypass cache.
+        bypass_cache: bool,
+    },
+    /// Load all Annotations in the store.
+    LoadAllAnnotations {
+        /// Request identifier.
+        id: RequestId,
     },
 }
 
@@ -179,6 +262,84 @@ pub enum Event {
         /// The recent search queries loaded.
         result: Result<Vec<String>, AppError>,
     },
+    /// A [`Command::AddTag`] finished.
+    TagAdded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Added Tag.
+        result: Result<Tag, AppError>,
+    },
+    /// A [`Command::RemoveTag`] finished.
+    TagRemoved {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Bug ID the Tag was removed from.
+        bug_id: BugId,
+        /// Name of the Tag removed.
+        name: String,
+        /// Removal result.
+        result: Result<(), AppError>,
+    },
+    /// A [`Command::SaveNote`] finished.
+    NoteSaved {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Saved Note.
+        result: Result<Note, AppError>,
+    },
+    /// A [`Command::DeleteNote`] finished.
+    NoteDeleted {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Bug ID whose Note was deleted.
+        bug_id: BugId,
+        /// Creation timestamp identifying the Note.
+        created: jiff::Timestamp,
+        /// Deletion result.
+        result: Result<(), AppError>,
+    },
+    /// A [`Command::AddPackageLink`] finished.
+    PackageLinkAdded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Added Package Link.
+        result: Result<PackageLink, AppError>,
+    },
+    /// A [`Command::RemovePackageLink`] finished.
+    PackageLinkRemoved {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Bug ID unlinked.
+        bug_id: BugId,
+        /// Package unlinked.
+        package: Package,
+        /// Unlink result.
+        result: Result<(), AppError>,
+    },
+    /// A [`Command::LoadAnnotations`] finished.
+    AnnotationsLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Bug whose annotations were loaded.
+        bug_id: BugId,
+        /// Loaded annotations.
+        result: Result<BugAnnotations, AppError>,
+    },
+    /// A [`Command::PopulateGroups`] finished.
+    GroupsPopulated {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// Loaded groups and their matching bugs.
+        result: Result<Vec<GroupBugs>, AppError>,
+    },
+    /// A [`Command::LoadAllAnnotations`] finished.
+    AllAnnotationsLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// All annotations in the store.
+        result:
+            Result<std::collections::HashMap<BugId, BugAnnotations>, AppError>,
+    },
 }
 
 /// The use cases the application runs.
@@ -268,7 +429,193 @@ impl App {
                     result: self.annotations.recent_searches(limit).await,
                 }
             }
+            Command::AddTag { id, tag } => {
+                let result = self.annotations.add_tag(&tag).await.map(|()| tag);
+                Event::TagAdded { id, result }
+            }
+            Command::RemoveTag { id, bug_id, name } => {
+                let result = self.annotations.remove_tag(&bug_id, &name).await;
+                Event::TagRemoved {
+                    id,
+                    bug_id,
+                    name,
+                    result,
+                }
+            }
+            Command::SaveNote { id, note } => {
+                let result =
+                    self.annotations.save_note(&note).await.map(|()| note);
+                Event::NoteSaved { id, result }
+            }
+            Command::DeleteNote {
+                id,
+                bug_id,
+                created,
+            } => {
+                let result =
+                    self.annotations.delete_note(&bug_id, created).await;
+                Event::NoteDeleted {
+                    id,
+                    bug_id,
+                    created,
+                    result,
+                }
+            }
+            Command::AddPackageLink { id, link } => {
+                let result = self
+                    .annotations
+                    .add_package_link(&link)
+                    .await
+                    .map(|()| link);
+                Event::PackageLinkAdded { id, result }
+            }
+            Command::RemovePackageLink {
+                id,
+                bug_id,
+                package,
+            } => {
+                let result = self
+                    .annotations
+                    .remove_package_link(&bug_id, &package)
+                    .await;
+                Event::PackageLinkRemoved {
+                    id,
+                    bug_id,
+                    package,
+                    result,
+                }
+            }
+            Command::LoadAnnotations { id, bug_id } => {
+                let result = self.annotations.annotations(&bug_id).await;
+                Event::AnnotationsLoaded { id, bug_id, result }
+            }
+            Command::PopulateGroups {
+                id,
+                groups,
+                saved_searches,
+                bypass_cache,
+            } => {
+                let result = self
+                    .populate_groups(&groups, &saved_searches, bypass_cache)
+                    .await;
+                Event::GroupsPopulated { id, result }
+            }
+            Command::LoadAllAnnotations { id } => {
+                let result = self.annotations.all_annotations().await;
+                Event::AllAnnotationsLoaded { id, result }
+            }
         }
+    }
+
+    async fn populate_groups(
+        &self,
+        groups: &[Group],
+        saved_searches: &[SavedSearch],
+        bypass_cache: bool,
+    ) -> Result<Vec<GroupBugs>, AppError> {
+        use std::collections::{HashMap, HashSet};
+
+        let mut candidates: HashMap<BugId, (Bug, Vec<Role>, HashSet<String>)> =
+            HashMap::new();
+
+        for saved in saved_searches {
+            let outcome = if bypass_cache {
+                self.search.execute_query_fresh(&saved.query).await
+            } else {
+                self.search.execute_query(&saved.query).await
+            };
+            if let Ok(outcome) = outcome {
+                let hits = match outcome {
+                    SearchOutcome::Hits(h) => h.hits,
+                    SearchOutcome::Bug(b) => vec![SearchHit {
+                        bug: *b,
+                        roles: Vec::new(),
+                    }],
+                };
+                for hit in hits {
+                    let entry = candidates
+                        .entry(hit.bug.id.clone())
+                        .or_insert_with(|| {
+                            (hit.bug.clone(), hit.roles.clone(), HashSet::new())
+                        });
+                    entry.2.insert(saved.name.clone());
+                    for role in hit.roles {
+                        if !entry.1.contains(&role) {
+                            entry.1.push(role);
+                        }
+                    }
+                }
+            }
+        }
+
+        let annotated_ids = self.annotations.annotated_bugs().await?;
+        for id in annotated_ids {
+            if let std::collections::hash_map::Entry::Vacant(e) =
+                candidates.entry(id.clone())
+            {
+                let fetched = if bypass_cache {
+                    self.get_bug.execute_fresh(&id).await
+                } else {
+                    self.get_bug.execute(&id).await
+                };
+                let bug = match fetched {
+                    Ok(bug) => bug,
+                    Err(_) => {
+                        let mut b = Bug::new(
+                            id,
+                            "(unavailable)",
+                            Status::new("UNKNOWN", Openness::Open),
+                        );
+                        b.stale = true;
+                        b
+                    }
+                };
+                e.insert((bug, Vec::new(), HashSet::new()));
+            }
+        }
+
+        let mut group_hits: Vec<Vec<SearchHit>> =
+            vec![Vec::new(); groups.len()];
+
+        for (id, (bug, roles, sources)) in &candidates {
+            let ann =
+                self.annotations.annotations(id).await.unwrap_or_default();
+            let packages: Vec<Package> = ann
+                .package_links
+                .iter()
+                .map(|p| p.package.clone())
+                .collect();
+            let cand = Candidate {
+                bug,
+                tags: &ann.tags,
+                packages: &packages,
+            };
+
+            for (i, group) in groups.iter().enumerate() {
+                let source_allowed = match &group.from {
+                    Some(from_list) => {
+                        !ann.is_empty()
+                            || sources.iter().any(|s| from_list.contains(s))
+                    }
+                    None => true,
+                };
+                if source_allowed && group.matches(&cand) {
+                    group_hits[i].push(SearchHit {
+                        bug: bug.clone(),
+                        roles: roles.clone(),
+                    });
+                }
+            }
+        }
+
+        let mut result = Vec::new();
+        for (i, group) in groups.iter().enumerate() {
+            result.push(GroupBugs {
+                group: group.clone(),
+                hits: group_hits[i].clone(),
+            });
+        }
+        Ok(result)
     }
 }
 

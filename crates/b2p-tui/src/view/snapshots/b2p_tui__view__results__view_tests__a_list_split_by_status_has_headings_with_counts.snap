@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/results.rs
+assertion_line: 838
 expression: shown
 ---
 "╭ Bugs (15) · by Status ───────────────────────────────────────────────╮╭ Preview ─────────────────────────────────────╮"
@@ -37,4 +38,4 @@ expression: shown
 "│                                                                      ││                                              │"
 "│                                                                      ││                                              │"
 "╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯"
-"j/k move · / filter · b split · Enter open · Esc back                                                            F1 help"
+"j/k move · t/n/l note · / filter · b split · Enter open                                                          F1 help"

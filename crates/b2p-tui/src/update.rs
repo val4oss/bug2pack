@@ -3,9 +3,11 @@
 //! [`Command`]s the caller must send to the application.
 
 use b2p_app::domain::{
-    RecentSearch, Role, RoleFilter, SearchQuery, StatusFilter,
+    BugId, Note, Package, PackageLink, RecentSearch, Role, RoleFilter,
+    SearchQuery, StatusFilter, Tag,
 };
 use b2p_app::{Command, Event, SearchOutcome};
+use jiff::Timestamp;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseEventKind,
@@ -14,7 +16,8 @@ use ratatui::crossterm::event::{
 use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
-    DetailsState, HelpState, Model, Notice, Screen, SearchFocus, TextSelection,
+    DetailsState, GroupsFocus, HelpState, Model, NoteDialogState, Notice,
+    PackageDialogState, Screen, SearchFocus, TagDialogState, TextSelection,
     Zone,
 };
 use crate::results::{Panel, ResultsState};
@@ -134,10 +137,48 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     if model.help.is_some() {
         return on_help_key(model, key);
     }
+    if model.tag_dialog.is_some() {
+        return on_tag_dialog_key(model, key);
+    }
+    if model.package_dialog.is_some() {
+        return on_package_dialog_key(model, key);
+    }
+    if model.note_dialog.is_some() {
+        return on_note_dialog_key(model, key);
+    }
+
+    let in_text_input = match model.screen() {
+        Screen::Search => {
+            model.search.focus == SearchFocus::Input
+                || model.search.focus == SearchFocus::Status
+        }
+        Screen::Results => model.results.as_ref().is_some_and(|r| r.filtering),
+        _ => false,
+    };
+    if !in_text_input && !key.modifiers.contains(KeyModifiers::CONTROL) {
+        match key.code {
+            KeyCode::Char('1') => {
+                model.switch_to(Screen::Search);
+                return Vec::new();
+            }
+            KeyCode::Char('2') => {
+                if model.results.is_some() {
+                    model.switch_to(Screen::Results);
+                    return Vec::new();
+                }
+            }
+            KeyCode::Char('3') => {
+                return switch_to_groups(model);
+            }
+            _ => {}
+        }
+    }
+
     match model.screen() {
         Screen::Search => on_search_key(model, key),
         Screen::Results => on_results_key(model, key),
         Screen::Details => on_details_key(model, key),
+        Screen::Groups => on_groups_key(model, key),
     }
 }
 
@@ -484,6 +525,38 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 return vec![Command::search_query_fresh(id, query.clone())];
             }
         }
+        Action::Tag => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                model.tag_dialog = Some(TagDialogState {
+                    bug_id,
+                    input: TextInput::new(),
+                });
+            }
+        }
+        Action::Note => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                open_note_dialog(model, bug_id);
+            }
+        }
+        Action::Link => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                model.package_dialog = Some(PackageDialogState {
+                    bug_id,
+                    input: TextInput::new(),
+                });
+            }
+        }
+        Action::TabSearch => {
+            model.switch_to(Screen::Search);
+        }
+        Action::TabResults => {
+            if model.results.is_some() {
+                model.switch_to(Screen::Results);
+            }
+        }
+        Action::TabGroups => {
+            return switch_to_groups(model);
+        }
         _ => {}
     }
     // Sorting, splitting and filtering can change the selected Bug.
@@ -541,6 +614,38 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 model.bug_requests.insert(request, id.clone());
                 return vec![Command::open_bug_fresh(request, id)];
             }
+        }
+        Action::Tag => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                model.tag_dialog = Some(TagDialogState {
+                    bug_id,
+                    input: TextInput::new(),
+                });
+            }
+        }
+        Action::Note => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                open_note_dialog(model, bug_id);
+            }
+        }
+        Action::Link => {
+            if let Some(bug_id) = model.selected_bug_id() {
+                model.package_dialog = Some(PackageDialogState {
+                    bug_id,
+                    input: TextInput::new(),
+                });
+            }
+        }
+        Action::TabSearch => {
+            model.switch_to(Screen::Search);
+        }
+        Action::TabResults => {
+            if model.results.is_some() {
+                model.switch_to(Screen::Results);
+            }
+        }
+        Action::TabGroups => {
+            return switch_to_groups(model);
         }
         scrolling => {
             if let Some(details) = model.details.as_ref() {
@@ -749,6 +854,294 @@ fn submit_recent_search(model: &mut Model) -> Vec<Command> {
     submit_search(model)
 }
 
+fn switch_to_groups(model: &mut Model) -> Vec<Command> {
+    model.push(Screen::Groups);
+    model.groups.loading = true;
+    let id = model.next_request_id();
+    vec![Command::PopulateGroups {
+        id,
+        groups: model
+            .groups
+            .groups
+            .iter()
+            .map(|gb| gb.group.clone())
+            .collect(),
+        saved_searches: model.search.saved.clone(),
+        bypass_cache: false,
+    }]
+}
+
+fn open_note_dialog(model: &mut Model, bug_id: BugId) {
+    let existing = model.annotations.get(&bug_id).and_then(|a| a.notes.last());
+    let (existing_created, text) = if let Some(n) = existing {
+        (Some(n.created()), n.text().to_owned())
+    } else {
+        (None, String::new())
+    };
+    let mut input = TextInput::new();
+    input.set_text(&text);
+    model.note_dialog = Some(NoteDialogState {
+        bug_id,
+        existing_created,
+        input,
+    });
+}
+
+fn on_tag_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Esc => {
+            model.tag_dialog = None;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let Some(dlg) = model.tag_dialog.take() else {
+                return Vec::new();
+            };
+            let text = dlg.input.text().trim().to_lowercase();
+            if text.is_empty() {
+                return Vec::new();
+            }
+            let already = model
+                .annotations
+                .get(&dlg.bug_id)
+                .is_some_and(|a| a.tags.iter().any(|t| t.name() == text));
+            let id = model.next_request_id();
+            if already {
+                vec![Command::RemoveTag {
+                    id,
+                    bug_id: dlg.bug_id,
+                    name: text,
+                }]
+            } else {
+                match Tag::new(dlg.bug_id, &text) {
+                    Ok(tag) => vec![Command::AddTag { id, tag }],
+                    Err(e) => {
+                        model.notice = Some(Notice::error(e.to_string()));
+                        Vec::new()
+                    }
+                }
+            }
+        }
+        _ => {
+            if let Some(dlg) = model.tag_dialog.as_mut() {
+                dlg.input.on_key(key);
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn on_package_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Esc => {
+            model.package_dialog = None;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let Some(dlg) = model.package_dialog.take() else {
+                return Vec::new();
+            };
+            let text = dlg.input.text().trim();
+            if text.is_empty() {
+                return Vec::new();
+            }
+            let package = match text.parse::<Package>() {
+                Ok(p) => p,
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                    return Vec::new();
+                }
+            };
+            let already = model.annotations.get(&dlg.bug_id).is_some_and(|a| {
+                a.package_links.iter().any(|l| l.package == package)
+            });
+            let id = model.next_request_id();
+            if already {
+                vec![Command::RemovePackageLink {
+                    id,
+                    bug_id: dlg.bug_id,
+                    package,
+                }]
+            } else {
+                let link =
+                    PackageLink::new(dlg.bug_id, package, Timestamp::now());
+                vec![Command::AddPackageLink { id, link }]
+            }
+        }
+        _ => {
+            if let Some(dlg) = model.package_dialog.as_mut() {
+                dlg.input.on_key(key);
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn on_note_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Esc => {
+            model.note_dialog = None;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let Some(dlg) = model.note_dialog.take() else {
+                return Vec::new();
+            };
+            let text = dlg.input.text().trim().to_owned();
+            let id = model.next_request_id();
+            if text.is_empty() {
+                if let Some(created) = dlg.existing_created {
+                    return vec![Command::DeleteNote {
+                        id,
+                        bug_id: dlg.bug_id,
+                        created,
+                    }];
+                }
+                return Vec::new();
+            }
+            let now = Timestamp::now();
+            let note = if let Some(created) = dlg.existing_created {
+                Note::from_parts(dlg.bug_id, text, created, now)
+            } else {
+                match Note::new(dlg.bug_id, text, now) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        model.notice = Some(Notice::error(e.to_string()));
+                        return Vec::new();
+                    }
+                }
+            };
+            vec![Command::SaveNote { id, note }]
+        }
+        _ => {
+            if let Some(dlg) = model.note_dialog.as_mut() {
+                dlg.input.on_key(key);
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Tab => {
+            model.groups.focus = match model.groups.focus {
+                GroupsFocus::Groups => GroupsFocus::Bugs,
+                GroupsFocus::Bugs => GroupsFocus::Groups,
+            };
+            Vec::new()
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            match model.groups.focus {
+                GroupsFocus::Groups => {
+                    if !model.groups.groups.is_empty() {
+                        model.groups.selected_group =
+                            (model.groups.selected_group + 1)
+                                .min(model.groups.groups.len() - 1);
+                        model.groups.selected_bug = 0;
+                    }
+                }
+                GroupsFocus::Bugs => {
+                    if let Some(gb) = model.groups.selected_group()
+                        && !gb.hits.is_empty()
+                    {
+                        model.groups.selected_bug = (model.groups.selected_bug
+                            + 1)
+                        .min(gb.hits.len() - 1);
+                    }
+                }
+            }
+            Vec::new()
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            match model.groups.focus {
+                GroupsFocus::Groups => {
+                    model.groups.selected_group =
+                        model.groups.selected_group.saturating_sub(1);
+                    model.groups.selected_bug = 0;
+                }
+                GroupsFocus::Bugs => {
+                    model.groups.selected_bug =
+                        model.groups.selected_bug.saturating_sub(1);
+                }
+            }
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            if let Some(hit) = model.groups.selected_hit().cloned() {
+                model.details =
+                    Some(DetailsState::new(hit.bug.clone(), hit.roles));
+                model.push(Screen::Details);
+                let id = model.next_request_id();
+                model.bug_requests.insert(id, hit.bug.id.clone());
+                vec![
+                    Command::open_bug(id, hit.bug.id.clone()),
+                    Command::LoadAnnotations {
+                        id: model.next_request_id(),
+                        bug_id: hit.bug.id,
+                    },
+                ]
+            } else {
+                Vec::new()
+            }
+        }
+        KeyCode::Char('r') => {
+            model.groups.loading = true;
+            let id = model.next_request_id();
+            vec![Command::PopulateGroups {
+                id,
+                groups: model
+                    .groups
+                    .groups
+                    .iter()
+                    .map(|gb| gb.group.clone())
+                    .collect(),
+                saved_searches: model.search.saved.clone(),
+                bypass_cache: true,
+            }]
+        }
+        _ => match model.keymap.action(key) {
+            Some(Action::Quit) => {
+                model.should_quit = true;
+                Vec::new()
+            }
+            Some(Action::Back) => {
+                model.back();
+                Vec::new()
+            }
+            Some(Action::Tag) => {
+                if let Some(bug_id) = model.selected_bug_id() {
+                    model.tag_dialog = Some(TagDialogState {
+                        bug_id,
+                        input: TextInput::new(),
+                    });
+                }
+                Vec::new()
+            }
+            Some(Action::Note) => {
+                if let Some(bug_id) = model.selected_bug_id() {
+                    open_note_dialog(model, bug_id);
+                }
+                Vec::new()
+            }
+            Some(Action::Link) => {
+                if let Some(bug_id) = model.selected_bug_id() {
+                    model.package_dialog = Some(PackageDialogState {
+                        bug_id,
+                        input: TextInput::new(),
+                    });
+                }
+                Vec::new()
+            }
+            Some(Action::Help) => {
+                open_help(model);
+                Vec::new()
+            }
+            _ => Vec::new(),
+        },
+    }
+}
+
 fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
     match event {
         Event::SearchDone { id, result } => {
@@ -810,6 +1203,135 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             }
             Vec::new()
         }
+        Event::AllAnnotationsLoaded { result, .. } => {
+            if let Ok(all) = result {
+                model.annotations = all;
+                if let Some(results) = &mut model.results {
+                    results.set_annotations(model.annotations.clone());
+                }
+            }
+            Vec::new()
+        }
+        Event::AnnotationsLoaded { bug_id, result, .. } => {
+            if let Ok(ann) = result {
+                model.annotations.insert(bug_id, ann);
+                if let Some(results) = &mut model.results {
+                    results.set_annotations(model.annotations.clone());
+                }
+            }
+            Vec::new()
+        }
+        Event::TagAdded { result, .. } => {
+            match result {
+                Ok(tag) => {
+                    model.add_tag_to_cache(tag);
+                    if let Some(results) = &mut model.results {
+                        results.set_annotations(model.annotations.clone());
+                    }
+                    model.notice = Some(Notice::info("Tag added"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::TagRemoved {
+            bug_id,
+            name,
+            result,
+            ..
+        } => {
+            match result {
+                Ok(()) => {
+                    model.remove_tag_from_cache(&bug_id, &name);
+                    if let Some(results) = &mut model.results {
+                        results.set_annotations(model.annotations.clone());
+                    }
+                    model.notice = Some(Notice::info("Tag removed"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::NoteSaved { result, .. } => {
+            match result {
+                Ok(note) => {
+                    model.save_note_to_cache(note);
+                    model.notice = Some(Notice::info("Note saved"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::NoteDeleted {
+            bug_id,
+            created,
+            result,
+            ..
+        } => {
+            match result {
+                Ok(()) => {
+                    model.delete_note_from_cache(&bug_id, created);
+                    model.notice = Some(Notice::info("Note deleted"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageLinkAdded { result, .. } => {
+            match result {
+                Ok(link) => {
+                    model.add_package_link_to_cache(link);
+                    if let Some(results) = &mut model.results {
+                        results.set_annotations(model.annotations.clone());
+                    }
+                    model.notice = Some(Notice::info("Package linked"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageLinkRemoved {
+            bug_id,
+            package,
+            result,
+            ..
+        } => {
+            match result {
+                Ok(()) => {
+                    model.remove_package_link_from_cache(&bug_id, &package);
+                    if let Some(results) = &mut model.results {
+                        results.set_annotations(model.annotations.clone());
+                    }
+                    model.notice = Some(Notice::info("Package unlinked"));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::GroupsPopulated { result, .. } => {
+            model.groups.loading = false;
+            match result {
+                Ok(gb) => {
+                    model.groups.groups = gb;
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
     }
 }
 
@@ -843,7 +1365,9 @@ fn on_search_outcome(
             let filtered = SearchOutcome::Hits(found.clone());
             model.notice = Some(Notice::info(describe(&filtered)));
             if !found.hits.is_empty() {
-                model.results = Some(ResultsState::new(found.hits));
+                let mut results = ResultsState::new(found.hits);
+                results.set_annotations(model.annotations.clone());
+                model.results = Some(results);
                 model.push(Screen::Results);
                 commands = request_details(model);
             }
@@ -1468,7 +1992,7 @@ mod tests {
         let mut model = on_results().await;
         let selected = selected_id(&model);
         let mut seen = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..=SplitBy::ALL.len() {
             update(&mut model, press(KeyCode::Char('b')));
             seen.push(results(&model).split());
             assert_eq!(selected_id(&model), selected);

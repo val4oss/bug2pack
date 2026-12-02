@@ -131,7 +131,7 @@ pub(crate) fn check_invariants(model: &Model) {
     match model.screen() {
         Screen::Results => assert!(model.results.is_some(), "no results"),
         Screen::Details => assert!(model.details.is_some(), "no details"),
-        Screen::Search => {}
+        Screen::Search | Screen::Groups => {}
     }
     if let Some(details) = &model.details {
         assert_eq!(details.bug_id, details.fallback.id);

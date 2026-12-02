@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use b2p_app::domain::{Role, SavedSearch, SearchQuery, Tracker};
+use b2p_app::domain::{Group, Role, Rule, SavedSearch, SearchQuery, Tracker};
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,9 @@ pub struct Config {
     /// Saved Searches defined by the user.
     #[serde(default)]
     pub saved_search: Vec<SavedSearchConfig>,
+    /// Groups defined by the user.
+    #[serde(default)]
+    pub group: Vec<GroupConfig>,
 }
 
 /// A saved search entry in `config.toml`.
@@ -41,6 +44,18 @@ pub struct SavedSearchConfig {
     pub name: String,
     /// The query string.
     pub query: String,
+}
+
+/// A Group entry in `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GroupConfig {
+    /// Name shown to the Maintainer.
+    pub name: String,
+    /// The rule expression string.
+    pub rule: String,
+    /// Names of the Saved Searches feeding the Group; `None` means all.
+    #[serde(default)]
+    pub from: Option<Vec<String>>,
 }
 
 /// Cache settings in `config.toml`.
@@ -98,6 +113,10 @@ pub struct ResolvedConfig {
     pub search_default_role: Option<Role>,
     /// Saved Searches (built-ins + user configured).
     pub saved_searches: Vec<SavedSearch>,
+    /// Groups defined by the user.
+    pub groups: Vec<Group>,
+    /// Config parsing errors (such as invalid Group rules).
+    pub group_errors: Vec<String>,
 }
 
 impl ResolvedConfig {
@@ -257,6 +276,25 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         }
     }
 
+    let mut groups = Vec::new();
+    let mut group_errors = Vec::new();
+    for g in config.group {
+        match g.rule.parse::<Rule>() {
+            Ok(rule) => {
+                groups.push(Group {
+                    name: g.name,
+                    rule,
+                    from: g.from,
+                });
+            }
+            Err(e) => {
+                let msg = format!("Group \"{}\": {e}", g.name);
+                tracing::warn!("{msg}");
+                group_errors.push(msg);
+            }
+        }
+    }
+
     Ok(ResolvedConfig {
         email,
         bz_api_key,
@@ -266,6 +304,8 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         annotations_path,
         search_default_role,
         saved_searches,
+        groups,
+        group_errors,
     })
 }
 
@@ -458,5 +498,30 @@ mod tests {
 
         let default_cfg = load_from(None).unwrap();
         assert_eq!(default_cfg.search_default_role, None);
+    }
+
+    #[test]
+    fn parses_groups_and_tolerates_rule_syntax_errors() {
+        let toml_str = r#"
+            [[group]]
+            name = "CVE"
+            rule = 'summary ~ "^VUL-0: CVE" and open'
+            from = ["Assigned to me"]
+
+            [[group]]
+            name = "Broken"
+            rule = 'summary ~ unquoted'
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_groups.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.groups.len(), 1);
+        assert_eq!(cfg.groups[0].name, "CVE");
+        assert_eq!(cfg.groups[0].from, Some(vec!["Assigned to me".into()]));
+        assert_eq!(cfg.group_errors.len(), 1);
+        assert!(cfg.group_errors[0].contains("Group \"Broken\""));
+        assert!(cfg.group_errors[0].contains("column"));
+        let _ = std::fs::remove_file(tmp);
     }
 }

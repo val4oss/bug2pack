@@ -269,53 +269,140 @@ fn app(stub: Stub) -> App {
 #[derive(Default)]
 struct StubAnnotations {
     searches: Mutex<Vec<String>>,
+    tags: Mutex<Vec<b2p_domain::Tag>>,
+    notes: Mutex<Vec<b2p_domain::Note>>,
+    links: Mutex<Vec<b2p_domain::PackageLink>>,
 }
 
 #[async_trait]
 impl AnnotationStore for StubAnnotations {
-    async fn tags(&self, _: &BugId) -> Result<Vec<b2p_domain::Tag>, AppError> {
-        Ok(Vec::new())
+    async fn tags(
+        &self,
+        bug: &BugId,
+    ) -> Result<Vec<b2p_domain::Tag>, AppError> {
+        let list = self.tags.lock().unwrap();
+        Ok(list.iter().filter(|t| t.bug_id() == bug).cloned().collect())
     }
-    async fn add_tag(&self, _: &b2p_domain::Tag) -> Result<(), AppError> {
+    async fn add_tag(&self, tag: &b2p_domain::Tag) -> Result<(), AppError> {
+        let mut list = self.tags.lock().unwrap();
+        if !list.contains(tag) {
+            list.push(tag.clone());
+        }
         Ok(())
     }
-    async fn remove_tag(&self, _: &BugId, _: &str) -> Result<(), AppError> {
+    async fn remove_tag(
+        &self,
+        bug: &BugId,
+        name: &str,
+    ) -> Result<(), AppError> {
+        let mut list = self.tags.lock().unwrap();
+        let name_lower = name.to_lowercase();
+        list.retain(|t| !(t.bug_id() == bug && t.name() == name_lower));
         Ok(())
     }
     async fn notes(
         &self,
-        _: &BugId,
+        bug: &BugId,
     ) -> Result<Vec<b2p_domain::Note>, AppError> {
-        Ok(Vec::new())
+        let list = self.notes.lock().unwrap();
+        let mut notes: Vec<_> =
+            list.iter().filter(|n| n.bug_id() == bug).cloned().collect();
+        notes.sort_by_key(|n| n.created());
+        Ok(notes)
     }
-    async fn save_note(&self, _: &b2p_domain::Note) -> Result<(), AppError> {
+    async fn save_note(&self, note: &b2p_domain::Note) -> Result<(), AppError> {
+        let mut list = self.notes.lock().unwrap();
+        if let Some(pos) = list.iter().position(|n| {
+            n.bug_id() == note.bug_id() && n.created() == note.created()
+        }) {
+            list[pos] = note.clone();
+        } else {
+            list.push(note.clone());
+        }
         Ok(())
     }
     async fn delete_note(
         &self,
-        _: &BugId,
-        _: jiff::Timestamp,
+        bug: &BugId,
+        created: jiff::Timestamp,
     ) -> Result<(), AppError> {
+        let mut list = self.notes.lock().unwrap();
+        list.retain(|n| !(n.bug_id() == bug && n.created() == created));
         Ok(())
     }
     async fn package_links(
         &self,
-        _: &BugId,
+        bug: &BugId,
     ) -> Result<Vec<b2p_domain::PackageLink>, AppError> {
-        Ok(Vec::new())
+        let list = self.links.lock().unwrap();
+        Ok(list.iter().filter(|l| &l.bug_id == bug).cloned().collect())
     }
     async fn add_package_link(
         &self,
-        _: &b2p_domain::PackageLink,
+        link: &b2p_domain::PackageLink,
     ) -> Result<(), AppError> {
+        let mut list = self.links.lock().unwrap();
+        let exists = list
+            .iter()
+            .any(|l| l.bug_id == link.bug_id && l.package == link.package);
+        if !exists {
+            list.push(link.clone());
+        }
         Ok(())
     }
     async fn remove_package_link(
         &self,
-        _: &BugId,
-        _: &b2p_domain::Package,
+        bug: &BugId,
+        package: &b2p_domain::Package,
     ) -> Result<(), AppError> {
+        let mut list = self.links.lock().unwrap();
+        list.retain(|l| !(&l.bug_id == bug && &l.package == package));
         Ok(())
+    }
+    async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError> {
+        let mut bugs = Vec::new();
+        for t in self.tags.lock().unwrap().iter() {
+            bugs.push(t.bug_id().clone());
+        }
+        for n in self.notes.lock().unwrap().iter() {
+            bugs.push(n.bug_id().clone());
+        }
+        for l in self.links.lock().unwrap().iter() {
+            bugs.push(l.bug_id.clone());
+        }
+        bugs.sort();
+        bugs.dedup();
+        Ok(bugs)
+    }
+    async fn all_annotations(
+        &self,
+    ) -> Result<
+        std::collections::HashMap<BugId, b2p_domain::BugAnnotations>,
+        AppError,
+    > {
+        let mut map: std::collections::HashMap<
+            BugId,
+            b2p_domain::BugAnnotations,
+        > = std::collections::HashMap::new();
+        for t in self.tags.lock().unwrap().iter() {
+            map.entry(t.bug_id().clone())
+                .or_default()
+                .tags
+                .push(t.clone());
+        }
+        for n in self.notes.lock().unwrap().iter() {
+            map.entry(n.bug_id().clone())
+                .or_default()
+                .notes
+                .push(n.clone());
+        }
+        for l in self.links.lock().unwrap().iter() {
+            map.entry(l.bug_id.clone())
+                .or_default()
+                .package_links
+                .push(l.clone());
+        }
+        Ok(map)
     }
     async fn recent_searches(
         &self,
@@ -361,9 +448,7 @@ async fn handle_answers_commands_with_matching_request_ids() {
                 assert_eq!(result.map(|b| b.summary), Ok("five".into()));
                 seen.push(id);
             }
-            Some(Event::RecentSearchesLoaded { .. }) => {
-                panic!("unexpected event")
-            }
+            Some(_) => panic!("unexpected event"),
             None => panic!("application stopped"),
         }
     }
@@ -449,6 +534,160 @@ async fn handle_answers_load_recent_searches() {
         Some(Event::RecentSearchesLoaded { id, result }) => {
             assert_eq!(id, RequestId(42));
             assert_eq!(result.unwrap(), vec!["recent_term"]);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn handle_answers_annotation_commands() {
+    let stub = Stub::new("bugzilla");
+    let annotations = Arc::new(StubAnnotations::default());
+    let app = App::new(bugzilla(stub), annotations, Tracker::Bugzilla);
+    let mut handle = AppHandle::spawn(app);
+
+    let bug_id = BugId::Bugzilla(1);
+    let tag = b2p_domain::Tag::new(bug_id.clone(), "cve").unwrap();
+
+    handle
+        .send(Command::AddTag {
+            id: RequestId(1),
+            tag: tag.clone(),
+        })
+        .unwrap();
+
+    match handle.next_event().await {
+        Some(Event::TagAdded { id, result }) => {
+            assert_eq!(id, RequestId(1));
+            assert_eq!(result.unwrap(), tag);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    handle
+        .send(Command::LoadAnnotations {
+            id: RequestId(2),
+            bug_id: bug_id.clone(),
+        })
+        .unwrap();
+
+    match handle.next_event().await {
+        Some(Event::AnnotationsLoaded { id, result, .. }) => {
+            assert_eq!(id, RequestId(2));
+            assert_eq!(result.unwrap().tags, vec![tag]);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    handle
+        .send(Command::RemoveTag {
+            id: RequestId(3),
+            bug_id,
+            name: "cve".into(),
+        })
+        .unwrap();
+
+    match handle.next_event().await {
+        Some(Event::TagRemoved { id, result, .. }) => {
+            assert_eq!(id, RequestId(3));
+            assert!(result.is_ok());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn handle_populates_groups_and_handles_overlaps_and_unavailable() {
+    use b2p_domain::{Group, Openness, SavedSearch, SearchQuery, Status};
+
+    let mut stub = Stub::new("bugzilla");
+    let mut b1 =
+        bug(BugId::Bugzilla(1), "VUL-0: CVE-2024-1234: curl: overflow");
+    b1.status = Status::new("NEW", Openness::Open);
+    stub.bugs.push(b1.clone());
+
+    let mut b2 = bug(BugId::Bugzilla(2), "VUL-0: CVE-2024-5678: curl: crash");
+    b2.status = Status::new("RESOLVED", Openness::Closed);
+    stub.bugs.push(b2.clone());
+
+    let mut b3 = bug(BugId::Bugzilla(3), "VUL-0: CVE-2024-9999: curl: leak");
+    b3.status = Status::new("NEW", Openness::Open);
+    stub.bugs.push(b3);
+
+    stub.hits = vec![
+        SearchHit {
+            bug: b1.clone(),
+            roles: vec![Role::Assignee],
+        },
+        SearchHit {
+            bug: b2.clone(),
+            roles: vec![Role::Assignee],
+        },
+    ];
+
+    let annotations = Arc::new(StubAnnotations::default());
+    annotations
+        .add_tag(&b2p_domain::Tag::new(BugId::Bugzilla(1), "urgent").unwrap())
+        .await
+        .unwrap();
+    annotations
+        .add_tag(&b2p_domain::Tag::new(BugId::Bugzilla(4), "urgent").unwrap())
+        .await
+        .unwrap();
+
+    let app = App::new(bugzilla(stub), annotations, Tracker::Bugzilla);
+    let mut handle = AppHandle::spawn(app);
+
+    let g1 = Group {
+        name: "CVE".into(),
+        rule: r#"summary ~ "^VUL-0: CVE" and open"#.parse().unwrap(),
+        from: Some(vec!["Assigned to me".into()]),
+    };
+    let g2 = Group {
+        name: "Urgent".into(),
+        rule: r#"tag has "urgent""#.parse().unwrap(),
+        from: None,
+    };
+
+    let saved = vec![SavedSearch::new(
+        "Assigned to me",
+        SearchQuery::Keywords("curl".into()),
+    )];
+
+    handle
+        .send(Command::PopulateGroups {
+            id: RequestId(10),
+            groups: vec![g1, g2],
+            saved_searches: saved,
+            bypass_cache: false,
+        })
+        .unwrap();
+
+    match handle.next_event().await {
+        Some(Event::GroupsPopulated { id, result }) => {
+            assert_eq!(id, RequestId(10));
+            let groups_bugs = result.unwrap();
+            assert_eq!(groups_bugs.len(), 2);
+
+            let cve_bugs = &groups_bugs[0];
+            assert_eq!(cve_bugs.group.name, "CVE");
+            assert_eq!(cve_bugs.hits.len(), 1);
+            assert_eq!(cve_bugs.hits[0].bug.id, BugId::Bugzilla(1));
+
+            let urgent_bugs = &groups_bugs[1];
+            assert_eq!(urgent_bugs.group.name, "Urgent");
+            let ids: Vec<_> =
+                urgent_bugs.hits.iter().map(|h| &h.bug.id).collect();
+            assert!(ids.contains(&&BugId::Bugzilla(1)));
+            assert!(ids.contains(&&BugId::Bugzilla(4)));
+
+            let b4 = urgent_bugs
+                .hits
+                .iter()
+                .find(|h| h.bug.id == BugId::Bugzilla(4))
+                .unwrap();
+            assert!(b4.bug.stale);
+            assert_eq!(b4.bug.summary, "(unavailable)");
         }
         other => panic!("unexpected event: {other:?}"),
     }

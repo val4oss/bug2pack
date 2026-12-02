@@ -1,6 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/details.rs
-assertion_line: 126
+assertion_line: 124
 expression: shown
 ---
 "╭ Bug bsc#1000002 ─────────────────────────────────────────────────────────────────────────────────╮"
@@ -32,4 +32,4 @@ expression: shown
 "│  | status: NEW → IN_PROGRESS                                                                     │"
 "│  | priority: P3 - Medium → P2 - High                                                             │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"j/k scroll · PgUp/PgDn page · Esc back                                                       F1 help"
+"j/k scroll · t tag · n note · l link · Esc back                                              F1 help"

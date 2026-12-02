@@ -171,6 +171,15 @@ pub async fn check_annotation_store(store: &dyn AnnotationStore) {
     ok(store.remove_package_link(&one, &curl).await, "remove link");
     assert!(ok(store.package_links(&one).await, "list links").is_empty());
 
+    // Annotated bugs and annotations on a Bug.
+    let ann = ok(store.annotations(&one).await, "annotations");
+    assert_eq!(ann.notes.len(), 1);
+    let bugs = ok(store.annotated_bugs().await, "annotated bugs");
+    assert_eq!(bugs, vec![one.clone()]);
+    let all = ok(store.all_annotations().await, "all annotations");
+    assert_eq!(all.len(), 1);
+    assert_eq!(all.get(&one).map(|a| a.notes.len()), Some(1));
+
     // Recent searches: newest first, no duplicates, limited.
     assert!(ok(store.recent_searches(10).await, "recent").is_empty());
     ok(store.record_search("a", at(1)).await, "record");

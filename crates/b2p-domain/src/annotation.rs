@@ -135,6 +135,53 @@ impl Note {
     pub const fn updated(&self) -> Timestamp {
         self.updated
     }
+
+    /// Restore a Note with its original creation and update timestamps.
+    #[must_use]
+    pub const fn from_parts(
+        bug_id: BugId,
+        text: String,
+        created: Timestamp,
+        updated: Timestamp,
+    ) -> Self {
+        Self {
+            bug_id,
+            text,
+            created,
+            updated,
+        }
+    }
+}
+
+/// All Annotations attached to a Bug.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BugAnnotations {
+    /// Tags attached to the Bug.
+    pub tags: Vec<Tag>,
+    /// Notes attached to the Bug.
+    pub notes: Vec<Note>,
+    /// Package Links attached to the Bug.
+    pub package_links: Vec<PackageLink>,
+}
+
+impl BugAnnotations {
+    /// An empty set of Annotations.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            tags: Vec::new(),
+            notes: Vec::new(),
+            package_links: Vec::new(),
+        }
+    }
+
+    /// Whether there are any Annotations attached.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty()
+            && self.notes.is_empty()
+            && self.package_links.is_empty()
+    }
 }
 
 /// States that a Bug concerns a Package. Exists only once the Maintainer
@@ -147,6 +194,22 @@ pub struct PackageLink {
     pub package: Package,
     /// When the Maintainer accepted the link.
     pub created: Timestamp,
+}
+
+impl PackageLink {
+    /// Link a Bug to a Package accepted at `created`.
+    #[must_use]
+    pub const fn new(
+        bug_id: BugId,
+        package: Package,
+        created: Timestamp,
+    ) -> Self {
+        Self {
+            bug_id,
+            package,
+            created,
+        }
+    }
 }
 
 /// Any Annotation.

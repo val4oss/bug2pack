@@ -108,7 +108,13 @@ pub(super) fn bug_content(
         lines.push(Line::from(row).bold());
     }
     lines.push(Line::default());
-    lines.extend(fields(roles, bug, width, detailed));
+    lines.extend(fields(
+        roles,
+        bug,
+        width,
+        detailed,
+        model.annotations.get(id),
+    ));
     segments.push((0, lines.len(), "Bug fields".to_owned()));
     lines.push(Line::default());
 
@@ -118,6 +124,27 @@ pub(super) fn bug_content(
         lines.extend(rows);
         segments
             .extend(parts.into_iter().map(|(a, b, l)| (a + base, b + base, l)));
+        if detailed
+            && let Some(ann) = model.annotations.get(id)
+            && !ann.notes.is_empty()
+        {
+            lines.push(Line::default());
+            lines.push(
+                Line::from("Notes").style(Style::new().fg(PRIMARY).bold()),
+            );
+            for note in &ann.notes {
+                lines.push(
+                    Line::from(format!(
+                        "── {}",
+                        note.created().strftime("%Y-%m-%d %H:%M")
+                    ))
+                    .style(Style::new().fg(Color::DarkGray)),
+                );
+                for text_line in note.text().lines() {
+                    lines.push(Line::from(format!("  {text_line}")));
+                }
+            }
+        }
         if detailed {
             lines.push(Line::default());
             let start = lines.len();
@@ -154,6 +181,7 @@ fn fields(
     bug: &Bug,
     width: usize,
     detailed: bool,
+    annotations: Option<&b2p_app::domain::BugAnnotations>,
 ) -> Vec<Line<'static>> {
     let plain = |text: String| Value::Text(text, Style::new());
     // Labels computed from the Bug Tracker's own field names; they must
@@ -242,6 +270,34 @@ fn fields(
     if !roles.is_empty() {
         let roles: Vec<&str> = roles.iter().map(|r| role_name(*r)).collect();
         rows.push(("Roles", plain(roles.join(", "))));
+    }
+    if let Some(ann) = annotations {
+        if !ann.tags.is_empty() {
+            let spans: Vec<Span<'static>> = ann
+                .tags
+                .iter()
+                .map(|t| {
+                    Span::styled(
+                        format!("#{} ", t.name()),
+                        Style::new().fg(PRIMARY).bold(),
+                    )
+                })
+                .collect();
+            rows.push(("Tags", Value::Spans(spans)));
+        }
+        if !ann.package_links.is_empty() {
+            let pkgs: Vec<String> = ann
+                .package_links
+                .iter()
+                .map(|l| l.package.as_str().to_owned())
+                .collect();
+            rows.push(("Packages", plain(pkgs.join(", "))));
+        }
+        if !detailed && !ann.notes.is_empty() {
+            let note_texts: Vec<String> =
+                ann.notes.iter().map(|n| one_line(n.text())).collect();
+            rows.push(("Note", plain(note_texts.join(" · "))));
+        }
     }
 
     let value_width = width.saturating_sub(LABEL_WIDTH + 1).max(1);
@@ -571,7 +627,7 @@ mod tests {
             roles: Vec::new(),
         };
         for width in [14, 20, 24, 40] {
-            let rows = plain(&fields(&hit.roles, &bug, width, false));
+            let rows = plain(&fields(&hit.roles, &bug, width, false, None));
             let status: Vec<&String> = rows.iter().take(2).collect();
             let joined = status.iter().map(|r| r.trim()).collect::<Vec<_>>();
             let text = joined.join(" ");
@@ -586,7 +642,7 @@ mod tests {
         bug.deadline = Some(Date::constant(2024, 6, 30));
 
         for detailed in [false, true] {
-            let rows = plain(&fields(&[], &bug, 80, detailed));
+            let rows = plain(&fields(&[], &bug, 80, detailed, None));
             let has_deadline = rows
                 .iter()
                 .any(|r| r.contains("Deadline") && r.contains("2024-06-30"));
@@ -598,7 +654,7 @@ mod tests {
     fn deadline_is_omitted_when_absent() {
         let bug = bug_with(Vec::new());
         for detailed in [false, true] {
-            let rows = plain(&fields(&[], &bug, 80, detailed));
+            let rows = plain(&fields(&[], &bug, 80, detailed, None));
             assert!(!rows.iter().any(|r| r.contains("Deadline")));
         }
     }
@@ -608,10 +664,37 @@ mod tests {
         let mut bug = bug_with(Vec::new());
         bug.stale = true;
         for detailed in [false, true] {
-            let rows = plain(&fields(&[], &bug, 80, detailed));
+            let rows = plain(&fields(&[], &bug, 80, detailed, None));
             assert!(
                 rows.iter().any(|r| r.contains("[stale]")),
                 "detailed {detailed}: {rows:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn annotations_are_rendered_in_preview_and_details() {
+        use b2p_app::domain::{BugAnnotations, Package, PackageLink, Tag};
+        let bug = bug_with(Vec::new());
+        let ann = BugAnnotations {
+            tags: vec![Tag::new(bug.id.clone(), "cve").unwrap()],
+            notes: Vec::new(),
+            package_links: vec![PackageLink {
+                bug_id: bug.id.clone(),
+                package: "curl".parse::<Package>().unwrap(),
+                created: Timestamp::UNIX_EPOCH,
+            }],
+        };
+
+        for detailed in [false, true] {
+            let rows = plain(&fields(&[], &bug, 80, detailed, Some(&ann)));
+            assert!(
+                rows.iter()
+                    .any(|r| r.contains("Tags") && r.contains("#cve"))
+            );
+            assert!(
+                rows.iter()
+                    .any(|r| r.contains("Packages") && r.contains("curl"))
             );
         }
     }

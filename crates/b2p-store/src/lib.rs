@@ -3,12 +3,13 @@
 //! [`SqliteCache`] implements the [`b2p_app::Cache`] port on top of a
 //! disposable SQLite database (`cache.db`).
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use b2p_app::{AnnotationStore, AppError, Cache, CacheEntry, CacheKind};
-use b2p_domain::{BugId, Note, Package, PackageLink, Tag};
+use b2p_domain::{BugAnnotations, BugId, Note, Package, PackageLink, Tag};
 use jiff::Timestamp;
 use rusqlite::params;
 use rusqlite_migration::{M, Migrations};
@@ -18,15 +19,39 @@ const SCHEMA_VERSION: u32 = 1;
 
 /// Migrations for `annotations.db`.
 pub fn annotation_migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(
-        "CREATE TABLE recent_search (
-            id INTEGER PRIMARY KEY,
-            query TEXT NOT NULL UNIQUE,
-            used_at TEXT NOT NULL
-        );
-        CREATE INDEX idx_recent_search_used_at
-            ON recent_search (used_at DESC);",
-    )])
+    Migrations::new(vec![
+        M::up(
+            "CREATE TABLE recent_search (
+                id INTEGER PRIMARY KEY,
+                query TEXT NOT NULL UNIQUE,
+                used_at TEXT NOT NULL
+            );
+            CREATE INDEX idx_recent_search_used_at
+                ON recent_search (used_at DESC);",
+        ),
+        M::up(
+            "CREATE TABLE tag (
+                bug_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                PRIMARY KEY (bug_id, name)
+            );
+            CREATE TABLE note (
+                id INTEGER PRIMARY KEY,
+                bug_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created TEXT NOT NULL,
+                updated TEXT NOT NULL,
+                UNIQUE (bug_id, created)
+            );
+            CREATE INDEX idx_note_bug_created ON note (bug_id, created);
+            CREATE TABLE package_link (
+                bug_id TEXT NOT NULL,
+                package TEXT NOT NULL,
+                created TEXT NOT NULL,
+                PRIMARY KEY (bug_id, package)
+            );",
+        ),
+    ])
 }
 
 /// Errors occurring in the storage layer.
@@ -264,58 +289,535 @@ impl SqliteAnnotationStore {
 
 #[async_trait]
 impl AnnotationStore for SqliteAnnotationStore {
-    async fn tags(&self, _bug: &BugId) -> Result<Vec<Tag>, AppError> {
-        Ok(Vec::new())
+    async fn tags(&self, bug: &BugId) -> Result<Vec<Tag>, AppError> {
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let bug_clone = bug.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT name FROM tag
+                     WHERE bug_id = ?1 ORDER BY name ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let rows = stmt
+                .query_map(params![bug_id], |row| row.get::<_, String>(0))
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let mut result = Vec::new();
+            for name in rows {
+                let name = name.map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+                if let Ok(tag) = Tag::new(bug_clone.clone(), &name) {
+                    result.push(tag);
+                }
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
-    async fn add_tag(&self, _tag: &Tag) -> Result<(), AppError> {
-        Ok(())
+    async fn add_tag(&self, tag: &Tag) -> Result<(), AppError> {
+        let conn = Arc::clone(&self.conn);
+        let bug_id = tag.bug_id().to_string();
+        let name = tag.name().to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "INSERT OR IGNORE INTO tag (bug_id, name) VALUES (?1, ?2);",
+                params![bug_id, name],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn remove_tag(
         &self,
-        _bug: &BugId,
-        _name: &str,
+        bug: &BugId,
+        name: &str,
     ) -> Result<(), AppError> {
-        Ok(())
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let name = name.to_lowercase();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "DELETE FROM tag WHERE bug_id = ?1 AND name = ?2;",
+                params![bug_id, name],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
-    async fn notes(&self, _bug: &BugId) -> Result<Vec<Note>, AppError> {
-        Ok(Vec::new())
+    async fn notes(&self, bug: &BugId) -> Result<Vec<Note>, AppError> {
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let bug_clone = bug.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT text, created, updated FROM note
+                     WHERE bug_id = ?1 ORDER BY created ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let rows = stmt
+                .query_map(params![bug_id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let mut result = Vec::new();
+            for row in rows {
+                let (text, created_str, updated_str) =
+                    row.map_err(|e| AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    })?;
+                let created =
+                    created_str.parse::<Timestamp>().map_err(|e| {
+                        AppError::Unreachable {
+                            service: "annotations.db".into(),
+                            reason: e.to_string(),
+                        }
+                    })?;
+                let updated =
+                    updated_str.parse::<Timestamp>().map_err(|e| {
+                        AppError::Unreachable {
+                            service: "annotations.db".into(),
+                            reason: e.to_string(),
+                        }
+                    })?;
+                result.push(Note::from_parts(
+                    bug_clone.clone(),
+                    text,
+                    created,
+                    updated,
+                ));
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
-    async fn save_note(&self, _note: &Note) -> Result<(), AppError> {
-        Ok(())
+    async fn save_note(&self, note: &Note) -> Result<(), AppError> {
+        let conn = Arc::clone(&self.conn);
+        let bug_id = note.bug_id().to_string();
+        let text = note.text().to_string();
+        let created = note.created().to_string();
+        let updated = note.updated().to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "INSERT INTO note (bug_id, text, created, updated)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(bug_id, created) DO UPDATE SET
+                     text = excluded.text,
+                     updated = excluded.updated;",
+                params![bug_id, text, created, updated],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn delete_note(
         &self,
-        _bug: &BugId,
-        _created: Timestamp,
+        bug: &BugId,
+        created: Timestamp,
     ) -> Result<(), AppError> {
-        Ok(())
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let created_str = created.to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "DELETE FROM note WHERE bug_id = ?1 AND created = ?2;",
+                params![bug_id, created_str],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn package_links(
         &self,
-        _bug: &BugId,
+        bug: &BugId,
     ) -> Result<Vec<PackageLink>, AppError> {
-        Ok(Vec::new())
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let bug_clone = bug.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT package, created FROM package_link
+                     WHERE bug_id = ?1 ORDER BY created ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let rows = stmt
+                .query_map(params![bug_id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let mut result = Vec::new();
+            for row in rows {
+                let (pkg_str, created_str) =
+                    row.map_err(|e| AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    })?;
+                let package = pkg_str.parse::<Package>().map_err(|e| {
+                    AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    }
+                })?;
+                let created =
+                    created_str.parse::<Timestamp>().map_err(|e| {
+                        AppError::Unreachable {
+                            service: "annotations.db".into(),
+                            reason: e.to_string(),
+                        }
+                    })?;
+                result.push(PackageLink {
+                    bug_id: bug_clone.clone(),
+                    package,
+                    created,
+                });
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn add_package_link(
         &self,
-        _link: &PackageLink,
+        link: &PackageLink,
     ) -> Result<(), AppError> {
-        Ok(())
+        let conn = Arc::clone(&self.conn);
+        let bug_id = link.bug_id.to_string();
+        let package = link.package.as_str().to_string();
+        let created = link.created.to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "INSERT OR IGNORE INTO package_link (bug_id, package, created)
+                 VALUES (?1, ?2, ?3);",
+                params![bug_id, package, created],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn remove_package_link(
         &self,
-        _bug: &BugId,
-        _package: &Package,
+        bug: &BugId,
+        package: &Package,
     ) -> Result<(), AppError> {
-        Ok(())
+        let conn = Arc::clone(&self.conn);
+        let bug_id = bug.to_string();
+        let package = package.as_str().to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "DELETE FROM package_link
+                 WHERE bug_id = ?1 AND package = ?2;",
+                params![bug_id, package],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
+
+    async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError> {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT bug_id FROM tag
+                     UNION
+                     SELECT bug_id FROM note
+                     UNION
+                     SELECT bug_id FROM package_link
+                     ORDER BY bug_id ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let mut result = Vec::new();
+            for row in rows {
+                let id_str = row.map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+                if let Ok(id) = id_str.parse::<BugId>() {
+                    result.push(id);
+                }
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
+
+    async fn all_annotations(
+        &self,
+    ) -> Result<HashMap<BugId, BugAnnotations>, AppError> {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut map: HashMap<BugId, BugAnnotations> = HashMap::new();
+
+            // Tags
+            let mut stmt = conn
+                .prepare("SELECT bug_id, name FROM tag ORDER BY name ASC;")
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let tag_rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            for row in tag_rows {
+                let (bug_str, name) =
+                    row.map_err(|e| AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    })?;
+                if let Ok(id) = bug_str.parse::<BugId>()
+                    && let Ok(tag) = Tag::new(id.clone(), &name)
+                {
+                    map.entry(id).or_default().tags.push(tag);
+                }
+            }
+
+            // Notes
+            let mut stmt = conn
+                .prepare(
+                    "SELECT bug_id, text, created, updated FROM note
+                     ORDER BY created ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let note_rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            for row in note_rows {
+                let (bug_str, text, c_str, u_str) =
+                    row.map_err(|e| AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    })?;
+                if let Ok(id) = bug_str.parse::<BugId>() {
+                    let created = c_str
+                        .parse::<Timestamp>()
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
+                    let updated = u_str
+                        .parse::<Timestamp>()
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
+                    map.entry(id.clone())
+                        .or_default()
+                        .notes
+                        .push(Note::from_parts(id, text, created, updated));
+                }
+            }
+
+            // Package Links
+            let mut stmt = conn
+                .prepare(
+                    "SELECT bug_id, package, created FROM package_link
+                     ORDER BY created ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let link_rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            for row in link_rows {
+                let (bug_str, pkg_str, c_str) =
+                    row.map_err(|e| AppError::Unreachable {
+                        service: "annotations.db".into(),
+                        reason: e.to_string(),
+                    })?;
+                if let Ok(id) = bug_str.parse::<BugId>()
+                    && let Ok(package) = pkg_str.parse::<Package>()
+                {
+                    let created = c_str
+                        .parse::<Timestamp>()
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
+                    map.entry(id.clone())
+                        .or_default()
+                        .package_links
+                        .push(PackageLink::new(id, package, created));
+                }
+            }
+
+            Ok(map)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
     }
 
     async fn recent_searches(
@@ -393,9 +895,15 @@ impl AnnotationStore for SqliteAnnotationStore {
 
 #[cfg(test)]
 mod tests {
-    use b2p_app::contract::check_cache;
+    use b2p_app::contract::{check_annotation_store, check_cache};
 
     use super::*;
+
+    #[tokio::test]
+    async fn sqlite_annotation_store_honours_the_contract() {
+        let store = SqliteAnnotationStore::in_memory().expect("in-memory db");
+        check_annotation_store(&store).await;
+    }
 
     #[tokio::test]
     async fn sqlite_cache_honours_the_contract() {
@@ -481,6 +989,35 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[tokio::test]
+    async fn cache_deletion_does_not_affect_annotations() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("valid time")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("b2p-test-survive-{unique}"));
+        let cache_path = dir.join("cache.db");
+        let ann_path = dir.join("annotations.db");
+
+        let cache = SqliteCache::open(&cache_path).expect("open cache");
+        let store = SqliteAnnotationStore::open(&ann_path).expect("open store");
+
+        let tag = Tag::new(BugId::Bugzilla(1), "cve").expect("tag");
+        store.add_tag(&tag).await.expect("add tag");
+
+        // Delete cache.db
+        drop(cache);
+        std::fs::remove_file(&cache_path).expect("remove cache.db");
+
+        // Annotations are intact
+        let tags = store.tags(&BugId::Bugzilla(1)).await.expect("tags");
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].name(), "cve");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

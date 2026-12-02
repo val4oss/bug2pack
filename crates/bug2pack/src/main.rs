@@ -50,6 +50,8 @@ fn main() -> Result<()> {
             anonymous: cfg.is_anonymous(),
             saved_searches: cfg.saved_searches,
             search_default_role: cfg.search_default_role,
+            groups: cfg.groups,
+            config_errors: cfg.group_errors,
         },
     )?;
     tracing::info!("b2p stopped");

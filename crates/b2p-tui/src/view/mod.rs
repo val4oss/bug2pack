@@ -4,6 +4,8 @@
 mod badge;
 mod bar;
 mod details;
+mod dialog;
+mod groups;
 mod help;
 mod logo;
 mod preview;
@@ -64,9 +66,11 @@ pub fn view(model: &Model, frame: &mut Frame) {
         Screen::Search => search::render(model, frame, body),
         Screen::Results => results::render(model, frame, body),
         Screen::Details => details::render(model, frame, body),
+        Screen::Groups => groups::render(model, frame, body),
     }
     bar::render(model, frame, bottom);
     help::render(model, frame, body);
+    dialog::render(model, frame, body);
     select::apply(model, frame);
 }
 

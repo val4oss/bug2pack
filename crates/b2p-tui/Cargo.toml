@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 b2p-app = { path = "../b2p-app" }
+jiff.workspace = true
 ratatui.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

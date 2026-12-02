@@ -101,18 +101,30 @@ fn right_line(model: &Model) -> Line<'static> {
 
 /// The keys that matter on the visible screen.
 fn hint(model: &Model) -> &'static str {
+    if model.tag_dialog.is_some() {
+        return "type tag · Enter toggle · Esc close";
+    }
+    if model.package_dialog.is_some() {
+        return "type package · Enter toggle · Esc close";
+    }
+    if model.note_dialog.is_some() {
+        return "type note · Enter save · Esc cancel";
+    }
     if model.help.is_some() {
         return "j/k scroll · PgUp/PgDn page · Esc close";
     }
     match model.screen() {
         Screen::Search => "Enter search · Ctrl-U clear · Esc quit",
-        Screen::Details => "j/k scroll · PgUp/PgDn page · Esc back",
+        Screen::Details => "j/k scroll · t tag · n note · l link · Esc back",
         Screen::Results => {
             if model.results.as_ref().is_some_and(|r| r.filtering) {
                 "type to filter · Enter keep · Esc clear"
             } else {
-                "j/k move · / filter · b split · Enter open · Esc back"
+                "j/k move · t/n/l note · / filter · b split · Enter open"
             }
+        }
+        Screen::Groups => {
+            "j/k move · Tab panel · Enter open · t tag · Esc back"
         }
     }
 }

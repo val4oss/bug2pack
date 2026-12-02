@@ -21,6 +21,8 @@ pub enum Screen {
     Results,
     /// One Bug in full, on the whole screen.
     Details,
+    /// Groups of Bugs defined by Rules.
+    Groups,
 }
 
 /// How a [`Notice`] should look.
@@ -140,6 +142,77 @@ impl DetailsState {
     }
 }
 
+/// Which panel has focus on the groups screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GroupsFocus {
+    /// The list of Groups on the left.
+    #[default]
+    Groups,
+    /// The list of Bugs in the selected Group.
+    Bugs,
+}
+
+/// State of the groups screen.
+#[derive(Debug, Clone, Default)]
+pub struct GroupsState {
+    /// Configured Groups and their matching Bugs.
+    pub groups: Vec<b2p_app::GroupBugs>,
+    /// Selected index in `groups`.
+    pub selected_group: usize,
+    /// Selected index in the bugs of the selected group.
+    pub selected_bug: usize,
+    /// Which panel currently has keyboard focus.
+    pub focus: GroupsFocus,
+    /// Scroll for bugs list.
+    pub scroll: Scroller,
+    /// Whether groups are being populated.
+    pub loading: bool,
+}
+
+impl GroupsState {
+    /// Currently selected Group.
+    #[must_use]
+    pub fn selected_group(&self) -> Option<&b2p_app::GroupBugs> {
+        self.groups.get(self.selected_group)
+    }
+
+    /// Currently selected Hit in the selected Group.
+    #[must_use]
+    pub fn selected_hit(&self) -> Option<&b2p_app::SearchHit> {
+        self.selected_group()
+            .and_then(|g| g.hits.get(self.selected_bug))
+    }
+}
+
+/// State of the Tag dialog overlay.
+#[derive(Debug, Clone)]
+pub struct TagDialogState {
+    /// The Bug being tagged.
+    pub bug_id: BugId,
+    /// The text input for typing a tag.
+    pub input: TextInput,
+}
+
+/// State of the Package Link dialog overlay.
+#[derive(Debug, Clone)]
+pub struct PackageDialogState {
+    /// The Bug being linked.
+    pub bug_id: BugId,
+    /// The text input for typing a package name.
+    pub input: TextInput,
+}
+
+/// State of the Note dialog overlay.
+#[derive(Debug, Clone)]
+pub struct NoteDialogState {
+    /// The Bug the note belongs to.
+    pub bug_id: BugId,
+    /// Creation timestamp if editing an existing note.
+    pub existing_created: Option<jiff::Timestamp>,
+    /// The text input for typing the note.
+    pub input: TextInput,
+}
+
 /// What the TUI is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -151,6 +224,10 @@ pub struct Settings {
     pub saved_searches: Vec<b2p_app::domain::SavedSearch>,
     /// Configured default role filter.
     pub search_default_role: Option<Role>,
+    /// Configured Groups.
+    pub groups: Vec<b2p_app::domain::Group>,
+    /// Errors encountered while parsing config (e.g. Group rules).
+    pub config_errors: Vec<String>,
 }
 
 /// A rectangular region on screen that constrains text selection.
@@ -335,6 +412,16 @@ pub struct Model {
     pub failed: HashMap<BugId, String>,
     /// Trackers known to be unreachable.
     pub offline_trackers: Vec<Tracker>,
+    /// Annotations attached to Bugs, keyed by Bug ID.
+    pub annotations: HashMap<BugId, b2p_app::domain::BugAnnotations>,
+    /// State of the groups screen.
+    pub groups: GroupsState,
+    /// Active Tag dialog overlay.
+    pub tag_dialog: Option<TagDialogState>,
+    /// Active Package Link dialog overlay.
+    pub package_dialog: Option<PackageDialogState>,
+    /// Active Note dialog overlay.
+    pub note_dialog: Option<NoteDialogState>,
     /// Counter behind [`Model::next_request_id`].
     last_request: u64,
 }
@@ -365,6 +452,11 @@ impl Model {
             bug_requests: HashMap::new(),
             failed: HashMap::new(),
             offline_trackers: Vec::new(),
+            annotations: HashMap::new(),
+            groups: GroupsState::default(),
+            tag_dialog: None,
+            package_dialog: None,
+            note_dialog: None,
             last_request: 0,
         }
     }
@@ -435,6 +527,17 @@ impl Model {
         model.search.saved = settings.saved_searches;
         model.search.default_role = settings.search_default_role;
         model.search.role_filter = settings.search_default_role.into();
+        if let Some(err) = settings.config_errors.first() {
+            model.notice = Some(Notice::error(err.clone()));
+        }
+        model.groups.groups = settings
+            .groups
+            .into_iter()
+            .map(|g| b2p_app::GroupBugs {
+                group: g,
+                hits: Vec::new(),
+            })
+            .collect();
         model
     }
 
@@ -442,7 +545,94 @@ impl Model {
     /// regularly to draw it, only while this is true.
     #[must_use]
     pub fn is_loading(&self) -> bool {
-        self.search.pending.is_some() || !self.bug_requests.is_empty()
+        self.search.pending.is_some()
+            || !self.bug_requests.is_empty()
+            || self.groups.loading
+    }
+
+    /// Currently selected Bug ID across screens.
+    #[must_use]
+    pub fn selected_bug_id(&self) -> Option<BugId> {
+        match self.screen() {
+            Screen::Results => self
+                .results
+                .as_ref()
+                .and_then(|r| r.selected_hit())
+                .map(|h| h.bug.id.clone()),
+            Screen::Details => self.details.as_ref().map(|d| d.bug_id.clone()),
+            Screen::Groups => {
+                self.groups.selected_hit().map(|h| h.bug.id.clone())
+            }
+            Screen::Search => None,
+        }
+    }
+
+    /// Add a Tag to the local annotations cache.
+    pub fn add_tag_to_cache(&mut self, tag: b2p_app::domain::Tag) {
+        let entry = self.annotations.entry(tag.bug_id().clone()).or_default();
+        if !entry.tags.contains(&tag) {
+            entry.tags.push(tag);
+        }
+    }
+
+    /// Remove a Tag from the local annotations cache.
+    pub fn remove_tag_from_cache(&mut self, bug_id: &BugId, name: &str) {
+        if let Some(entry) = self.annotations.get_mut(bug_id) {
+            let name_lower = name.to_lowercase();
+            entry.tags.retain(|t| t.name() != name_lower);
+        }
+    }
+
+    /// Save a Note to the local annotations cache.
+    pub fn save_note_to_cache(&mut self, note: b2p_app::domain::Note) {
+        let entry = self.annotations.entry(note.bug_id().clone()).or_default();
+        if let Some(pos) = entry
+            .notes
+            .iter()
+            .position(|n| n.created() == note.created())
+        {
+            entry.notes[pos] = note;
+        } else {
+            entry.notes.push(note);
+            entry.notes.sort_by_key(|n| n.created());
+        }
+    }
+
+    /// Delete a Note from the local annotations cache.
+    pub fn delete_note_from_cache(
+        &mut self,
+        bug_id: &BugId,
+        created: jiff::Timestamp,
+    ) {
+        if let Some(entry) = self.annotations.get_mut(bug_id) {
+            entry.notes.retain(|n| n.created() != created);
+        }
+    }
+
+    /// Add a Package Link to the local annotations cache.
+    pub fn add_package_link_to_cache(
+        &mut self,
+        link: b2p_app::domain::PackageLink,
+    ) {
+        let entry = self.annotations.entry(link.bug_id.clone()).or_default();
+        if !entry
+            .package_links
+            .iter()
+            .any(|l| l.package == link.package)
+        {
+            entry.package_links.push(link);
+        }
+    }
+
+    /// Remove a Package Link from the local annotations cache.
+    pub fn remove_package_link_from_cache(
+        &mut self,
+        bug_id: &BugId,
+        package: &b2p_app::domain::Package,
+    ) {
+        if let Some(entry) = self.annotations.get_mut(bug_id) {
+            entry.package_links.retain(|l| &l.package != package);
+        }
     }
 
     /// The visible screen.
@@ -455,6 +645,11 @@ impl Model {
     /// Open `screen` on top of the current one.
     pub fn push(&mut self, screen: Screen) {
         self.screens.push(screen);
+    }
+
+    /// Switch directly to `screen`, replacing all screens.
+    pub fn switch_to(&mut self, screen: Screen) {
+        self.screens = vec![screen];
     }
 
     /// Go back one screen, or ask to quit from the first one.

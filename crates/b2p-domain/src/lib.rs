@@ -12,7 +12,9 @@ pub mod search;
 pub mod status;
 pub mod thread;
 
-pub use annotation::{Annotation, AnnotationError, Note, PackageLink, Tag};
+pub use annotation::{
+    Annotation, AnnotationError, BugAnnotations, Note, PackageLink, Tag,
+};
 pub use bug::{ActivityEntry, Bug, Comment, NeedinfoRequest};
 pub use bug_id::{BugId, ParseBugIdError, Tracker};
 pub use cve::{Cve, ParseCveError};

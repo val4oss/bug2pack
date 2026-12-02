@@ -1,6 +1,6 @@
 ---
 source: crates/b2p-tui/src/view/details.rs
-assertion_line: 229
+assertion_line: 224
 expression: shown
 ---
 "╭ Bug bsc#1000029 ─────────────────────────────────────────────────────────────────────────────────╮"
@@ -42,4 +42,4 @@ expression: shown
 "│                                                                                                  │"
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"j/k scroll · PgUp/PgDn page · Esc back                               SUSE Bugzilla: offline  F1 help"
+"j/k scroll · t tag · n note · l link · Esc back                      SUSE Bugzilla: offline  F1 help"

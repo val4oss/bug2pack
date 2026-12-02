@@ -1,5 +1,6 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
+assertion_line: 672
 expression: shown
 ---
 "╭ Bug bsc#1000014 ─────────────────────────────────────────────────────────────────────────────────╮"
@@ -31,4 +32,4 @@ expression: shown
 "│                                                                                                  │"
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
-"j/k scroll · PgUp/PgDn page · Esc back                                                       F1 help"
+"j/k scroll · t tag · n note · l link · Esc back                                              F1 help"

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use b2p_domain::{BugId, Note, Package, PackageLink, Tag};
+use b2p_domain::{BugAnnotations, BugId, Note, Package, PackageLink, Tag};
 use jiff::Timestamp;
 
 use crate::AppError;
@@ -47,6 +47,26 @@ pub trait AnnotationStore: Send + Sync {
         bug: &BugId,
         package: &Package,
     ) -> Result<(), AppError>;
+
+    /// All Annotations on a Bug.
+    async fn annotations(
+        &self,
+        bug: &BugId,
+    ) -> Result<BugAnnotations, AppError> {
+        Ok(BugAnnotations {
+            tags: self.tags(bug).await?,
+            notes: self.notes(bug).await?,
+            package_links: self.package_links(bug).await?,
+        })
+    }
+
+    /// Every Bug that carries at least one Tag, Note or Package Link.
+    async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError>;
+
+    /// All Annotations in the store, grouped by Bug ID.
+    async fn all_annotations(
+        &self,
+    ) -> Result<std::collections::HashMap<BugId, BugAnnotations>, AppError>;
 
     /// The most recent searches, newest first, at most `limit`.
     async fn recent_searches(

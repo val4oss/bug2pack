@@ -148,6 +148,7 @@ async fn saved_searches_run_and_filter_roles() {
             ),
         ],
         search_default_role: None,
+        ..Default::default()
     };
     let mut model = Model::with_settings(settings);
     drive(&mut model, [press(KeyCode::Tab)]).await;
@@ -257,6 +258,7 @@ async fn tab_and_backtab_navigate_between_panels() {
             },
         )],
         search_default_role: None,
+        ..Default::default()
     };
     let mut model = Model::with_settings(settings);
     model.search.recent = vec!["curl".into()];
@@ -391,6 +393,7 @@ async fn search_default_role_config_sets_default_role() {
         anonymous: false,
         saved_searches: Vec::new(),
         search_default_role: Some(Role::Assignee),
+        ..Default::default()
     };
     let mut model = Model::with_settings(settings);
     assert_eq!(model.search.role_filter, RoleFilter::Role(Role::Assignee));
@@ -901,4 +904,214 @@ async fn leftover_filters_do_not_hide_the_bugs_of_other_searches() {
         !model.search.recent.contains(&"curl (closed)".to_owned())
             || model.search.recent.len() == 1
     );
+}
+
+#[tokio::test]
+async fn tags_can_be_added_and_removed_with_t_key() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let bug_id = model.selected_bug_id().expect("selected bug");
+
+    // Open tag dialog with 't'
+    drive(&mut model, [press(KeyCode::Char('t'))]).await;
+    assert!(model.tag_dialog.is_some());
+
+    // Type "urgent" and press Enter
+    drive(&mut model, typing("urgent").into_iter().chain([enter()])).await;
+    assert!(model.tag_dialog.is_none());
+    assert!(
+        model
+            .annotations
+            .get(&bug_id)
+            .is_some_and(|a| a.tags.iter().any(|t| t.name() == "urgent"))
+    );
+
+    // Toggle tag off with 't' and typing "urgent" again
+    drive(&mut model, [press(KeyCode::Char('t'))]).await;
+    drive(&mut model, typing("urgent").into_iter().chain([enter()])).await;
+    assert!(
+        model
+            .annotations
+            .get(&bug_id)
+            .map(|a| a.tags.iter().all(|t| t.name() != "urgent"))
+            .unwrap_or(true)
+    );
+}
+
+#[tokio::test]
+async fn package_links_can_be_added_and_removed_with_l_key() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let bug_id = model.selected_bug_id().expect("selected bug");
+
+    // Open package link dialog with 'l'
+    drive(&mut model, [press(KeyCode::Char('l'))]).await;
+    assert!(model.package_dialog.is_some());
+
+    // Type "curl" and press Enter
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert!(model.package_dialog.is_none());
+    assert!(model.annotations.get(&bug_id).is_some_and(|a| {
+        a.package_links.iter().any(|p| p.package.as_str() == "curl")
+    }));
+
+    // Toggle package link off
+    drive(&mut model, [press(KeyCode::Char('l'))]).await;
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert!(
+        model
+            .annotations
+            .get(&bug_id)
+            .map(|a| {
+                a.package_links.iter().all(|p| p.package.as_str() != "curl")
+            })
+            .unwrap_or(true)
+    );
+}
+
+#[tokio::test]
+async fn notes_can_be_added_and_saved_with_n_key() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let bug_id = model.selected_bug_id().expect("selected bug");
+
+    // Open note dialog with 'n'
+    drive(&mut model, [press(KeyCode::Char('n'))]).await;
+    assert!(model.note_dialog.is_some());
+
+    // Type note text and press Enter
+    drive(
+        &mut model,
+        typing("check this bug carefully")
+            .into_iter()
+            .chain([enter()]),
+    )
+    .await;
+    assert!(model.note_dialog.is_none());
+    assert!(model.annotations.get(&bug_id).is_some_and(|a| {
+        a.notes
+            .iter()
+            .any(|n| n.text() == "check this bug carefully")
+    }));
+}
+
+#[tokio::test]
+async fn groups_screen_navigation_and_details_open() {
+    use b2p_app::domain::Group;
+
+    let settings = Settings {
+        mock: true,
+        anonymous: false,
+        saved_searches: vec![SavedSearch::new(
+            "All curl bugs",
+            SearchQuery::Keywords("curl".into()),
+        )],
+        search_default_role: None,
+        groups: vec![Group {
+            name: "Open Bugs".into(),
+            rule: "open".parse().unwrap(),
+            from: None,
+        }],
+        config_errors: Vec::new(),
+    };
+    let mut model = Model::with_settings(settings);
+
+    // Search to get results, then switch to Groups with '3'
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
+    assert_eq!(model.screen(), Screen::Groups);
+    assert_eq!(model.groups.groups.len(), 1);
+    assert_eq!(model.groups.groups[0].group.name, "Open Bugs");
+
+    // Move to Bugs panel with Tab
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.groups.focus, crate::model::GroupsFocus::Bugs);
+
+    // Open selected bug in Details with Enter
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // Go back with Esc
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Groups);
+}
+
+#[tokio::test]
+async fn an_unavailable_bug_keeps_its_annotations_and_shows_unavailable() {
+    use b2p_app::domain::{BugAnnotations, BugId, Tag};
+
+    let mut model = Model::new();
+    let bug_id = BugId::Bugzilla(999_999);
+    let tag = Tag::new(bug_id.clone(), "urgent").unwrap();
+    model.annotations.insert(
+        bug_id.clone(),
+        BugAnnotations {
+            tags: vec![tag],
+            notes: Vec::new(),
+            package_links: Vec::new(),
+        },
+    );
+
+    model
+        .failed
+        .insert(bug_id.clone(), "Tracker unreachable".into());
+    let fallback = b2p_app::domain::Bug::new(
+        bug_id.clone(),
+        "(unavailable bug)",
+        b2p_app::domain::Status::new("NEW", b2p_app::domain::Openness::Open),
+    );
+    model.details = Some(crate::model::DetailsState::new(fallback, Vec::new()));
+    model.push(Screen::Details);
+
+    let rendered = screen(&model, 100, 30);
+    assert!(rendered.contains("Unavailable: showing the last known data"));
+    assert!(rendered.contains("#urgent"));
+}
+
+#[tokio::test]
+async fn annotations_persist_after_returning_to_search_and_reloading() {
+    let mut model = Model::new();
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let bug_id = model.selected_bug_id().expect("selected bug");
+
+    // Add tag
+    drive(&mut model, [press(KeyCode::Char('t'))]).await;
+    drive(&mut model, typing("important").into_iter().chain([enter()])).await;
+
+    // Add note
+    drive(&mut model, [press(KeyCode::Char('n'))]).await;
+    drive(&mut model, typing("my note").into_iter().chain([enter()])).await;
+
+    // Add package link
+    drive(&mut model, [press(KeyCode::Char('l'))]).await;
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+
+    // Go back to search box with Esc
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Search);
+
+    // Search again (reload list)
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    // Verify tag, note, and package link are preserved
+    let ann = model.annotations.get(&bug_id).expect("annotations exist");
+    assert!(ann.tags.iter().any(|t| t.name() == "important"));
+    assert!(ann.notes.iter().any(|n| n.text() == "my note"));
+    assert!(
+        ann.package_links
+            .iter()
+            .any(|p| p.package.as_str() == "curl")
+    );
+
+    let preview = screen(&model, 100, 30);
+    assert!(preview.contains("#important"));
+    assert!(preview.contains("curl"));
+    assert!(preview.contains("my note"));
 }

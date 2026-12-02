@@ -52,11 +52,23 @@ pub enum Action {
     NextBug,
     /// Select the previous Bug, whichever panel has the focus.
     PrevBug,
+    /// Manage Tags on the selected Bug.
+    Tag,
+    /// Manage Notes on the selected Bug.
+    Note,
+    /// Manage Package Links on the selected Bug.
+    Link,
+    /// Switch to Search screen (tab 1).
+    TabSearch,
+    /// Switch to Results screen (tab 2).
+    TabResults,
+    /// Switch to Groups screen (tab 3).
+    TabGroups,
 }
 
 impl Action {
     /// Every action, for the help and for tests that check all of them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 27] = [
         Self::Quit,
         Self::Back,
         Self::Up,
@@ -78,6 +90,12 @@ impl Action {
         Self::ToggleList,
         Self::NextBug,
         Self::PrevBug,
+        Self::Tag,
+        Self::Note,
+        Self::Link,
+        Self::TabSearch,
+        Self::TabResults,
+        Self::TabGroups,
     ];
 }
 
@@ -124,6 +142,12 @@ impl Keymap {
             (KeyCode::Char('P'), Action::ToggleList),
             (KeyCode::Char(']'), Action::NextBug),
             (KeyCode::Char('['), Action::PrevBug),
+            (KeyCode::Char('t'), Action::Tag),
+            (KeyCode::Char('n'), Action::Note),
+            (KeyCode::Char('l'), Action::Link),
+            (KeyCode::Char('1'), Action::TabSearch),
+            (KeyCode::Char('2'), Action::TabResults),
+            (KeyCode::Char('3'), Action::TabGroups),
         ];
         for (code, action) in keys {
             keymap.bind(code, none, action);

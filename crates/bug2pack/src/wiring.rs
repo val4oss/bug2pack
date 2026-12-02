@@ -72,6 +72,8 @@ mod tests {
                 .join("b2p_test_wiring_ann.db"),
             search_default_role: None,
             saved_searches: Vec::new(),
+            groups: Vec::new(),
+            group_errors: Vec::new(),
         }
     }
 

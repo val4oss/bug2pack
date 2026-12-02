@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use b2p_app::{AnnotationStore, AppError};
-use b2p_domain::{BugId, Note, Package, PackageLink, Tag};
+use b2p_domain::{BugAnnotations, BugId, Note, Package, PackageLink, Tag};
 use jiff::Timestamp;
 
 #[derive(Debug, Default)]
@@ -133,6 +134,49 @@ impl AnnotationStore for InMemoryAnnotationStore {
             .links
             .retain(|l| !(&l.bug_id == bug && &l.package == package));
         Ok(())
+    }
+
+    async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError> {
+        let state = crate::lock(&self.state);
+        let mut bugs: Vec<BugId> = state
+            .tags
+            .iter()
+            .map(|t| t.bug_id().clone())
+            .chain(state.notes.iter().map(|n| n.bug_id().clone()))
+            .chain(state.links.iter().map(|l| l.bug_id.clone()))
+            .collect();
+        bugs.sort();
+        bugs.dedup();
+        Ok(bugs)
+    }
+
+    async fn all_annotations(
+        &self,
+    ) -> Result<HashMap<BugId, BugAnnotations>, AppError> {
+        let state = crate::lock(&self.state);
+        let mut map: HashMap<BugId, BugAnnotations> = HashMap::new();
+        for tag in &state.tags {
+            map.entry(tag.bug_id().clone())
+                .or_default()
+                .tags
+                .push(tag.clone());
+        }
+        for note in &state.notes {
+            map.entry(note.bug_id().clone())
+                .or_default()
+                .notes
+                .push(note.clone());
+        }
+        for link in &state.links {
+            map.entry(link.bug_id.clone())
+                .or_default()
+                .package_links
+                .push(link.clone());
+        }
+        for ann in map.values_mut() {
+            ann.notes.sort_by_key(|n| n.created());
+        }
+        Ok(map)
     }
 
     async fn recent_searches(

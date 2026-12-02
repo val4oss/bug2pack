@@ -17,14 +17,39 @@ fn empty_database_migrates_to_latest() {
     let version: i64 = conn
         .query_row("PRAGMA user_version;", [], |row| row.get(0))
         .expect("user_version");
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 
-    // Verify recent_search table exists and can accept rows
+    // Verify all tables exist and can accept rows
     conn.execute(
         "INSERT INTO recent_search (query, used_at) VALUES (?1, ?2);",
         rusqlite::params!["curl crash", "2024-01-01T00:00:00Z"],
     )
     .expect("insert row into recent_search");
+
+    conn.execute(
+        "INSERT INTO tag (bug_id, name) VALUES (?1, ?2);",
+        rusqlite::params!["bsc#123", "cve"],
+    )
+    .expect("insert row into tag");
+
+    conn.execute(
+        "INSERT INTO note (bug_id, text, created, updated)
+         VALUES (?1, ?2, ?3, ?4);",
+        rusqlite::params![
+            "bsc#123",
+            "test note",
+            "2024-01-01T00:00:00Z",
+            "2024-01-01T00:00:00Z"
+        ],
+    )
+    .expect("insert row into note");
+
+    conn.execute(
+        "INSERT INTO package_link (bug_id, package, created)
+         VALUES (?1, ?2, ?3);",
+        rusqlite::params!["bsc#123", "curl", "2024-01-01T00:00:00Z"],
+    )
+    .expect("insert row into package_link");
 
     let count: i64 = conn
         .query_row("SELECT count(*) FROM recent_search;", [], |row| row.get(0))
@@ -46,7 +71,7 @@ fn data_persists_across_migrations() {
     )
     .expect("insert row");
 
-    // Migrate to latest (idempotent, no data loss)
+    // Migrate to latest (v2) (idempotent, no data loss)
     migrations.to_latest(&mut conn).expect("migrate to latest");
 
     let query: String = conn
@@ -55,4 +80,11 @@ fn data_persists_across_migrations() {
         })
         .expect("query row");
     assert_eq!(query, "bsc#12345");
+
+    // Can insert into v2 tables after migration
+    conn.execute(
+        "INSERT INTO tag (bug_id, name) VALUES (?1, ?2);",
+        rusqlite::params!["bsc#12345", "urgent"],
+    )
+    .expect("insert tag");
 }
