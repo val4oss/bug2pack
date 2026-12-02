@@ -1,5 +1,9 @@
 //! [`TextInput`]: a single-line text field with a cursor.
 
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
+
 /// The longest text the field accepts, in characters.
 const MAX_CHARS: usize = 512;
 
@@ -104,9 +108,76 @@ impl TextInput {
         self.cursor = 0;
     }
 
+    /// Delete from the cursor to the end of the line (Ctrl-K).
+    pub fn kill_to_end(&mut self) {
+        self.text.truncate(self.cursor);
+    }
+
+    /// Byte index of the cursor.
+    #[must_use]
+    pub const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Display width of the text before the cursor.
+    #[must_use]
+    pub fn cursor_width(&self) -> usize {
+        Line::from(self.before_cursor()).width()
+    }
+
+    /// The character currently under the cursor, if not at the end.
+    #[must_use]
+    pub fn char_under_cursor(&self) -> Option<char> {
+        self.text[self.cursor..].chars().next()
+    }
+
+    /// The text after the character under the cursor.
+    #[must_use]
+    pub fn after_cursor(&self) -> &str {
+        if let Some(next) = self.next_boundary() {
+            &self.text[next..]
+        } else {
+            ""
+        }
+    }
+
+    /// Render the text and the cursor as styled spans.
+    ///
+    /// When `focused` is true, the character under the cursor is drawn with an
+    /// inverted highlight (or a block cursor `█` at the end), showing the
+    /// exact editing position as the Maintainer moves with the arrow keys.
+    #[must_use]
+    pub fn spans(&self, focused: bool) -> Vec<Span<'static>> {
+        let before = self.before_cursor().to_owned();
+        if !focused {
+            return vec![Span::raw(self.text.clone())];
+        }
+        let mut spans = Vec::new();
+        if !before.is_empty() {
+            spans.push(Span::raw(before));
+        }
+        if let Some(c) = self.char_under_cursor() {
+            spans.push(Span::styled(
+                c.to_string(),
+                Style::new()
+                    .bg(Color::Rgb(0x30, 0xBA, 0x78))
+                    .fg(Color::Black),
+            ));
+            let after = self.after_cursor().to_owned();
+            if !after.is_empty() {
+                spans.push(Span::raw(after));
+            }
+        } else {
+            spans.push(Span::styled(
+                "█",
+                Style::new().fg(Color::Rgb(0x30, 0xBA, 0x78)),
+            ));
+        }
+        spans
+    }
+
     /// Process standard editing keys.
-    pub fn on_key(&mut self, key: ratatui::crossterm::event::KeyEvent) {
-        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    pub fn on_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char(c) if !ctrl => self.insert(c),
@@ -117,6 +188,7 @@ impl TextInput {
             KeyCode::Home => self.home(),
             KeyCode::End => self.end(),
             KeyCode::Char('u') if ctrl => self.clear(),
+            KeyCode::Char('k') if ctrl => self.kill_to_end(),
             KeyCode::Char('a') if ctrl => self.home(),
             KeyCode::Char('e') if ctrl => self.end(),
             _ => {}

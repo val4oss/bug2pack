@@ -1156,6 +1156,13 @@ async fn group_management_add_edit_delete_and_validation() {
     drive(&mut model, [press(KeyCode::Char('a'))]).await;
     assert!(model.group_dialog.is_some());
 
+    // Test moving with arrow keys inside text field
+    drive(&mut model, typing("Secur").into_iter()).await;
+    drive(&mut model, [press(KeyCode::Left), press(KeyCode::Left)]).await;
+    drive(&mut model, typing("XX").into_iter()).await;
+    assert_eq!(model.group_dialog.as_ref().unwrap().name.text(), "SecXXur");
+    drive(&mut model, [ctrl_char('u')]).await;
+
     // Enter invalid rule: test syntax error with column position
     drive(
         &mut model,
@@ -1187,9 +1194,14 @@ async fn group_management_add_edit_delete_and_validation() {
     drive(&mut model, [press(KeyCode::Char('e'))]).await;
     assert!(model.group_dialog.is_some());
     assert_eq!(model.group_dialog.as_ref().unwrap().name.text(), "Security");
-    // Change name to "CVE"
+    // Change name to "CVE" and submit
     drive(&mut model, [ctrl_char('u')]).await;
-    drive(&mut model, typing("CVE").into_iter().chain([enter()])).await;
+    drive(
+        &mut model,
+        typing("CVE").into_iter().chain([enter(), enter()]),
+    )
+    .await;
+    assert!(model.group_dialog.is_none());
     assert_eq!(model.groups.groups[0].group.name, "CVE");
 
     // Press 'd' to delete selected group

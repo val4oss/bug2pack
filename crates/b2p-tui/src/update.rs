@@ -1075,8 +1075,19 @@ fn on_group_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             let Some(dlg) = model.group_dialog.as_mut() else {
                 return Vec::new();
             };
+            if dlg.field == GroupDialogField::Name {
+                let name = dlg.name.text().trim().to_owned();
+                if name.is_empty() {
+                    dlg.error = Some("Name cannot be empty".into());
+                } else {
+                    dlg.error = None;
+                    dlg.field = GroupDialogField::Rule;
+                }
+                return Vec::new();
+            }
             let name = dlg.name.text().trim().to_owned();
             if name.is_empty() {
+                dlg.field = GroupDialogField::Name;
                 dlg.error = Some("Name cannot be empty".into());
                 return Vec::new();
             }

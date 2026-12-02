@@ -1,7 +1,7 @@
-//! Overlays for Annotations: Tag dialog, Package Link dialog, and Note editor.
+//! Overlays for Annotations: Tag, Package Link, Note, and Group dialogs.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
@@ -25,7 +25,7 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     popup
 }
 
-/// Render active overlay dialogs (Tag, Package Link, Note Editor).
+/// Render active overlay dialogs.
 pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     if let Some(tag_dlg) = &model.tag_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
@@ -55,17 +55,17 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             })
             .unwrap_or_else(|| "(none)".to_owned());
 
+        let mut input_line =
+            vec![Span::styled("Tag: ", Style::new().fg(PRIMARY).bold())];
+        input_line.extend(tag_dlg.input.spans(true));
+
         let lines = vec![
             Line::from(vec![
                 Span::styled("Existing: ", Style::new().fg(Color::DarkGray)),
                 Span::styled(existing, Style::new().bold()),
             ]),
             Line::default(),
-            Line::from(vec![
-                Span::styled("Tag: ", Style::new().fg(PRIMARY).bold()),
-                Span::styled(tag_dlg.input.text(), Style::new().bold()),
-                Span::styled("█", Style::new().fg(PRIMARY)),
-            ]),
+            Line::from(input_line),
             Line::default(),
             Line::from(
                 "Type name and press Enter to toggle (add/remove). Esc to close.",
@@ -73,6 +73,14 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             .dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
+
+        let cur_x = inner.x
+            + 5
+            + u16::try_from(tag_dlg.input.cursor_width()).unwrap_or(0);
+        let cur_y = inner.y + 2;
+        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
+            frame.set_cursor_position(Position::new(cur_x, cur_y));
+        }
     } else if let Some(pkg_dlg) = &model.package_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
         frame.render_widget(Clear, popup);
@@ -101,17 +109,17 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             })
             .unwrap_or_else(|| "(none)".to_owned());
 
+        let mut input_line =
+            vec![Span::styled("Package: ", Style::new().fg(PRIMARY).bold())];
+        input_line.extend(pkg_dlg.input.spans(true));
+
         let lines = vec![
             Line::from(vec![
                 Span::styled("Existing: ", Style::new().fg(Color::DarkGray)),
                 Span::styled(existing, Style::new().bold()),
             ]),
             Line::default(),
-            Line::from(vec![
-                Span::styled("Package: ", Style::new().fg(PRIMARY).bold()),
-                Span::styled(pkg_dlg.input.text(), Style::new().bold()),
-                Span::styled("█", Style::new().fg(PRIMARY)),
-            ]),
+            Line::from(input_line),
             Line::default(),
             Line::from(
                 "Type name and press Enter to toggle (add/remove). Esc to close.",
@@ -119,6 +127,14 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             .dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
+
+        let cur_x = inner.x
+            + 9
+            + u16::try_from(pkg_dlg.input.cursor_width()).unwrap_or(0);
+        let cur_y = inner.y + 2;
+        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
+            frame.set_cursor_position(Position::new(cur_x, cur_y));
+        }
     } else if let Some(note_dlg) = &model.note_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
         frame.render_widget(Clear, popup);
@@ -138,22 +154,30 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             .map(|n| n.text().to_owned())
             .unwrap_or_else(|| "(none)".to_owned());
 
+        let mut input_line =
+            vec![Span::styled("Note: ", Style::new().fg(PRIMARY).bold())];
+        input_line.extend(note_dlg.input.spans(true));
+
         let lines = vec![
             Line::from(vec![
                 Span::styled("Existing: ", Style::new().fg(Color::DarkGray)),
                 Span::styled(existing, Style::new().bold()),
             ]),
             Line::default(),
-            Line::from(vec![
-                Span::styled("Note: ", Style::new().fg(PRIMARY).bold()),
-                Span::styled(note_dlg.input.text(), Style::new().bold()),
-                Span::styled("█", Style::new().fg(PRIMARY)),
-            ]),
+            Line::from(input_line),
             Line::default(),
             Line::from("Type note and press Enter to save. Esc to cancel.")
                 .dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
+
+        let cur_x = inner.x
+            + 6
+            + u16::try_from(note_dlg.input.cursor_width()).unwrap_or(0);
+        let cur_y = inner.y + 2;
+        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
+            frame.set_cursor_position(Position::new(cur_x, cur_y));
+        }
     } else if let Some(grp_dlg) = &model.group_dialog {
         let height = if grp_dlg.error.is_some() { 13 } else { 11 };
         let popup = centered(
@@ -184,36 +208,34 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             }
         };
 
-        let cursor_span = |field: GroupDialogField| {
-            if grp_dlg.field == field {
-                Span::styled("█", Style::new().fg(PRIMARY))
-            } else {
-                Span::raw("")
-            }
-        };
+        let mut name_line =
+            vec![Span::styled("Name: ", label_style(GroupDialogField::Name))];
+        name_line.extend(
+            grp_dlg.name.spans(grp_dlg.field == GroupDialogField::Name),
+        );
+
+        let mut rule_line =
+            vec![Span::styled("Rule: ", label_style(GroupDialogField::Rule))];
+        rule_line.extend(
+            grp_dlg.rule.spans(grp_dlg.field == GroupDialogField::Rule),
+        );
+
+        let mut from_line =
+            vec![Span::styled("From: ", label_style(GroupDialogField::From))];
+        from_line.extend(
+            grp_dlg.from.spans(grp_dlg.field == GroupDialogField::From),
+        );
+        from_line.push(Span::styled(
+            " (optional saved search names)",
+            Style::new().fg(Color::DarkGray).dim(),
+        ));
 
         let mut lines = vec![
-            Line::from(vec![
-                Span::styled("Name: ", label_style(GroupDialogField::Name)),
-                Span::styled(grp_dlg.name.text(), Style::new().bold()),
-                cursor_span(GroupDialogField::Name),
-            ]),
+            Line::from(name_line),
             Line::default(),
-            Line::from(vec![
-                Span::styled("Rule: ", label_style(GroupDialogField::Rule)),
-                Span::styled(grp_dlg.rule.text(), Style::new().bold()),
-                cursor_span(GroupDialogField::Rule),
-            ]),
+            Line::from(rule_line),
             Line::default(),
-            Line::from(vec![
-                Span::styled("From: ", label_style(GroupDialogField::From)),
-                Span::styled(grp_dlg.from.text(), Style::new().bold()),
-                cursor_span(GroupDialogField::From),
-                Span::styled(
-                    " (optional saved search names)",
-                    Style::new().fg(Color::DarkGray).dim(),
-                ),
-            ]),
+            Line::from(from_line),
         ];
 
         if let Some(err) = &grp_dlg.error {
@@ -230,5 +252,29 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         );
 
         frame.render_widget(Paragraph::new(lines), inner);
+
+        let (cur_x, cur_y) = match grp_dlg.field {
+            GroupDialogField::Name => (
+                inner.x
+                    + 6
+                    + u16::try_from(grp_dlg.name.cursor_width()).unwrap_or(0),
+                inner.y,
+            ),
+            GroupDialogField::Rule => (
+                inner.x
+                    + 6
+                    + u16::try_from(grp_dlg.rule.cursor_width()).unwrap_or(0),
+                inner.y + 2,
+            ),
+            GroupDialogField::From => (
+                inner.x
+                    + 6
+                    + u16::try_from(grp_dlg.from.cursor_width()).unwrap_or(0),
+                inner.y + 4,
+            ),
+        };
+        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
+            frame.set_cursor_position(Position::new(cur_x, cur_y));
+        }
     }
 }
