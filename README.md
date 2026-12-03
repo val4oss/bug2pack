@@ -20,11 +20,12 @@ terminal.
 
 ## Status
 
-Early development. The TUI runs on fake data only: no real Bug Tracker or
-Build Service is reachable yet.
+Active development. Supports real openSUSE/SUSE Bugzilla and Build Services
+(OBS/IBS) through `osc`, as well as full offline mock mode (`just mock` or
+`b2p --mock`).
 
 ```sh
-just mock        # search, list, preview and read fake Bugs
+just mock        # search, list, preview, groups, and packages on fake data
 just check       # format, lint, test, dependency rules, licenses
 ```
 
@@ -41,6 +42,22 @@ Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
 
 Environment variables take precedence over the config file. OBS/IBS access
 goes through your existing `osc` setup.
+
+### Build Services
+
+Configure Build Service instances and their Codestreams:
+
+```toml
+[[build_service]]
+name = "obs"
+api = "https://api.opensuse.org"
+codestreams = ["openSUSE:Factory"]
+
+[[build_service]]
+name = "ibs"
+api = "https://api.suse.de"
+codestreams = ["SUSE:SLE-15-SP6:Update"]
+```
 
 ### Cache
 

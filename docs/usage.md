@@ -19,10 +19,11 @@ using `b2p` for daily packaging and maintenance workflows.
 5. [Bugs Results View (Tab 2)](#bugs-results-view-tab-2)
 6. [Bug Details View](#bug-details-view)
 7. [Groups View (Tab 3)](#groups-view-tab-3)
-8. [Rule Expression Language](#rule-expression-language)
-9. [Local Annotations](#local-annotations)
-10. [Maintainer Workflows and Recipes](#maintainer-workflows-and-recipes)
-11. [Complete Keybinding Reference](#complete-keybinding-reference)
+8. [Packages View (Tab 4)](#packages-view-tab-4)
+9. [Rule Expression Language](#rule-expression-language)
+10. [Local Annotations](#local-annotations)
+11. [Maintainer Workflows and Recipes](#maintainer-workflows-and-recipes)
+12. [Complete Keybinding Reference](#complete-keybinding-reference)
 
 Updating a Bug is described [here](#updating-a-bug).
 
@@ -86,6 +87,17 @@ from = ["Assigned to me", "Core Security"]
 [[group]]
 name = "Urgent Bugs"
 rule = 'priority = "urgent" | severity = "critical"'
+
+# Build Service instances (OBS / IBS)
+[[build_service]]
+name = "obs"
+api = "https://api.opensuse.org"
+codestreams = ["openSUSE:Factory"]
+
+[[build_service]]
+name = "ibs"
+api = "https://api.suse.de"
+codestreams = ["SUSE:SLE-15-SP6:Update", "SUSE:SLFO:Main"]
 ```
 
 ### Environment Variables
@@ -116,13 +128,13 @@ b2p --config /path/cfg  # Load a specific configuration file
 The top row displays available views and their active state:
 
 ```text
- [1] Search │ [2] Bugs │ [3] Groups                      1-3 switch tab
+ 1 Search │ 2 Bugs │ 3 Groups │ 4 Packages             1-4 switch tab
 ```
 
 - **Switching Tabs**:
-  - Press `1`, `2`, or `3` when not editing a text input.
-  - Press `Alt+1`, `Alt+2`, or `Alt+3` at any time, even from within inputs.
-- `[2] Bugs` is dimmed when no search results have been loaded yet.
+  - Press `1`, `2`, `3`, or `4` when not editing a text input.
+  - Press `Alt+1` through `Alt+4` at any time, even from within inputs.
+- `2 Bugs` is dimmed when no search results have been loaded yet.
 
 ### Bottom Status Bar
 
@@ -267,6 +279,10 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 - `j` / `k`, `PageUp` / `PageDown`, `g` / `G`: Scroll through details content.
 - `Tab` / `Shift-Tab`: Switch focus between boxes (Details, Comments, Notes,
   Activity), automatically scrolling off-screen boxes into view.
+- `Enter`: On a Bug with a Package Link, opens the Packages View (Tab 4)
+  for that Package (`Esc` returns).
+- `L`: Accept a suggested Package Link (e.g. from security summaries)
+  and link it immediately.
 - `t`: Open Tag management dialog.
 - `n`: Open Note editor dialog.
 - `l`: Open Package Link dialog.
@@ -395,6 +411,49 @@ The Group dialog provides three fields:
   - `Shift-Tab` / `↑`: Move to the previous field.
   - `Enter` on `Rule` or `From`: Validate and save the Group to `config.toml`.
   - `Esc`: Cancel without saving.
+
+---
+
+## Packages View (Tab 4)
+
+The Packages View connects source packages with Build Service instances (OBS
+and IBS) across configured Codestreams.
+
+### Opening the Packages View
+
+- Press `4` or `Alt+4` to switch to Tab 4 at any time.
+- Press `Enter` on a Bug with a Package Link in the Details view to inspect that
+  specific Package. Pressing `Esc` returns directly to Details.
+
+### Left Panel: Linked Packages List
+
+- Displays every source Package carrying at least one Package Link in your
+  local Annotations, sorted alphabetically with linked Bug counts.
+- `j` / `k` or `Down` / `Up`: Move the selection cursor to another Package.
+  Selecting a Package automatically loads its data across all configured
+  Codestreams.
+
+### Right Panel: Codestream Sections
+
+For the selected Package, a section is rendered for each Codestream configured
+in `config.toml`:
+
+- **Version & Devel Project**: Upstream development project and package
+  version in the Codestream.
+- **Open Requests**: Any active submit, delete, or maintenance requests against
+  the package in that project.
+- **Build Status**: Build status per repository and architecture (`succeeded`,
+  `failed`, `broken`, `building`).
+- **Changelog Entries**: The most recent changelog entries from `<pkg>.changes`,
+  with Bug IDs (`bsc#...`) and CVEs (`CVE-...`) highlighted as Changelog
+  References.
+
+### Keys in Packages View
+
+- `j` / `k` or `Down` / `Up`: Move package selection.
+- `PageUp` / `PageDown`: Scroll through package details and changelogs.
+- `r`: Refresh package info across all Codestreams, bypassing cached data.
+- `Esc`: Return to the previous screen.
 
 ---
 
@@ -560,6 +619,7 @@ or **Groups** screens.
 | `1` / `Alt+1` | Switch to Tab 1 (Search) |
 | `2` / `Alt+2` | Switch to Tab 2 (Bugs Results) |
 | `3` / `Alt+3` | Switch to Tab 3 (Groups) |
+| `4` / `Alt+4` | Switch to Tab 4 (Packages) |
 | `?` / `F1` | Open Help overlay |
 | `Esc` | Close dialog / return to previous screen |
 | `q` / `Ctrl-C` | Quit `b2p` |
@@ -589,6 +649,7 @@ or **Groups** screens.
 | `S` | Reverse sort order |
 | `/` | Open live filter bar |
 | `r` | Refresh query results from tracker |
+| `L` | Accept suggested Package Link |
 | `t` | Open Tag dialog for selected Bug |
 | `n` | Open Note dialog for selected Bug |
 | `l` | Open Package Link dialog for selected Bug |
@@ -597,10 +658,12 @@ or **Groups** screens.
 
 | Key | Action |
 |---|---|
+| `Enter` | Open Package in Packages View (if linked) |
 | `j` / `k` or `↓` / `↑` | Scroll content up / down |
 | `g` / `G` | Jump to top / bottom |
 | `PageUp` / `PageDown` | Scroll page up / down |
 | `Tab` / `Shift-Tab` | Switch between boxes (auto-scrolls into view) |
+| `L` | Accept suggested Package Link |
 | `t` | Open Tag dialog |
 | `n` | Open Note dialog |
 | `l` | Open Package Link dialog |
@@ -624,6 +687,15 @@ or **Groups** screens.
 | `t` | Open Tag dialog on selected Bug |
 | `n` | Open Note dialog on selected Bug |
 | `l` | Open Package Link dialog on selected Bug |
+
+### Packages Screen (Tab 4)
+
+| Key | Action |
+|---|---|
+| `j` / `k` or `↓` / `↑` | Move selection between linked Packages |
+| `PageUp` / `PageDown` | Scroll package details and changelog |
+| `r` | Refresh package info from Build Services |
+| `Esc` | Return to previous screen |
 
 ### Text Editing and Dialogs
 

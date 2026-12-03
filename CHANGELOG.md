@@ -6,8 +6,22 @@
 
 ### Added
 
-- `scripts/spike-obs.sh` read-only recording script for OBS/IBS API
-  exploration in preparation for Slice 7.
+- Open Build Service (OBS) and Internal Build Service (IBS) integration
+  via new `b2p-obs` adapter executing GET requests through `osc`.
+- Tab 4 Packages view listing linked Packages with sections for each
+  configured Codestream: version, devel project, open requests, build
+  status, and changelog entries.
+- Package Link suggestions parsed from SUSE security summaries
+  (`VUL-<n>: CVE-...: <pkg>: ...`), with one-key acceptance (`L`).
+- Inspecting a linked Package directly from Bug details via `Enter`,
+  returning with `Esc`.
+- Split `BuildService` port methods (`package_source`, `build_status`,
+  and `open_requests`) with independent caching and TTLs.
+- `[[build_service]]` configuration in `config.toml`, defaulting to
+  `openSUSE:Factory` on public OBS.
+- Real-time offline indicators for unreachable Build Service instances
+  in the TUI status bar.
+- `scripts/spike-obs.sh` read-only recording script for OBS/IBS exploration.
 - `TrackerQuery::Role` port variant to query a specific role directly at
   the tracker adapter level.
 - Detailed debug tracing across the search, caching, adapter, and TUI
