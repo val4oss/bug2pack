@@ -13,6 +13,13 @@ pub enum TrackerQuery {
     /// Bugs where this person is assignee, reporter, in CC or has a
     /// Needinfo Request.
     Email(String),
+    /// Bugs where this person has a specific Role.
+    Role {
+        /// The role required.
+        role: Role,
+        /// The email address.
+        email: String,
+    },
     /// Full-text search on the summary.
     Keywords(String),
 }

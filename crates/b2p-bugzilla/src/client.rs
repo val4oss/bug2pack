@@ -1,7 +1,6 @@
 //! HTTP client and [`b2p_app::BugTracker`] port implementation for
 //! SUSE Bugzilla.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use async_trait::async_trait;
@@ -141,7 +140,17 @@ impl BugzillaAdapter {
             });
         }
 
+        tracing::debug!(
+            status = %status,
+            bytes = body.len(),
+            "BugzillaAdapter: received HTTP response"
+        );
+
         if body.trim().is_empty() {
+            tracing::warn!(
+                status = %status,
+                "BugzillaAdapter: received empty body from server"
+            );
             return Ok(T::default());
         }
 
@@ -206,10 +215,21 @@ impl BugzillaAdapter {
         field: &str,
         value: &str,
     ) -> Result<Vec<crate::dto::BugDto>, AppError> {
+        tracing::debug!(
+            field = field,
+            value = value,
+            "BugzillaAdapter: querying field"
+        );
         let req = self
             .request(reqwest::Method::GET, "bug")
             .query(&[(field, value)]);
         let resp: BugsResponse = self.send_and_parse(req).await?;
+        tracing::debug!(
+            field = field,
+            value = value,
+            count = resp.bugs.len(),
+            "BugzillaAdapter: field query returned"
+        );
         Ok(resp.bugs)
     }
 
@@ -217,12 +237,21 @@ impl BugzillaAdapter {
         &self,
         email: &str,
     ) -> Result<Vec<crate::dto::BugDto>, AppError> {
+        tracing::debug!(
+            email = email,
+            "BugzillaAdapter: querying flag requestee"
+        );
         let req = self.request(reqwest::Method::GET, "bug").query(&[
             ("f1", "requestees.login_name"),
             ("o1", "equals"),
             ("v1", email),
         ]);
         let resp: BugsResponse = self.send_and_parse(req).await?;
+        tracing::debug!(
+            email = email,
+            count = resp.bugs.len(),
+            "BugzillaAdapter: flag requestee returned"
+        );
         Ok(resp.bugs)
     }
 
@@ -309,64 +338,89 @@ impl BugTracker for BugzillaAdapter {
         &self,
         query: &TrackerQuery,
     ) -> Result<Vec<SearchHit>, AppError> {
+        tracing::debug!(query = ?query, "BugzillaAdapter: search starting");
         match query {
             TrackerQuery::Keywords(keywords) => {
                 let bugs = self.search_field("summary", keywords).await?;
-                Ok(bugs
+                let hits: Vec<SearchHit> = bugs
                     .into_iter()
                     .map(|b| SearchHit {
                         bug: map_bug(b),
                         roles: Vec::new(),
                     })
-                    .collect())
+                    .collect();
+                tracing::debug!(
+                    keywords = keywords,
+                    count = hits.len(),
+                    "BugzillaAdapter: keywords search done"
+                );
+                Ok(hits)
             }
             TrackerQuery::Email(email) => {
-                let (assignee, reporter, cc, needinfo) = tokio::try_join!(
-                    self.search_field("assigned_to", email),
-                    self.search_field("creator", email),
-                    self.search_field("cc", email),
-                    self.search_flag_requestee(email),
-                )?;
-
-                let mut hits: BTreeMap<u64, (Bug, BTreeSet<Role>)> =
-                    BTreeMap::new();
-
-                for b in assignee {
-                    let id = b.id;
-                    let entry = hits
-                        .entry(id)
-                        .or_insert_with(|| (map_bug(b), BTreeSet::new()));
-                    entry.1.insert(Role::Assignee);
-                }
-                for b in reporter {
-                    let id = b.id;
-                    let entry = hits
-                        .entry(id)
-                        .or_insert_with(|| (map_bug(b), BTreeSet::new()));
-                    entry.1.insert(Role::Reporter);
-                }
-                for b in cc {
-                    let id = b.id;
-                    let entry = hits
-                        .entry(id)
-                        .or_insert_with(|| (map_bug(b), BTreeSet::new()));
-                    entry.1.insert(Role::Cc);
-                }
-                for b in needinfo {
-                    let id = b.id;
-                    let entry = hits
-                        .entry(id)
-                        .or_insert_with(|| (map_bug(b), BTreeSet::new()));
-                    entry.1.insert(Role::Needinfo);
-                }
-
-                Ok(hits
-                    .into_values()
-                    .map(|(bug, roles)| SearchHit {
-                        bug,
-                        roles: roles.into_iter().collect(),
+                let req = self.request(reqwest::Method::GET, "bug").query(&[
+                    ("j_top", "OR"),
+                    ("f1", "assigned_to"),
+                    ("o1", "equals"),
+                    ("v1", email.as_str()),
+                    ("f2", "reporter"),
+                    ("o2", "equals"),
+                    ("v2", email.as_str()),
+                    ("f3", "cc"),
+                    ("o3", "equals"),
+                    ("v3", email.as_str()),
+                    ("f4", "requestees.login_name"),
+                    ("o4", "equals"),
+                    ("v4", email.as_str()),
+                ]);
+                let resp: BugsResponse = self.send_and_parse(req).await?;
+                let hits: Vec<SearchHit> = resp
+                    .bugs
+                    .into_iter()
+                    .map(|dto| {
+                        let bug = map_bug(dto);
+                        let roles = roles_of(&bug, email);
+                        SearchHit { bug, roles }
                     })
-                    .collect())
+                    .collect();
+                tracing::debug!(
+                    email = email,
+                    count = hits.len(),
+                    "BugzillaAdapter: single-request email search done"
+                );
+                Ok(hits)
+            }
+            TrackerQuery::Role { role, email } => {
+                let (bugs, matched_role) = match role {
+                    Role::Assignee => (
+                        self.search_field("assigned_to", email).await?,
+                        Role::Assignee,
+                    ),
+                    Role::Reporter => (
+                        self.search_field("creator", email).await?,
+                        Role::Reporter,
+                    ),
+                    Role::Cc => {
+                        (self.search_field("cc", email).await?, Role::Cc)
+                    }
+                    Role::Needinfo => (
+                        self.search_flag_requestee(email).await?,
+                        Role::Needinfo,
+                    ),
+                };
+                let res: Vec<SearchHit> = bugs
+                    .into_iter()
+                    .map(|b| SearchHit {
+                        bug: map_bug(b),
+                        roles: vec![matched_role],
+                    })
+                    .collect();
+                tracing::debug!(
+                    role = ?role,
+                    email = email,
+                    hits = res.len(),
+                    "BugzillaAdapter: single role search done"
+                );
+                Ok(res)
             }
         }
     }
@@ -375,6 +429,7 @@ impl BugTracker for BugzillaAdapter {
         let BugId::Bugzilla(num) = id else {
             return Err(AppError::NotFound(id.to_string()));
         };
+        tracing::debug!(id = %id, "BugzillaAdapter: get_bug starting");
 
         let req = self
             .request(reqwest::Method::GET, "bug")
@@ -395,6 +450,12 @@ impl BugTracker for BugzillaAdapter {
         let mut bug = map_bug(bug_dto);
         bug.comments = comments;
         bug.activity = activity;
+        tracing::debug!(
+            id = %id,
+            comments = bug.comments.len(),
+            activity = bug.activity.len(),
+            "BugzillaAdapter: get_bug done"
+        );
         Ok(bug)
     }
 
@@ -408,6 +469,10 @@ impl BugTracker for BugzillaAdapter {
                 self.name
             )));
         };
+        tracing::debug!(
+            id = %update.bug,
+            "BugzillaAdapter: update_bug starting"
+        );
         if self.is_anonymous() {
             return Err(AppError::ReadOnly(format!(
                 "{}: no API key",
@@ -500,4 +565,23 @@ impl BugTracker for BugzillaAdapter {
             }
         }
     }
+}
+
+/// The Roles `email` plays on a [`Bug`], ignoring case.
+fn roles_of(bug: &Bug, email: &str) -> Vec<Role> {
+    let is = |s: &str| s.eq_ignore_ascii_case(email);
+    let mut roles = Vec::new();
+    if bug.assignee.as_deref().is_some_and(is) {
+        roles.push(Role::Assignee);
+    }
+    if bug.reporter.as_deref().is_some_and(is) {
+        roles.push(Role::Reporter);
+    }
+    if bug.cc.iter().any(|c| is(c)) {
+        roles.push(Role::Cc);
+    }
+    if bug.needinfo.iter().any(|n| is(&n.requestee)) {
+        roles.push(Role::Needinfo);
+    }
+    roles
 }

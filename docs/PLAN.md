@@ -173,9 +173,11 @@ Goal: `just run` shows real Bugs from SUSE Bugzilla.
     API key in `X-BUGZILLA-API-KEY` header and `api_key` query parameter
     (needed for Bugzilla < 5.1.2).
   - Get Bugs: `GET /bug?id=...`, `/bug/{id}/comment`, `/bug/{id}/history`.
-  - Search: by keywords (summary words); by email, one query per role
-    (assignee, reporter, CC, Needinfo requestee), merged with the matched
-    roles.
+  - Search: by keywords (summary words); by email: a single request using
+    boolean charts (`j_top=OR` over `assigned_to`, `reporter`, `cc`, and
+    `requestees.login_name`) when searching all roles, or a targeted
+    single-field request when a specific role is selected, avoiding multiple
+    concurrent requests.
   - Map DTOs to the domain: Status → Openness, flags → Needinfo
     Requests, `is_private`, `(In reply to ... comment #N)` → `replies_to`,
     CVEs from alias and summary, other fields into `extra`.

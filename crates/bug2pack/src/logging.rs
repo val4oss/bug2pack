@@ -113,8 +113,17 @@ fn init_in(dir: &Path, secrets: &[&str]) -> Result<WorkerGuard> {
         inner: writer,
         secrets: Arc::new(secrets.iter().map(|s| (*s).to_string()).collect()),
     };
+    let default_filter = concat!(
+        "info,",
+        "b2p=debug,",
+        "b2p_app=debug,",
+        "b2p_bugzilla=debug,",
+        "b2p_tui=debug,",
+        "b2p_store=debug,",
+        "bug2pack=debug",
+    );
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+        .unwrap_or_else(|_| EnvFilter::new(default_filter));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(make_writer)

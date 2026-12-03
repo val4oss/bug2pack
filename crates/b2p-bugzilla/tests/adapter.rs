@@ -163,38 +163,7 @@ async fn search_by_keywords_queries_summary() {
 #[tokio::test]
 async fn search_by_email_merges_roles() {
     let server = mock_server().await;
-    mount_query(
-        &server,
-        "bug",
-        "assigned_to",
-        "alice@example.com",
-        "bug_example.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "creator",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "cc",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "v1",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
+    mount_query(&server, "bug", "j_top", "OR", "bug_example.json").await;
 
     let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
     let hits = adapter
@@ -207,6 +176,40 @@ async fn search_by_email_merges_roles() {
     assert_eq!(hits[0].roles, vec![Role::Assignee]);
 
     assert_key_sent(&server).await;
+
+    // Verify exactly one request was made
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(requests.len(), 1);
+}
+
+#[tokio::test]
+async fn search_by_single_role_queries_only_that_field() {
+    let server = mock_server().await;
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "alice@example.com",
+        "bug_example.json",
+    )
+    .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+        })
+        .await
+        .expect("role search succeeds");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].roles, vec![Role::Assignee]);
+    assert_key_sent(&server).await;
+
+    // Verify exactly one request was made (no creator, cc, flag requests)
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(requests.len(), 1);
 }
 
 #[tokio::test]
@@ -226,38 +229,7 @@ async fn port_contract_suite_passes() {
         .await;
 
     // Email search
-    mount_query(
-        &server,
-        "bug",
-        "assigned_to",
-        "alice@example.com",
-        "bug_example.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "creator",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "cc",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
-    mount_query(
-        &server,
-        "bug",
-        "v1",
-        "alice@example.com",
-        "search_empty.json",
-    )
-    .await;
+    mount_query(&server, "bug", "j_top", "OR", "bug_example.json").await;
 
     let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
     let expectations = BugTrackerExpectations {
@@ -317,36 +289,11 @@ async fn http_204_no_content_on_search_returns_empty_list() {
 }
 
 #[tokio::test]
-async fn email_search_handles_empty_body_subqueries() {
+async fn email_search_handles_empty_body_response() {
     let server = mock_server().await;
-    mount_query(
-        &server,
-        "bug",
-        "assigned_to",
-        "bob@example.com",
-        "bug_example.json",
-    )
-    .await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
         .and(wiremock::matchers::path("/rest/bug"))
-        .and(wiremock::matchers::query_param(
-            "creator",
-            "bob@example.com",
-        ))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_bytes(vec![]),
-        )
-        .mount(&server)
-        .await;
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .and(wiremock::matchers::path("/rest/bug"))
-        .and(wiremock::matchers::query_param("cc", "bob@example.com"))
-        .respond_with(wiremock::ResponseTemplate::new(204))
-        .mount(&server)
-        .await;
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .and(wiremock::matchers::path("/rest/bug"))
-        .and(wiremock::matchers::query_param("v1", "bob@example.com"))
+        .and(wiremock::matchers::query_param("j_top", "OR"))
         .respond_with(
             wiremock::ResponseTemplate::new(200).set_body_bytes(vec![]),
         )
@@ -357,11 +304,9 @@ async fn email_search_handles_empty_body_subqueries() {
     let hits = adapter
         .search(&TrackerQuery::Email("bob@example.com".into()))
         .await
-        .expect("email search should succeed despite empty subquery bodies");
+        .expect("empty response body should deserialize to empty list");
 
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].bug.id, BugId::Bugzilla(1_000_001));
-    assert_eq!(hits[0].roles, vec![Role::Assignee]);
+    assert!(hits.is_empty());
     assert_key_sent(&server).await;
 }
 

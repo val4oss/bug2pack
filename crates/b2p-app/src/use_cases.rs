@@ -155,6 +155,12 @@ impl SearchBugs {
             .ok_or_else(|| {
                 AppError::InvalidInput("the search is empty".into())
             })?;
+        tracing::debug!(
+            input = input,
+            classified = ?query,
+            fresh = fresh,
+            "SearchBugs: starting search"
+        );
         self.execute_query_internal(&query, fresh).await
     }
 
@@ -163,6 +169,11 @@ impl SearchBugs {
         query: &SearchQuery,
         fresh: bool,
     ) -> Result<SearchOutcome, AppError> {
+        tracing::debug!(
+            query = ?query,
+            fresh = fresh,
+            "SearchBugs: executing query"
+        );
         match query {
             SearchQuery::BugId(id) => {
                 let bug = if fresh {
@@ -177,11 +188,21 @@ impl SearchBugs {
                 self.fan_out(&tq, fresh).await
             }
             SearchQuery::Role { role, email } => {
-                let tq = TrackerQuery::Email(email.clone());
+                let tq = TrackerQuery::Role {
+                    role: *role,
+                    email: email.clone(),
+                };
                 let outcome = self.fan_out(&tq, fresh).await?;
                 match outcome {
                     SearchOutcome::Hits(mut found) => {
+                        let before = found.hits.len();
                         found.hits.retain(|hit| hit.roles.contains(role));
+                        tracing::debug!(
+                            role = ?role,
+                            before = before,
+                            after = found.hits.len(),
+                            "SearchBugs: role filter applied"
+                        );
                         Ok(SearchOutcome::Hits(found))
                     }
                     other => Ok(other),
@@ -203,6 +224,11 @@ impl SearchBugs {
         if self.registry.is_empty() {
             return Err(AppError::NoTrackerConfigured);
         }
+        tracing::debug!(
+            query = ?query,
+            fresh = fresh,
+            "SearchBugs: fanning out to trackers"
+        );
         let mut hits = Vec::new();
         let mut unavailable = Vec::new();
         let mut answered = false;
@@ -215,14 +241,31 @@ impl SearchBugs {
             match res {
                 Ok(found) => {
                     answered = true;
+                    tracing::debug!(
+                        tracker = %kind,
+                        hits = found.len(),
+                        "SearchBugs: tracker answered"
+                    );
                     hits.extend(found);
                 }
-                Err(e) => unavailable.push((kind, e)),
+                Err(e) => {
+                    tracing::debug!(
+                        tracker = %kind,
+                        error = %e,
+                        "SearchBugs: tracker failed"
+                    );
+                    unavailable.push((kind, e));
+                }
             }
         }
         if !answered && let Some((_, first)) = unavailable.first() {
             return Err(first.clone());
         }
+        tracing::debug!(
+            total_hits = hits.len(),
+            unavailable = unavailable.len(),
+            "SearchBugs: fan_out completed"
+        );
         Ok(SearchOutcome::Hits(SearchHits { hits, unavailable }))
     }
 }

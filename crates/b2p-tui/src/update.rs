@@ -538,10 +538,17 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             let hit_id = results.selected_hit().map(|h| h.bug.id.clone());
             let id = model.next_request_id();
             model.search.pending = Some(id);
+            model.search.pending_status = model.search.status_filter;
             if let Some(hit_id) = hit_id {
                 model.bugs.remove(&hit_id);
                 model.failed.remove(&hit_id);
             }
+            tracing::debug!(
+                id = id.0,
+                last_query = ?model.search.last_query,
+                pending_status = ?model.search.pending_status,
+                "TUI: Action::Refresh triggered"
+            );
             if let Some(query @ SearchQuery::Role { .. }) =
                 &model.search.last_query
             {
@@ -885,6 +892,14 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     model.search.pending = Some(id);
     model.search.pending_status = model.search.status_filter;
     model.search.pending_record = Some(record_str.clone());
+    tracing::debug!(
+        input = %text,
+        role_filter = ?model.search.role_filter,
+        status_filter = ?model.search.status_filter,
+        query = ?query,
+        id = id.0,
+        "TUI: submitting search"
+    );
     if let SearchQuery::Role { .. } = &query {
         vec![Command::search_query(id, query).with_record(record_str)]
     } else {
@@ -1590,6 +1605,12 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
     match event {
         Event::SearchDone { id, result } => {
+            tracing::debug!(
+                id = id.0,
+                pending = ?model.search.pending.map(|p| p.0),
+                is_ok = result.is_ok(),
+                "TUI: SearchDone event received"
+            );
             if model.search.pending != Some(id) {
                 return Vec::new(); // superseded by a newer search
             }
@@ -1832,6 +1853,7 @@ fn on_search_outcome(
             SearchOutcome::Bug(bug)
         }
         SearchOutcome::Hits(mut found) => {
+            let before = found.hits.len();
             // Apply Status filter (All, Open, Closed).
             match model.search.pending_status {
                 StatusFilter::All => {}
@@ -1842,6 +1864,12 @@ fn on_search_outcome(
                     found.hits.retain(|hit| !hit.bug.status.is_open());
                 }
             }
+            tracing::debug!(
+                pending_status = ?model.search.pending_status,
+                before = before,
+                after = found.hits.len(),
+                "TUI: applied pending status filter to search hits"
+            );
             // The Role filter was applied by the search itself.
             let filtered = SearchOutcome::Hits(found.clone());
             model.notice = Some(Notice::info(describe(&filtered)));

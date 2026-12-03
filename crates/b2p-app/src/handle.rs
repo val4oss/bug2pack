@@ -512,6 +512,12 @@ impl App {
                 bypass_cache,
                 record_as,
             } => {
+                tracing::debug!(
+                    id = id.0,
+                    input = %input,
+                    bypass = bypass_cache,
+                    "AppHandle: Search command"
+                );
                 let result = if bypass_cache {
                     self.search.execute_fresh(&input).await
                 } else {
@@ -531,6 +537,12 @@ impl App {
                 bypass_cache,
                 record_as,
             } => {
+                tracing::debug!(
+                    id = id.0,
+                    query = ?query,
+                    bypass = bypass_cache,
+                    "AppHandle: SearchQuery command"
+                );
                 let result = if bypass_cache {
                     self.search.execute_query_fresh(&query).await
                 } else {
@@ -548,14 +560,22 @@ impl App {
                 id,
                 bug_id,
                 bypass_cache,
-            } => Event::BugLoaded {
-                id,
-                result: if bypass_cache {
-                    self.get_bug.execute_fresh(&bug_id).await.map(Box::new)
-                } else {
-                    self.get_bug.execute(&bug_id).await.map(Box::new)
-                },
-            },
+            } => {
+                tracing::debug!(
+                    id = id.0,
+                    bug_id = %bug_id,
+                    bypass = bypass_cache,
+                    "AppHandle: OpenBug command"
+                );
+                Event::BugLoaded {
+                    id,
+                    result: if bypass_cache {
+                        self.get_bug.execute_fresh(&bug_id).await.map(Box::new)
+                    } else {
+                        self.get_bug.execute(&bug_id).await.map(Box::new)
+                    },
+                }
+            }
             Command::LoadRecentSearches { id, limit } => {
                 Event::RecentSearchesLoaded {
                     id,
@@ -651,6 +671,12 @@ impl App {
                 base,
                 approval,
             } => {
+                tracing::debug!(
+                    id = id.0,
+                    bug_id = %update.bug,
+                    approval = ?approval,
+                    "AppHandle: SubmitUpdate command"
+                );
                 let result = self.update.submit(&update, &base, approval).await;
                 if matches!(result, Ok(UpdateOutcome::Done(_))) {
                     // Written: the draft has done its job. A failure to
@@ -660,10 +686,20 @@ impl App {
                 Event::UpdateSubmitted { id, result }
             }
             Command::SaveDraft { id, draft } => {
+                tracing::debug!(
+                    id = id.0,
+                    bug_id = %draft.bug,
+                    "AppHandle: SaveDraft command"
+                );
                 let result = self.drafts.save(&draft).await;
                 Event::DraftSaved { id, result }
             }
             Command::LoadDraft { id, bug_id } => {
+                tracing::debug!(
+                    id = id.0,
+                    bug_id = %bug_id,
+                    "AppHandle: LoadDraft command"
+                );
                 let result = self
                     .drafts
                     .load(&bug_id)
@@ -672,6 +708,11 @@ impl App {
                 Event::DraftLoaded { id, bug_id, result }
             }
             Command::DiscardDraft { id, bug_id } => {
+                tracing::debug!(
+                    id = id.0,
+                    bug_id = %bug_id,
+                    "AppHandle: DiscardDraft command"
+                );
                 let result = self.drafts.discard(&bug_id).await;
                 Event::DraftDiscarded { id, bug_id, result }
             }

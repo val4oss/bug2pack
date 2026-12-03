@@ -544,9 +544,14 @@ setfield := tag | package | cve | needinfo
 
 Application layer details:
 
-- A search is sent to a Bug Tracker as a `TrackerQuery` (email or keywords);
-  a Bug ID is never searched, it is fetched with `get_bug`. A search returns
-  `SearchHit`s: a Bug plus the Roles that matched (empty for keywords).
+- A search is sent to a Bug Tracker as a `TrackerQuery` (all roles for an
+  email, a specific role for an email, or keywords); a Bug ID is never
+  searched, it is fetched with `get_bug`. Email searches always send a
+  single HTTP request to the tracker (combining roles via boolean charts
+  such as `j_top=OR` when searching all roles, or querying the single field
+  when a role filter is active) to avoid stream drops and server overload.
+  A search returns `SearchHit`s: a Bug plus the Roles that matched (empty
+  for keywords).
 - `SearchBugs` asks every registered Bug Tracker. If some fail, the others'
   hits are returned with the list of unavailable Bug Trackers; if all fail,
   the first error is returned.

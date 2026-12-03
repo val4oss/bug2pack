@@ -151,6 +151,16 @@ impl BugTracker for FakeBugTracker {
                     })
                 })
                 .collect(),
+            TrackerQuery::Role { role, email } => crate::lock(&self.bugs)
+                .iter()
+                .filter_map(|bug| {
+                    let roles = roles_of(bug, email.trim());
+                    roles.contains(role).then(|| SearchHit {
+                        bug: list_level(bug),
+                        roles,
+                    })
+                })
+                .collect(),
             TrackerQuery::Keywords(words) => {
                 let words: Vec<String> =
                     words.split_whitespace().map(str::to_lowercase).collect();

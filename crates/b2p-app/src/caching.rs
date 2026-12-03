@@ -92,10 +92,16 @@ impl CachingBugTracker {
             && is_fresh(entry.fetched_at, self.policy.bug_ttl, now)
             && let Ok(mut bug) = serde_json::from_slice::<Bug>(&entry.payload)
         {
+            tracing::debug!(id = %id, "CachingBugTracker: bug cache hit");
             bug.stale = false;
             return Ok(bug);
         }
 
+        tracing::debug!(
+            id = %id,
+            bypass_cache = bypass_cache,
+            "CachingBugTracker: fetching fresh bug from tracker"
+        );
         match self.inner.get_bug(id).await {
             Ok(mut fresh_bug) => {
                 fresh_bug.stale = false;
@@ -112,6 +118,10 @@ impl CachingBugTracker {
                         )
                         .await;
                 }
+                tracing::debug!(
+                    id = %id,
+                    "CachingBugTracker: cached fresh bug"
+                );
                 Ok(fresh_bug)
             }
             Err(err) => {
@@ -119,6 +129,11 @@ impl CachingBugTracker {
                     && let Ok(mut stale_bug) =
                         serde_json::from_slice::<Bug>(&entry.payload)
                 {
+                    tracing::debug!(
+                        id = %id,
+                        error = %err,
+                        "CachingBugTracker: returning stale bug on error"
+                    );
                     stale_bug.stale = true;
                     return Ok(stale_bug);
                 }
@@ -134,6 +149,9 @@ impl CachingBugTracker {
     ) -> Result<Vec<SearchHit>, AppError> {
         let key = match query {
             TrackerQuery::Email(email) => format!("email:{email}"),
+            TrackerQuery::Role { role, email } => {
+                format!("email:{email}:role:{role:?}")
+            }
             TrackerQuery::Keywords(kw) => format!("keywords:{kw}"),
         };
         let cached =
@@ -146,12 +164,22 @@ impl CachingBugTracker {
             && let Ok(mut hits) =
                 serde_json::from_slice::<Vec<SearchHit>>(&entry.payload)
         {
+            tracing::debug!(
+                key = %key,
+                hits = hits.len(),
+                "CachingBugTracker: search cache hit"
+            );
             for hit in &mut hits {
                 hit.bug.stale = false;
             }
             return Ok(hits);
         }
 
+        tracing::debug!(
+            key = %key,
+            bypass_cache = bypass_cache,
+            "CachingBugTracker: search cache miss, querying tracker"
+        );
         match self.inner.search(query).await {
             Ok(mut fresh_hits) => {
                 for hit in &mut fresh_hits {
@@ -170,6 +198,11 @@ impl CachingBugTracker {
                         )
                         .await;
                 }
+                tracing::debug!(
+                    key = %key,
+                    hits = fresh_hits.len(),
+                    "CachingBugTracker: cached fresh search hits"
+                );
                 Ok(fresh_hits)
             }
             Err(err) => {
@@ -177,6 +210,12 @@ impl CachingBugTracker {
                     && let Ok(mut stale_hits) =
                         serde_json::from_slice::<Vec<SearchHit>>(&entry.payload)
                 {
+                    tracing::debug!(
+                        key = %key,
+                        error = %err,
+                        hits = stale_hits.len(),
+                        "CachingBugTracker: returning stale search hits on error"
+                    );
                     for hit in &mut stale_hits {
                         hit.bug.stale = true;
                     }
