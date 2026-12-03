@@ -859,12 +859,17 @@ async fn each_part_of_a_bug_is_selected_on_its_own() {
     let fields = select(&mut model, (100, 60), (2, 3), (99, 4)).unwrap();
     assert_eq!(fields.0, "Bug fields");
     assert!(!fields.1.contains("Comments ("));
+    assert!(!fields.1.contains('│') && !fields.1.contains('╭'));
 
-    let y = line("#1 ");
-    let comment = select(&mut model, (100, 60), (2, y), (99, y + 1)).unwrap();
-    assert_eq!(comment.0, "Comment #1");
-    assert!(!comment.1.contains("#2 "));
-    assert!(!comment.1.contains("Comments ("));
+    let y1 = line("#1 ");
+    let y2 = line("#2 ");
+    let comments =
+        select(&mut model, (100, 60), (2, y1), (99, y2 + 1)).unwrap();
+    assert_eq!(comments.0, "Comments");
+    assert!(comments.1.contains("#1 "));
+    assert!(comments.1.contains("#2 "));
+    assert!(!comments.1.contains("Activity ("));
+    assert!(!comments.1.contains('│') && !comments.1.contains('╭'));
 }
 
 #[tokio::test]

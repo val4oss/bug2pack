@@ -6,9 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::preview::{
-    Segments, activity_lines, comment_threads, fields, register_segments,
-};
+use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, width as text_width, wrap};
 use super::{PRIMARY, UNFOCUSED};
@@ -136,28 +134,28 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     );
 
     // --- Box 2: Comments ---
-    let (comments_title, comments_content, comment_parts) =
+    let (comments_title, comments_content) =
         if let Some(reason) = model.failed.get(id) {
             let text = format!("Comments unavailable: {}", one_line(reason));
             let mut clines = Vec::new();
             for row in wrap(&text, inner_width) {
                 clines.push(Line::from(row).red());
             }
-            ("Comments".to_owned(), clines, Vec::new())
+            ("Comments".to_owned(), clines)
         } else if model.bugs.contains_key(id) {
-            let (tlines, parts) = comment_threads(bug, inner_width);
+            let (tlines, _) = comment_threads(bug, inner_width);
             let content = if tlines.is_empty() {
                 vec![Line::from("No comment posted").dim()]
             } else {
                 tlines
             };
-            (format!("Comments ({})", bug.comments.len()), content, parts)
+            (format!("Comments ({})", bug.comments.len()), content)
         } else {
             let clines = vec![
                 Line::from(format!("{} Loading Comments…", spinner(model)))
                     .yellow(),
             ];
-            ("Comments".to_owned(), clines, Vec::new())
+            ("Comments".to_owned(), clines)
         };
 
     let box2 = boxed_section(
@@ -212,13 +210,11 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
 
     // --- Combine all boxes ---
     let mut all_lines: Vec<Line<'static>> = Vec::new();
-    let mut segments: Segments = Vec::new();
 
     // Box 1
     let b1_start = all_lines.len();
     all_lines.extend(box1);
     let b1_end = all_lines.len();
-    segments.push((b1_start + 1, b1_end - 1, "Bug fields".to_owned()));
 
     all_lines.push(Line::default());
 
@@ -226,9 +222,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let b2_start = all_lines.len();
     all_lines.extend(box2);
     let b2_end = all_lines.len();
-    for (s, e, label) in comment_parts {
-        segments.push((b2_start + 1 + s, b2_start + 1 + e, label));
-    }
 
     // Box 3 (Notes if any)
     let (b3_start, b3_end) = if let Some(box3) = notes_box {
@@ -236,7 +229,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         let s = all_lines.len();
         all_lines.extend(box3);
         let e = all_lines.len();
-        segments.push((s + 1, e - 1, "Notes".to_owned()));
         (Some(s), Some(e))
     } else {
         (None, None)
@@ -248,7 +240,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         let s = all_lines.len();
         all_lines.extend(box4);
         let e = all_lines.len();
-        segments.push((s + 1, e - 1, "Activity".to_owned()));
         (Some(s), Some(e))
     } else {
         (None, None)
@@ -273,7 +264,45 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     // Scroll & Render
     let scroll = details.scroll.fit(all_lines.len(), area.height);
     frame.render_widget(Paragraph::new(all_lines).scroll((scroll, 0)), area);
-    register_segments(model, &segments, area, scroll, 0, Zone::Details);
+
+    register_box(model, area, b1_start + 1, b1_end - 1, scroll, "Bug fields");
+    register_box(model, area, b2_start + 1, b2_end - 1, scroll, "Comments");
+    if let (Some(s), Some(e)) = (b3_start, b3_end) {
+        register_box(model, area, s + 1, e - 1, scroll, "Notes");
+    }
+    if let (Some(s), Some(e)) = (b4_start, b4_end) {
+        register_box(model, area, s + 1, e - 1, scroll, "Activity");
+    }
+}
+
+/// Register the interior content of a box for mouse text selection.
+fn register_box(
+    model: &Model,
+    area: Rect,
+    content_start: usize,
+    content_end: usize,
+    scroll: u16,
+    label: &str,
+) {
+    if content_start >= content_end || area.width < 3 {
+        return;
+    }
+    let first = usize::from(scroll);
+    let last = first + usize::from(area.height);
+    let from = content_start.max(first);
+    let to = content_end.min(last);
+    if from >= to {
+        return;
+    }
+    let y = area.y + u16::try_from(from - first).unwrap_or(0);
+    let height = u16::try_from(to - from).unwrap_or(0);
+    let inner_rect = Rect::new(
+        area.x.saturating_add(1),
+        y,
+        area.width.saturating_sub(2),
+        height,
+    );
+    model.register(inner_rect, label, Zone::Details);
 }
 
 #[cfg(test)]
