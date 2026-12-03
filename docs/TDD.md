@@ -280,10 +280,18 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - **Email check**: a field holding a person (assignee, qa_contact,
   reporter, CC, Needinfo target) is checked against the Bug Tracker before
   the update can be confirmed. On Bugzilla this is `GET /rest/user` with
-  the email; the login must match exactly. An unknown email blocks the
-  submit and says so next to the field. If the tracker cannot answer, or
-  hides the user from the Maintainer, the Maintainer sees that reason and
-  may not submit silently.
+  the email; the login must match, ignoring case (Bugzilla logins are
+  case-insensitive). Each field is checked when the focus leaves it, and
+  the line below it shows *checking*, *known*, *not known* or *not
+  checked* with the reason; every email is checked again on submit. An
+  unknown email blocks the submit and says so next to the field. If the
+  tracker cannot answer, or hides the user from the Maintainer, the
+  Maintainer sees that reason and may not submit silently.
+- **Needinfo on Bugzilla**: Bugzilla changes the only flag of a name when
+  no flag `id` is given, so a new Needinfo Request is sent with
+  `new: true`, and a cleared one with the `id` of the flag asking that
+  person, read from the Bug just before the write. Clearing a person who
+  has no Needinfo Request stops the update before anything is written.
 - Add a Comment or a Reply, with or without field changes. Reply writes the
   tracker's reply marker for you (on Bugzilla:
   `(In reply to X from comment #N)`).
@@ -300,14 +308,15 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   This cannot be skipped: Comments cannot be deleted from Bugzilla.
 - **Force**: a failed check (unknown email, concurrent edit) stops the
   write. The Maintainer can force it, but only through a second question
-  that lists what is ignored and needs a distinct key (`Y`); there is no
-  flag or setting that forces. The use case needs an `Approval` value that
-  only these dialogs build.
+  that lists what is ignored and needs its own key (`y` or `Y`; `Enter`
+  does not force); there is no flag or setting that forces. The use case
+  needs an `Approval` value that only these dialogs build.
 - `u` opens the dialog from Results, Details and Groups. `c` opens it on a
   Comment only; on Details `r` lists the Comments to choose the one to reply
   to (`F5` re-fetches there). In the form, CC and Needinfo start with the
   current people, and the changes are the difference. `p` switches privacy.
-  Without an API key it refuses to open and no request is sent.
+  Without an API key it refuses to open and no request is sent; the
+  Bugzilla adapter also refuses any write without a key (`ReadOnly`).
 
 ### Group view
 
@@ -413,6 +422,8 @@ their structure.
     `comments: Vec<Comment>`, `activity: Vec<ActivityEntry>`
   - `extra`: tracker-specific fields (Bugzilla product/component, Jira epic,
     GitHub labels) that views can show but use cases do not interpret.
+    The key `qa_contact` holds the QA contact, so that the update summary
+    shows its old value.
   - Fields a tracker does not have are absent (`Option`).
 - **Status**: the tracker's native value plus a derived `Open | Closed`.
   Rules, Groups and sorting rely on `Open | Closed`.

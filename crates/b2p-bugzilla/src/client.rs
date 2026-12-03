@@ -27,6 +27,9 @@ pub const KEY_HEADER: &str = "X-BUGZILLA-API-KEY";
 /// Query parameter Bugzilla < 5.1.2 expects the API key in.
 pub const KEY_PARAM: &str = "api_key";
 
+/// Name of the Bugzilla flag behind a Needinfo Request.
+const NEEDINFO: &str = "needinfo";
+
 /// Adapter connecting to the SUSE Bugzilla REST API.
 pub struct BugzillaAdapter {
     name: String,
@@ -222,6 +225,68 @@ impl BugzillaAdapter {
         let resp: BugsResponse = self.send_and_parse(req).await?;
         Ok(resp.bugs)
     }
+
+    /// The flag changes for the Needinfo Requests of `update`.
+    ///
+    /// Bugzilla changes the only flag of a name when no `id` is given, so
+    /// each new request is sent with `new: true`, and each cleared one with
+    /// the `id` of the flag asking that person, read from the Bug first. A
+    /// person without a Needinfo Request stops the update before anything
+    /// is written.
+    async fn needinfo_flags(
+        &self,
+        num: u64,
+        update: &b2p_domain::BugUpdate,
+    ) -> Result<Vec<FlagUpdateDto>, AppError> {
+        let mut flags: Vec<FlagUpdateDto> = update
+            .needinfo_set
+            .iter()
+            .map(|email| FlagUpdateDto {
+                name: Some(NEEDINFO.into()),
+                status: "?".into(),
+                requestee: Some(email.clone()),
+                new: Some(true),
+                ..Default::default()
+            })
+            .collect();
+        if update.needinfo_clear.is_empty() {
+            return Ok(flags);
+        }
+        let req = self
+            .request(reqwest::Method::GET, "bug")
+            .query(&[("id", num.to_string())]);
+        let resp: BugsResponse = self.send_and_parse(req).await?;
+        let current = resp
+            .bugs
+            .into_iter()
+            .next()
+            .ok_or_else(|| AppError::NotFound(format!("bsc#{num}")))?;
+        for email in &update.needinfo_clear {
+            let ids: Vec<u64> = current
+                .flags
+                .iter()
+                .filter(|f| {
+                    f.name.eq_ignore_ascii_case(NEEDINFO)
+                        && f.status == "?"
+                        && f.requestee
+                            .as_deref()
+                            .is_some_and(|r| r.eq_ignore_ascii_case(email))
+                })
+                .filter_map(|f| f.id)
+                .collect();
+            if ids.is_empty() {
+                return Err(AppError::NotFound(format!(
+                    "Needinfo Request for {email} on bsc#{num}"
+                )));
+            }
+            flags.extend(ids.into_iter().map(|id| FlagUpdateDto {
+                id: Some(id),
+                status: "X".into(),
+                ..Default::default()
+            }));
+        }
+        Ok(flags)
+    }
 }
 
 impl fmt::Debug for BugzillaAdapter {
@@ -337,15 +402,18 @@ impl BugTracker for BugzillaAdapter {
         &self,
         update: &b2p_domain::BugUpdate,
     ) -> Result<(), AppError> {
-        let num = match update.bug {
-            BugId::Bugzilla(n) => n,
-            _ => {
-                return Err(AppError::NotFound(format!(
-                    "{} only handles Bugzilla bugs",
-                    self.name
-                )));
-            }
+        let BugId::Bugzilla(num) = update.bug else {
+            return Err(AppError::NotFound(format!(
+                "{} only handles Bugzilla bugs",
+                self.name
+            )));
         };
+        if self.is_anonymous() {
+            return Err(AppError::ReadOnly(format!(
+                "{}: no API key",
+                self.name
+            )));
+        }
 
         let has_fields = update.status.is_some()
             || update.resolution.is_some()
@@ -358,61 +426,50 @@ impl BugTracker for BugzillaAdapter {
             || !update.needinfo_set.is_empty()
             || !update.needinfo_clear.is_empty();
 
-        if has_fields {
-            let mut req_body = UpdateBugRequest {
-                status: update.status.clone(),
-                resolution: update.resolution.clone(),
-                priority: update.priority.clone(),
-                severity: update.severity.clone(),
-                assigned_to: update.assignee.clone(),
-                qa_contact: update.qa_contact.clone(),
-                ..Default::default()
-            };
-
-            if !update.cc_add.is_empty() || !update.cc_remove.is_empty() {
-                req_body.cc = Some(CcUpdateDto {
-                    add: update.cc_add.clone(),
-                    remove: update.cc_remove.clone(),
-                });
-            }
-
-            for email in &update.needinfo_set {
-                req_body.flags.push(FlagUpdateDto {
-                    name: "needinfo".into(),
-                    status: "?".into(),
-                    requestee: Some(email.clone()),
-                });
-            }
-            for email in &update.needinfo_clear {
-                req_body.flags.push(FlagUpdateDto {
-                    name: "needinfo".into(),
-                    status: "X".into(),
-                    requestee: Some(email.clone()),
-                });
-            }
-
+        if !has_fields {
             if let Some(c) = &update.comment {
-                req_body.comment = Some(CommentUpdateDto {
-                    body: c.text.clone(),
-                    is_private: if c.private { Some(true) } else { None },
-                });
+                let post_body = PostCommentRequest {
+                    comment: c.text.clone(),
+                    is_private: c.private.then_some(true),
+                };
+                let req = self
+                    .request(
+                        reqwest::Method::POST,
+                        &format!("bug/{num}/comment"),
+                    )
+                    .json(&post_body);
+                let _: serde_json::Value = self.send_and_parse(req).await?;
             }
-
-            let req = self
-                .request(reqwest::Method::PUT, &format!("bug/{num}"))
-                .json(&req_body);
-            let _: serde_json::Value = self.send_and_parse(req).await?;
-        } else if let Some(c) = &update.comment {
-            let post_body = PostCommentRequest {
-                comment: c.text.clone(),
-                is_private: if c.private { Some(true) } else { None },
-            };
-            let req = self
-                .request(reqwest::Method::POST, &format!("bug/{num}/comment"))
-                .json(&post_body);
-            let _: serde_json::Value = self.send_and_parse(req).await?;
+            return Ok(());
         }
 
+        let mut req_body = UpdateBugRequest {
+            status: update.status.clone(),
+            resolution: update.resolution.clone(),
+            priority: update.priority.clone(),
+            severity: update.severity.clone(),
+            assigned_to: update.assignee.clone(),
+            qa_contact: update.qa_contact.clone(),
+            ..Default::default()
+        };
+        if !update.cc_add.is_empty() || !update.cc_remove.is_empty() {
+            req_body.cc = Some(CcUpdateDto {
+                add: update.cc_add.clone(),
+                remove: update.cc_remove.clone(),
+            });
+        }
+        req_body.flags = self.needinfo_flags(num, update).await?;
+        if let Some(c) = &update.comment {
+            req_body.comment = Some(CommentUpdateDto {
+                body: c.text.clone(),
+                is_private: c.private.then_some(true),
+            });
+        }
+
+        let req = self
+            .request(reqwest::Method::PUT, &format!("bug/{num}"))
+            .json(&req_body);
+        let _: serde_json::Value = self.send_and_parse(req).await?;
         Ok(())
     }
 

@@ -6,7 +6,11 @@
 //! tracker does not know, a Bug that changed since editing started) stops at
 //! a warning; going on needs a second, explicit *force* confirmation.
 
-use b2p_app::domain::{Bug, BugUpdate, NewComment, strip_reply_markers};
+use std::collections::BTreeMap;
+
+use b2p_app::domain::{
+    Bug, BugUpdate, NewComment, QA_CONTACT, strip_reply_markers,
+};
 use b2p_app::{
     Approval, Collision, Command, EmailCheck, EmailStatus, Event, RequestId,
     UpdateOutcome,
@@ -136,6 +140,15 @@ pub struct ReplyPicker {
     pub cursor: usize,
 }
 
+/// What the Bug Tracker said, so far, about an email typed in a field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Person {
+    /// The tracker is being asked.
+    Checking,
+    /// The tracker answered.
+    Checked(EmailStatus),
+}
+
 /// State of the update dialog.
 #[derive(Debug, Clone)]
 pub struct UpdateDialog {
@@ -172,6 +185,11 @@ pub struct UpdateDialog {
     pub draft_reply: Option<u32>,
     /// Progress.
     pub stage: Stage,
+    /// What the Bug Tracker said about each email written, keyed by the
+    /// email in lower case; shown next to the field holding it.
+    pub people: BTreeMap<String, Person>,
+    /// The emails each pending check asks about.
+    pub pending: Vec<(RequestId, Vec<String>)>,
     /// The last error, shown in the dialog.
     pub error: Option<String>,
 }
@@ -204,6 +222,8 @@ impl UpdateDialog {
             reply: None,
             draft_reply: None,
             stage: Stage::Editing,
+            people: BTreeMap::new(),
+            pending: Vec::new(),
             error: None,
         };
         dialog.cc.set_text(&cc);
@@ -380,6 +400,56 @@ impl UpdateDialog {
         }
     }
 
+    /// The emails `field` writes: a new assignee or QA contact, the people
+    /// added to CC or asked for information. Empty for other fields.
+    #[must_use]
+    pub fn written_emails(&self, field: Field) -> Vec<String> {
+        let one = |input: &TextInput, now: Option<&str>| {
+            let text = input.text().trim();
+            (!text.is_empty() && now != Some(text))
+                .then(|| text.to_owned())
+                .into_iter()
+                .collect()
+        };
+        match field {
+            Field::Assignee => {
+                one(&self.assignee, self.base.assignee.as_deref())
+            }
+            Field::QaContact => one(
+                &self.qa_contact,
+                self.base.extra.get(QA_CONTACT).map(String::as_str),
+            ),
+            Field::Cc => changes(&self.base.cc, &people(&self.cc)).0,
+            Field::Needinfo => {
+                changes(&self.asked(), &people(&self.needinfo)).0
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The people asked for information now.
+    fn asked(&self) -> Vec<String> {
+        self.base
+            .needinfo
+            .iter()
+            .map(|n| n.requestee.clone())
+            .collect()
+    }
+
+    /// What the tracker said about `email`, if it was asked.
+    #[must_use]
+    pub fn person(&self, email: &str) -> Option<&Person> {
+        self.people.get(&email.to_lowercase())
+    }
+
+    /// Record what the tracker said about some emails.
+    fn record(&mut self, checks: &[EmailCheck]) {
+        for (email, status) in checks {
+            self.people
+                .insert(email.to_lowercase(), Person::Checked(status.clone()));
+        }
+    }
+
     /// The update the form describes.
     ///
     /// # Errors
@@ -406,22 +476,12 @@ impl UpdateDialog {
             .filter(|p| self.base.priority.as_deref() != Some(p));
         update.severity = pick(&SEVERITIES, self.severity)
             .filter(|s| self.base.severity.as_deref() != Some(s));
-        let one = |input: &TextInput, now: Option<&str>| {
-            let text = input.text().trim();
-            (!text.is_empty() && now != Some(text)).then(|| text.to_owned())
-        };
-        update.assignee = one(&self.assignee, self.base.assignee.as_deref());
-        update.qa_contact = one(&self.qa_contact, None);
+        update.assignee = self.written_emails(Field::Assignee).pop();
+        update.qa_contact = self.written_emails(Field::QaContact).pop();
         (update.cc_add, update.cc_remove) =
             changes(&self.base.cc, &people(&self.cc));
-        let asked: Vec<String> = self
-            .base
-            .needinfo
-            .iter()
-            .map(|n| n.requestee.clone())
-            .collect();
         (update.needinfo_set, update.needinfo_clear) =
-            changes(&asked, &people(&self.needinfo));
+            changes(&self.asked(), &people(&self.needinfo));
 
         let text = self.comment.text().trim();
         if !text.is_empty() {
@@ -603,12 +663,73 @@ pub fn on_emails_checked(model: &mut Model, event: Event) {
         return;
     }
     match result {
-        Ok(checks) => dialog.stage = Stage::Confirm(checks),
+        Ok(checks) => {
+            dialog.record(&checks);
+            dialog.stage = Stage::Confirm(checks);
+        }
         Err(e) => {
             dialog.stage = Stage::Editing;
             dialog.error = Some(e.to_string());
         }
     }
+}
+
+/// A field's emails were checked: show the answer next to the field.
+pub fn on_people_checked(model: &mut Model, event: Event) {
+    let Event::PeopleChecked { id, result } = event else {
+        return;
+    };
+    let Some(dialog) = model.update_dialog.as_mut() else {
+        return;
+    };
+    let Some(at) = dialog.pending.iter().position(|(p, _)| *p == id) else {
+        return;
+    };
+    let (_, asked) = dialog.pending.remove(at);
+    let checks: Vec<EmailCheck> = match result {
+        Ok(checks) => checks,
+        Err(e) => asked
+            .into_iter()
+            .map(|email| (email, EmailStatus::Unverified(e.clone())))
+            .collect(),
+    };
+    dialog.record(&checks);
+}
+
+/// Whether a field holds people, whose emails are checked when the focus
+/// leaves it.
+const fn holds_people(field: Field) -> bool {
+    matches!(
+        field,
+        Field::Assignee | Field::QaContact | Field::Cc | Field::Needinfo
+    )
+}
+
+/// Ask the tracker about the emails `field` writes that it was not asked
+/// about yet.
+fn check_field(
+    model: &mut Model,
+    dialog: &mut UpdateDialog,
+    field: Field,
+) -> Option<Command> {
+    let emails: Vec<String> = dialog
+        .written_emails(field)
+        .into_iter()
+        .filter(|e| e.contains('@') && dialog.person(e).is_none())
+        .collect();
+    if emails.is_empty() {
+        return None;
+    }
+    for email in &emails {
+        dialog.people.insert(email.to_lowercase(), Person::Checking);
+    }
+    let id = model.next_request_id();
+    dialog.pending.push((id, emails.clone()));
+    Some(Command::CheckPeople {
+        id,
+        bug_id: dialog.base.id.clone(),
+        emails,
+    })
 }
 
 /// The write ended.
@@ -637,6 +758,7 @@ pub fn on_submitted(model: &mut Model, event: Event) {
         }
         Ok(UpdateOutcome::Collision(c)) => dialog.stage = Stage::Collision(c),
         Ok(UpdateOutcome::BadEmails(checks)) => {
+            dialog.record(&checks);
             dialog.stage = Stage::Confirm(checks);
         }
         Err(e) => {
@@ -686,6 +808,23 @@ fn close(model: &mut Model, dialog: &UpdateDialog) -> Vec<Command> {
 }
 
 fn editing(
+    model: &mut Model,
+    dialog: &mut UpdateDialog,
+    key: KeyEvent,
+) -> (Vec<Command>, bool) {
+    let before = dialog.field;
+    let (mut commands, keep) = editing_key(model, dialog, key);
+    if keep
+        && dialog.stage == Stage::Editing
+        && dialog.field != before
+        && holds_people(before)
+    {
+        commands.extend(check_field(model, dialog, before));
+    }
+    (commands, keep)
+}
+
+fn editing_key(
     model: &mut Model,
     dialog: &mut UpdateDialog,
     key: KeyEvent,

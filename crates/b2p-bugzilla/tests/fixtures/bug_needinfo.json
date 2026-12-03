@@ -1,0 +1,41 @@
+{
+  "bugs": [
+    {
+      "id": 1000002,
+      "alias": [],
+      "summary": "curl: two people asked about the HTTP/2 crash",
+      "status": "NEEDINFO",
+      "resolution": "",
+      "is_open": true,
+      "priority": "P3 - Medium",
+      "severity": "Normal",
+      "product": "SUSE Linux Enterprise Server 15 SP6",
+      "component": "Network",
+      "assigned_to": "alice@example.com",
+      "qa_contact": "qa@example.com",
+      "creator": "bob@example.com",
+      "cc": ["carol@example.org"],
+      "creation_time": "2024-03-01T09:00:00Z",
+      "last_change_time": "2024-03-05T09:00:00Z",
+      "flags": [
+        {
+          "id": 501,
+          "name": "needinfo",
+          "status": "?",
+          "setter": "bob@example.com",
+          "requestee": "alice@example.com",
+          "creation_date": "2024-03-05T08:00:00Z"
+        },
+        {
+          "id": 502,
+          "name": "needinfo",
+          "status": "?",
+          "setter": "bob@example.com",
+          "requestee": "carol@example.org",
+          "creation_date": "2024-03-05T09:00:00Z"
+        }
+      ]
+    }
+  ],
+  "faults": []
+}

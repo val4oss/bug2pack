@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use b2p_domain::{
-    ActivityEntry, Bug, BugId, Comment, Cve, NeedinfoRequest, Openness, Status,
+    ActivityEntry, Bug, BugId, Comment, Cve, NeedinfoRequest, Openness,
+    QA_CONTACT, Status,
 };
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -113,6 +114,11 @@ pub fn map_bug(dto: BugDto) -> Bug {
         && !component.is_empty()
     {
         extra.insert("component".into(), component);
+    }
+    if let Some(qa_contact) = dto.qa_contact
+        && !qa_contact.is_empty()
+    {
+        extra.insert(QA_CONTACT.into(), qa_contact);
     }
 
     Bug {

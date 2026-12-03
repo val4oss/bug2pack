@@ -58,6 +58,9 @@ pub struct BugDto {
     /// Login email of the assignee.
     #[serde(default)]
     pub assigned_to: Option<String>,
+    /// Login email of the QA contact.
+    #[serde(default)]
+    pub qa_contact: Option<String>,
     /// Login email of the reporter / creator.
     #[serde(default)]
     pub creator: Option<String>,
@@ -84,6 +87,9 @@ pub struct BugDto {
 /// A flag on a Bug or attachment.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct FlagDto {
+    /// Flag identifier, needed to change one flag among several.
+    #[serde(default)]
+    pub id: Option<u64>,
     /// Flag name, e.g. "needinfo".
     pub name: String,
     /// Flag status: "?" (requested), "+" (granted), "-" (denied).
@@ -227,12 +233,20 @@ pub struct CcUpdateDto {
 }
 
 /// Setting or clearing a flag (e.g. needinfo).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Bugzilla updates the only flag of a name when no `id` is given, so a
+/// new request carries `new: true` and a cleared one carries its `id`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagUpdateDto {
-    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requestee: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new: Option<bool>,
 }
 
 /// Comment inside a PUT /bug/{id} request.

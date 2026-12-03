@@ -29,4 +29,6 @@ pub use rule::{Candidate, Rule, RuleError};
 pub use search::{RecentSearch, SavedSearch, SearchQuery};
 pub use status::{Openness, Status, StatusFilter};
 pub use thread::{Thread, ThreadEntry, build_threads};
-pub use update::{BugUpdate, NewComment, UpdateError, strip_reply_markers};
+pub use update::{
+    BugUpdate, NewComment, QA_CONTACT, UpdateError, strip_reply_markers,
+};

@@ -1656,6 +1656,10 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             crate::edit::on_emails_checked(model, event);
             Vec::new()
         }
+        event @ Event::PeopleChecked { .. } => {
+            crate::edit::on_people_checked(model, event);
+            Vec::new()
+        }
         event @ Event::UpdateSubmitted { .. } => {
             crate::edit::on_submitted(model, event);
             Vec::new()

@@ -317,10 +317,14 @@ The same summary and confirmation follow.
 
 1. `Ctrl-S` (or `Enter` outside the Comment) checks the form. A Status of
    `RESOLVED` without a Resolution is refused here, before any request.
-2. Every email you add (assignee, QA contact, CC, needinfo) is first looked
-   up on the Bug Tracker. Removals are not checked.
-3. A summary lists every change and what the lookup found. `Enter` or `y`
-   writes it; `Esc` goes back to the form. Nothing is sent before this.
+2. Every email you add (assignee, QA contact, CC, needinfo) is looked up on
+   the Bug Tracker: when you leave its field, and again here. The answer
+   shows below the field: `… checking`, `✓ known`, `✗ not known` or
+   `? not checked` with the reason. Logins match whatever their case.
+   Removals are not checked.
+3. A summary lists every change as `field: old → new`, and what the lookup
+   found. `Enter` or `y` writes it; `Esc` goes back to the form. Nothing is
+   sent before this.
 
 ### When a check fails
 
@@ -331,7 +335,7 @@ The same summary and confirmation follow.
   changes are shown and you choose `F` force, `r` rework on the current Bug,
   or `Esc` cancel.
 - **Force** (`F`) never writes by itself: it asks a second question, and only
-  a capital `Y` writes, going past the warnings shown.
+  `y` or `Y` writes, going past the warnings shown; `Enter` does not.
 
 ### Drafts
 

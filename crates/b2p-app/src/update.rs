@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use b2p_domain::{ActivityEntry, Bug, BugUpdate, Comment};
+use b2p_domain::{ActivityEntry, Bug, BugId, BugUpdate, Comment};
 
 use crate::{AppError, TrackerRegistry};
 
@@ -103,15 +103,34 @@ impl UpdateBug {
         update: &BugUpdate,
     ) -> Result<Vec<EmailCheck>, AppError> {
         validate(update)?;
-        let tracker = self.registry.get(update.bug.tracker())?;
+        let emails: Vec<String> = update
+            .emails_to_check()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        self.check_people(&update.bug, &emails).await
+    }
+
+    /// Ask the Bug Tracker of `bug` about each of `emails`, as the
+    /// Maintainer types them, before any update is complete.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::NoTracker`] when no Bug Tracker handles the Bug.
+    pub async fn check_people(
+        &self,
+        bug: &BugId,
+        emails: &[String],
+    ) -> Result<Vec<EmailCheck>, AppError> {
+        let tracker = self.registry.get(bug.tracker())?;
         let mut checks = Vec::new();
-        for email in update.emails_to_check() {
+        for email in emails {
             let status = match tracker.find_user(email).await {
                 Ok(true) => EmailStatus::Known,
                 Ok(false) => EmailStatus::Unknown,
                 Err(e) => EmailStatus::Unverified(e),
             };
-            checks.push((email.to_owned(), status));
+            checks.push((email.clone(), status));
         }
         Ok(checks)
     }

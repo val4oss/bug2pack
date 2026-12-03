@@ -487,7 +487,7 @@ fn a_comment_goes_through_the_summary_before_it_is_sent() {
     };
     assert_eq!(*approval, Approval::confirmed());
     assert_eq!(update.comment.as_ref().unwrap().text, "hello");
-    assert_eq!(update.summary(), ["public comment (5 characters)"]);
+    assert_eq!(update.summary(&bug()), ["public comment (5 characters)"]);
 }
 
 #[test]
@@ -614,5 +614,123 @@ fn people_are_split_on_commas_spaces_and_semicolons() {
     assert_eq!(
         dialog(&model).build().unwrap().cc_add,
         ["a@example.com", "b@example.com", "c@example.com"]
+    );
+}
+
+/// A model with the focus on the assignee, `email` typed in it.
+fn typed_assignee(email: &str) -> Model {
+    let mut model = Model::new();
+    open(&mut model, bug(), Field::Assignee);
+    type_text(&mut model, email);
+    model
+}
+
+fn people_check(commands: &[Command]) -> (RequestId, Vec<String>) {
+    let check = commands.iter().find_map(|c| match c {
+        Command::CheckPeople { id, emails, .. } => Some((*id, emails.clone())),
+        _ => None,
+    });
+    check.unwrap_or_else(|| panic!("no people check: {commands:?}"))
+}
+
+#[test]
+fn leaving_a_person_field_checks_its_emails_and_shows_checking() {
+    let mut model = typed_assignee("dave@example.com");
+    let commands = on_key(&mut model, press(KeyCode::Tab));
+    let (_, emails) = people_check(&commands);
+    assert_eq!(emails, ["dave@example.com"]);
+    assert_eq!(
+        dialog(&model).person("dave@example.com"),
+        Some(&Person::Checking)
+    );
+
+    // Coming back and leaving again does not ask twice.
+    on_key(&mut model, press(KeyCode::BackTab));
+    let again = on_key(&mut model, press(KeyCode::Tab));
+    assert!(
+        !again
+            .iter()
+            .any(|c| matches!(c, Command::CheckPeople { .. })),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn the_answer_is_shown_next_to_the_field() {
+    for (status, shown) in [
+        (EmailStatus::Known, "✓ dave@example.com known"),
+        (EmailStatus::Unknown, "✗ dave@example.com not known"),
+        (
+            EmailStatus::Unverified(b2p_app::AppError::NotFound("x".into())),
+            "? dave@example.com not checked",
+        ),
+    ] {
+        let mut model = typed_assignee("dave@example.com");
+        let commands = on_key(&mut model, press(KeyCode::Tab));
+        let (id, _) = people_check(&commands);
+        on_people_checked(
+            &mut model,
+            Event::PeopleChecked {
+                id,
+                result: Ok(vec![("dave@example.com".into(), status.clone())]),
+            },
+        );
+        let screen = crate::testing::render(90, 34, |frame| {
+            crate::view::view(&model, frame);
+        });
+        let line = screen
+            .lines()
+            .find(|l| l.contains(shown))
+            .unwrap_or_else(|| panic!("`{shown}` not shown:\n{screen}"));
+        assert!(!line.contains("Assignee"), "below the field: {line}");
+    }
+}
+
+#[test]
+fn a_failed_check_marks_every_asked_email_unverified() {
+    let mut model = Model::new();
+    open(&mut model, bug(), Field::Cc);
+    type_text(&mut model, " dave@example.com erin@example.org");
+    let commands = on_key(&mut model, press(KeyCode::Tab));
+    let (id, emails) = people_check(&commands);
+    assert_eq!(emails, ["dave@example.com", "erin@example.org"]);
+    on_people_checked(
+        &mut model,
+        Event::PeopleChecked {
+            id,
+            result: Err(b2p_app::AppError::Unauthorised("hidden".into())),
+        },
+    );
+    for email in &emails {
+        assert!(
+            matches!(
+                dialog(&model).person(email),
+                Some(Person::Checked(EmailStatus::Unverified(_)))
+            ),
+            "{email}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_to_an_unknown_check_is_ignored() {
+    let mut model = typed_assignee("dave@example.com");
+    on_people_checked(
+        &mut model,
+        Event::PeopleChecked {
+            id: RequestId(9999),
+            result: Ok(vec![("dave@example.com".into(), EmailStatus::Known)]),
+        },
+    );
+    assert_eq!(dialog(&model).person("dave@example.com"), None);
+}
+
+#[test]
+fn the_submit_check_is_shown_next_to_the_fields_too() {
+    let (mut model, id) = checking("who@example.com");
+    checked(&mut model, id, EmailStatus::Unknown);
+    assert_eq!(
+        dialog(&model).person("WHO@example.com"),
+        Some(&Person::Checked(EmailStatus::Unknown))
     );
 }

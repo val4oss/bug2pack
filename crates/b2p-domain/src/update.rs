@@ -3,10 +3,17 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{BugId, Comment};
+use crate::{Bug, BugId, Comment};
 
 /// The Status that needs a Resolution.
 const RESOLVED: &str = "RESOLVED";
+
+/// The key of [`Bug::extra`] holding the QA contact, for the trackers that
+/// have one. [`BugUpdate::qa_contact`] changes it.
+pub const QA_CONTACT: &str = "qa_contact";
+
+/// How an unset value is shown in a summary.
+const NONE: &str = "(none)";
 
 /// A Comment to post on a Bug.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,20 +227,28 @@ impl BugUpdate {
     }
 
     /// One line per change, for the confirmation shown before a write.
+    /// Fields read `name: old → new`, with their value in `base`, the Bug
+    /// as it was when editing started.
     #[must_use]
-    pub fn summary(&self) -> Vec<String> {
+    pub fn summary(&self, base: &Bug) -> Vec<String> {
         let mut lines = Vec::new();
-        let mut field = |name: &str, value: &Option<String>| {
-            if let Some(v) = value {
-                lines.push(format!("{name} → {v}"));
-            }
-        };
-        field("status", &self.status);
-        field("resolution", &self.resolution);
-        field("assignee", &self.assignee);
-        field("qa_contact", &self.qa_contact);
-        field("priority", &self.priority);
-        field("severity", &self.severity);
+        let mut field =
+            |name: &str, old: Option<&str>, value: &Option<String>| {
+                if let Some(v) = value {
+                    let old = old.filter(|o| !o.is_empty()).unwrap_or(NONE);
+                    lines.push(format!("{name}: {old} → {v}"));
+                }
+            };
+        field("status", Some(base.status.native()), &self.status);
+        field("resolution", base.resolution.as_deref(), &self.resolution);
+        field("assignee", base.assignee.as_deref(), &self.assignee);
+        field(
+            "qa_contact",
+            base.extra.get(QA_CONTACT).map(String::as_str),
+            &self.qa_contact,
+        );
+        field("priority", base.priority.as_deref(), &self.priority);
+        field("severity", base.severity.as_deref(), &self.severity);
         let mut list = |label: &str, people: &[String]| {
             if !people.is_empty() {
                 lines.push(format!("{label}: {}", people.join(", ")));
@@ -402,17 +417,29 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_lists_every_change() {
+    fn the_summary_lists_every_change_from_its_old_value() {
+        let mut base = Bug::new(
+            BugId::Bugzilla(1),
+            "s",
+            crate::Status::new("IN_PROGRESS", crate::Openness::Open),
+        );
+        base.priority = Some("P3 - Medium".into());
+        base.extra
+            .insert(QA_CONTACT.into(), "qa@example.com".into());
         let mut u = update();
         u.status = Some("RESOLVED".into());
         u.resolution = Some("FIXED".into());
+        u.qa_contact = Some("qa2@example.com".into());
+        u.priority = Some("P1 - Urgent".into());
         u.cc_add = vec!["a@example.com".into()];
         u.comment = Some(NewComment::new("done"));
         assert_eq!(
-            u.summary(),
+            u.summary(&base),
             [
-                "status → RESOLVED",
-                "resolution → FIXED",
+                "status: IN_PROGRESS → RESOLVED",
+                "resolution: (none) → FIXED",
+                "qa_contact: qa@example.com → qa2@example.com",
+                "priority: P3 - Medium → P1 - Urgent",
                 "add to CC: a@example.com",
                 "public comment (4 characters)",
             ]

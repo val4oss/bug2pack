@@ -1,6 +1,7 @@
 //! The update dialog: the form, the summary, and the warnings.
 
 use b2p_app::EmailStatus;
+use b2p_app::domain::QA_CONTACT;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -10,7 +11,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use super::PRIMARY;
 use super::dialog::{centered, wrap_error_lines};
 use crate::edit::{
-    Back, Field, Mode, ReplyPicker, Stage, UpdateDialog, problems,
+    Back, Field, Mode, Person, ReplyPicker, Stage, UpdateDialog, problems,
 };
 use crate::model::Model;
 
@@ -47,6 +48,9 @@ fn current(dialog: &UpdateDialog, field: Field) -> String {
         Field::Priority => bug.priority.clone().unwrap_or_default(),
         Field::Severity => bug.severity.clone().unwrap_or_default(),
         Field::Assignee => bug.assignee.clone().unwrap_or_default(),
+        Field::QaContact => {
+            bug.extra.get(QA_CONTACT).cloned().unwrap_or_default()
+        }
         _ => String::new(),
     }
 }
@@ -272,6 +276,9 @@ fn form(
                 spans.extend(input.spans(focused));
             }
             lines.push(Line::from(spans));
+            if let Some(line) = checked(dialog, field) {
+                lines.push(line);
+            }
         }
     }
     (
@@ -290,7 +297,7 @@ fn focus(focused: bool) -> Style {
 
 fn placeholder(dialog: &UpdateDialog, field: Field) -> String {
     match field {
-        Field::Assignee => current(dialog, field)
+        Field::Assignee | Field::QaContact => current(dialog, field)
             .is_empty()
             .then(String::new)
             .unwrap_or_else(|| {
@@ -299,6 +306,36 @@ fn placeholder(dialog: &UpdateDialog, field: Field) -> String {
         Field::Cc | Field::Needinfo => "(nobody)".to_owned(),
         _ => String::new(),
     }
+}
+
+/// What the Bug Tracker said about the emails a field writes, on the line
+/// below it: `✓ known`, `✗ not known`, `… checking`, `? not checked`.
+fn checked(dialog: &UpdateDialog, field: Field) -> Option<Line<'static>> {
+    let mut spans = vec![Span::raw(" ".repeat(usize::from(LABEL)))];
+    for email in dialog.written_emails(field) {
+        let Some(person) = dialog.person(&email) else {
+            continue;
+        };
+        let (mark, style, text) = match person {
+            Person::Checking => ("…", dim(), "checking".to_owned()),
+            Person::Checked(EmailStatus::Known) => {
+                ("✓", Style::new().fg(PRIMARY), "known".to_owned())
+            }
+            Person::Checked(EmailStatus::Unknown) => {
+                ("✗", Style::new().fg(Color::Red), "not known".to_owned())
+            }
+            Person::Checked(EmailStatus::Unverified(e)) => (
+                "?",
+                Style::new().fg(Color::Yellow),
+                format!("not checked: {e}"),
+            ),
+        };
+        if spans.len() > 1 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::styled(format!("{mark} {email} {text}"), style));
+    }
+    (spans.len() > 1).then(|| Line::from(spans))
 }
 
 /// The summary of what will be written, and what the emails check says.
@@ -318,7 +355,7 @@ fn summary(
         Ok(update) => {
             lines.extend(
                 update
-                    .summary()
+                    .summary(&dialog.base)
                     .into_iter()
                     .map(|l| Line::from(vec![Span::raw("  • "), Span::raw(l)])),
             );
@@ -379,7 +416,7 @@ fn force(
     if let Ok(update) = dialog.build() {
         lines.extend(
             update
-                .summary()
+                .summary(&dialog.base)
                 .into_iter()
                 .map(|l| Line::raw(format!("  • {l}"))),
         );

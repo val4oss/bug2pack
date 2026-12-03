@@ -151,6 +151,16 @@ pub enum Command {
         /// The update.
         update: Box<BugUpdate>,
     },
+    /// Ask the Bug Tracker of a Bug whether some emails are known, while
+    /// the Maintainer fills a field holding people.
+    CheckPeople {
+        /// Request identifier.
+        id: RequestId,
+        /// The Bug being updated; its prefix names the Bug Tracker.
+        bug_id: BugId,
+        /// The emails to check.
+        emails: Vec<String>,
+    },
     /// Write an update the Maintainer has confirmed.
     SubmitUpdate {
         /// Request identifier.
@@ -394,6 +404,13 @@ pub enum Event {
         /// What the Bug Tracker says about each email.
         result: Result<Vec<EmailCheck>, AppError>,
     },
+    /// A [`Command::CheckPeople`] finished.
+    PeopleChecked {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// What the Bug Tracker says about each email.
+        result: Result<Vec<EmailCheck>, AppError>,
+    },
     /// A [`Command::SubmitUpdate`] finished.
     UpdateSubmitted {
         /// Request identifier of the command.
@@ -623,6 +640,10 @@ impl App {
             Command::CheckEmails { id, update } => {
                 let result = self.update.check_emails(&update).await;
                 Event::EmailsChecked { id, result }
+            }
+            Command::CheckPeople { id, bug_id, emails } => {
+                let result = self.update.check_people(&bug_id, &emails).await;
+                Event::PeopleChecked { id, result }
             }
             Command::SubmitUpdate {
                 id,

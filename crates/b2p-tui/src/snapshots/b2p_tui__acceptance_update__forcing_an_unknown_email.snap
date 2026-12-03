@@ -1,6 +1,5 @@
 ---
 source: crates/b2p-tui/src/acceptance_update.rs
-assertion_line: 139
 expression: screen(&model)
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
@@ -12,7 +11,7 @@ expression: screen(&model)
 "│Priority  │  • ghost@nowhere.example is not known to the Bug Tracker                   │          │"
 "│Severity  │                                                                            │          │"
 "│Assignee  │and write on the Bug Tracker:                                               │          │"
-"│Reporter  │  • assignee → ghost@nowhere.example                                        │          │"
+"│Reporter  │  • assignee: alice@example.com → ghost@nowhere.example                     │          │"
 "│Created   │                                                                            │          │"
 "│Updated   │                                                                            │          │"
 "│Component │                                                                            │          │"
