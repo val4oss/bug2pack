@@ -1,13 +1,13 @@
 ---
 source: crates/b2p-tui/src/view/details.rs
-assertion_line: 622
+assertion_line: 639
 expression: shown
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
 "╭ Bug bsc#1000029 ─────────────────────────────────────────────────────────────────────────────────╮"
 "│Unavailable: showing the last known data                                                          │"
 "│                                                                                                  │"
-"│bsc#1000029                                                                                       │"
+"│https://bugzilla.suse.com/show_bug.cgi?id=1000029                                                 │"
 "│curl: --retry-all-errors ignores the maximum time                                                 │"
 "│                                                                                                  │"
 "│Status     RESOLVED (closed)                                                                      │"

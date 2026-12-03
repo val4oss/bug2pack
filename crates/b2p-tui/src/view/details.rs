@@ -113,7 +113,7 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         );
         details_content.push(Line::default());
     }
-    details_content.push(Line::from(id.to_string()).fg(PRIMARY).bold());
+    details_content.push(Line::from(id.url()).fg(PRIMARY).bold());
     for row in wrap(&one_line(&bug.summary), inner_width) {
         details_content.push(Line::from(row).bold());
     }

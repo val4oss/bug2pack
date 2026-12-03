@@ -115,6 +115,26 @@ impl BugId {
         }
     }
 
+    /// The web URL to view this Bug in a browser.
+    #[must_use]
+    pub fn url(&self) -> String {
+        match self {
+            Self::Bugzilla(n) => {
+                format!("https://bugzilla.suse.com/show_bug.cgi?id={n}")
+            }
+            Self::Jira { project, number } => {
+                format!("https://jira.suse.com/browse/{project}-{number}")
+            }
+            Self::GitHub {
+                owner,
+                repo,
+                number,
+            } => {
+                format!("https://github.com/{owner}/{repo}/issues/{number}")
+            }
+        }
+    }
+
     /// Parse a Bug ID, accepting a bare number as a Bug of `default`.
     ///
     /// # Errors
@@ -272,6 +292,31 @@ mod tests {
     #[test]
     fn surrounding_spaces_are_ignored() {
         assert_eq!(canon("  bsc#42 "), "bsc#42");
+    }
+
+    #[test]
+    fn bug_urls_match_trackers() {
+        assert_eq!(
+            BugId::Bugzilla(1_000_001).url(),
+            "https://bugzilla.suse.com/show_bug.cgi?id=1000001"
+        );
+        assert_eq!(
+            BugId::Jira {
+                project: "PED".into(),
+                number: 123
+            }
+            .url(),
+            "https://jira.suse.com/browse/PED-123"
+        );
+        assert_eq!(
+            BugId::GitHub {
+                owner: "val4oss".into(),
+                repo: "bug2pack".into(),
+                number: 12
+            }
+            .url(),
+            "https://github.com/val4oss/bug2pack/issues/12"
+        );
     }
 
     #[test]
