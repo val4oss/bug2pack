@@ -40,6 +40,10 @@ fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
+fn ctrl_enter() -> KeyEvent {
+    KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)
+}
+
 fn type_text(model: &mut Model, text: &str) {
     for c in text.chars() {
         on_key(model, press(KeyCode::Char(c)));
@@ -167,6 +171,22 @@ fn without_emails_the_summary_comes_first_and_nothing_is_sent() {
 }
 
 #[test]
+fn ctrl_enter_submits_from_comment_field() {
+    let mut model = Model::new();
+    open_comment(&mut model, bug(), None);
+    assert_eq!(dialog(&model).field, Field::Comment);
+    type_text(&mut model, "a useful comment");
+    // Plain Enter in comment inserts newline instead of submitting.
+    on_key(&mut model, press(KeyCode::Enter));
+    assert_eq!(dialog(&model).stage, Stage::Editing);
+
+    // Ctrl-Enter submits the form just like Ctrl-S.
+    let commands = on_key(&mut model, ctrl_enter());
+    assert!(commands.is_empty());
+    assert_eq!(dialog(&model).stage, Stage::Confirm(Vec::new()));
+}
+
+#[test]
 fn a_confirmed_update_is_sent_once_the_maintainer_says_yes() {
     let mut model = ready();
     on_key(&mut model, ctrl('s'));
@@ -236,11 +256,20 @@ fn an_unverified_email_is_not_a_silent_pass() {
 fn forcing_takes_a_second_explicit_answer() {
     let (mut model, id) = checking("who@example.com");
     checked(&mut model, id, EmailStatus::Unknown);
-    assert!(on_key(&mut model, press(KeyCode::Char('F'))).is_empty());
+    assert!(on_key(&mut model, press(KeyCode::Char('f'))).is_empty());
     assert!(matches!(dialog(&model).stage, Stage::ForceConfirm { .. }));
-    // Neither Enter nor a small y forces anything.
+    // Enter does not force anything.
     assert!(on_key(&mut model, press(KeyCode::Enter)).is_empty());
-    assert!(on_key(&mut model, press(KeyCode::Char('y'))).is_empty());
+    let commands = on_key(&mut model, press(KeyCode::Char('y')));
+    let [Command::SubmitUpdate { approval, .. }] = commands.as_slice() else {
+        panic!("expected the forced write: {commands:?}");
+    };
+    assert!(approval.is_forced());
+
+    // Capital letters also work.
+    let (mut model, id) = checking("who@example.com");
+    checked(&mut model, id, EmailStatus::Unknown);
+    assert!(on_key(&mut model, press(KeyCode::Char('F'))).is_empty());
     let commands = on_key(&mut model, press(KeyCode::Char('Y')));
     let [Command::SubmitUpdate { approval, .. }] = commands.as_slice() else {
         panic!("expected the forced write: {commands:?}");
@@ -281,7 +310,7 @@ fn a_collision_can_be_forced_reworked_or_cancelled() {
         result: Ok(UpdateOutcome::Collision(collision.clone())),
     };
 
-    // Forced: needs the second answer.
+    // Forced: needs the second answer, accepting both lowercase and uppercase.
     let (mut model, id) = submitting();
     let mut event = outcome();
     if let Event::UpdateSubmitted { id: i, .. } = &mut event {
@@ -289,6 +318,19 @@ fn a_collision_can_be_forced_reworked_or_cancelled() {
     }
     on_submitted(&mut model, event);
     assert!(matches!(dialog(&model).stage, Stage::Collision(_)));
+    assert!(on_key(&mut model, press(KeyCode::Char('f'))).is_empty());
+    let commands = on_key(&mut model, press(KeyCode::Char('y')));
+    assert!(matches!(
+        commands.as_slice(),
+        [Command::SubmitUpdate { approval, .. }] if approval.is_forced()
+    ));
+
+    let (mut model, id) = submitting();
+    let mut event = outcome();
+    if let Event::UpdateSubmitted { id: i, .. } = &mut event {
+        *i = id;
+    }
+    on_submitted(&mut model, event);
     assert!(on_key(&mut model, press(KeyCode::Char('F'))).is_empty());
     let commands = on_key(&mut model, press(KeyCode::Char('Y')));
     assert!(matches!(

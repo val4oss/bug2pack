@@ -6,7 +6,7 @@
 //! tracker does not know, a Bug that changed since editing started) stops at
 //! a warning; going on needs a second, explicit *force* confirmation.
 
-use b2p_app::domain::{Bug, BugUpdate, NewComment};
+use b2p_app::domain::{Bug, BugUpdate, NewComment, strip_reply_markers};
 use b2p_app::{
     Approval, Collision, Command, EmailCheck, EmailStatus, Event, RequestId,
     UpdateOutcome,
@@ -268,9 +268,13 @@ impl UpdateDialog {
             self.needinfo.set_text(&needinfo);
         }
         if let Some(c) = &draft.comment {
-            self.comment.set_text(&c.text);
+            let body = strip_reply_markers(&c.text);
+            self.comment.set_text(body);
             self.private = Some(c.private);
             self.draft_reply = c.replies_to;
+            if self.reply.is_none() {
+                self.reply = c.replies_to;
+            }
         }
     }
 
@@ -696,7 +700,9 @@ fn editing(
             let bug_id = dialog.base.id.clone();
             return (vec![Command::DiscardDraft { id, bug_id }], false);
         }
-        KeyCode::Char('s') if ctrl => return (submit(model, dialog), true),
+        KeyCode::Char('s') | KeyCode::Enter if ctrl => {
+            return (submit(model, dialog), true);
+        }
         KeyCode::Char('p') if ctrl || dialog.input(dialog.field).is_none() => {
             dialog.private = Some(!dialog.is_private());
             return (Vec::new(), true);
@@ -831,7 +837,7 @@ fn confirm(
         KeyCode::Char('y' | 'Y') | KeyCode::Enter if all_known(checks) => {
             (send(model, dialog, Approval::confirmed()), true)
         }
-        KeyCode::Char('F') if !all_known(checks) => {
+        KeyCode::Char('f' | 'F') if !all_known(checks) => {
             dialog.stage = Stage::ForceConfirm {
                 reasons: problems(checks),
                 back: Back::Confirm(checks.to_vec()),
@@ -858,7 +864,9 @@ fn force_confirm(
     key: KeyEvent,
 ) -> (Vec<Command>, bool) {
     match key.code {
-        KeyCode::Char('Y') => (send(model, dialog, Approval::forced()), true),
+        KeyCode::Char('y' | 'Y') => {
+            (send(model, dialog, Approval::forced()), true)
+        }
         KeyCode::Esc | KeyCode::Char('n') => {
             dialog.stage = match back {
                 Back::Confirm(checks) => Stage::Confirm(checks),
@@ -877,7 +885,7 @@ fn collision(
     key: KeyEvent,
 ) -> (Vec<Command>, bool) {
     match key.code {
-        KeyCode::Char('F') => {
+        KeyCode::Char('f' | 'F') => {
             dialog.stage = Stage::ForceConfirm {
                 reasons: vec![format!(
                     "{} changed since you started editing",

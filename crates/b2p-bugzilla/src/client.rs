@@ -9,7 +9,9 @@ use b2p_app::{AppError, BugTracker, SearchHit, TrackerQuery};
 use b2p_domain::{Bug, BugId, Role};
 
 use crate::dto::{
-    BugsResponse, CommentsResponse, ErrorResponse, HistoryResponse,
+    BugsResponse, CcUpdateDto, CommentUpdateDto, CommentsResponse,
+    ErrorResponse, FlagUpdateDto, HistoryResponse, PostCommentRequest,
+    UpdateBugRequest, UserResponse,
 };
 use crate::mapping::{map_bug, map_comments, map_history};
 
@@ -149,10 +151,11 @@ impl BugzillaAdapter {
     fn map_error_dto(&self, err: ErrorResponse, status: u16) -> AppError {
         let msg = err.message.unwrap_or_else(|| "unknown error".into());
         // Bugzilla error codes:
+        // 51: unknown user
         // 100/101: bug does not exist / invalid bug id
         // 102: access denied
         match err.code {
-            Some(100 | 101) => AppError::NotFound(msg),
+            Some(51 | 100 | 101) => AppError::NotFound(msg),
             Some(102) => AppError::Unauthorised(msg),
             _ if status == 401 || status == 403 => AppError::Unauthorised(msg),
             _ if status == 404 => AppError::NotFound(msg),
@@ -328,5 +331,116 @@ impl BugTracker for BugzillaAdapter {
         bug.comments = comments;
         bug.activity = activity;
         Ok(bug)
+    }
+
+    async fn update_bug(
+        &self,
+        update: &b2p_domain::BugUpdate,
+    ) -> Result<(), AppError> {
+        let num = match update.bug {
+            BugId::Bugzilla(n) => n,
+            _ => {
+                return Err(AppError::NotFound(format!(
+                    "{} only handles Bugzilla bugs",
+                    self.name
+                )));
+            }
+        };
+
+        let has_fields = update.status.is_some()
+            || update.resolution.is_some()
+            || update.priority.is_some()
+            || update.severity.is_some()
+            || update.assignee.is_some()
+            || update.qa_contact.is_some()
+            || !update.cc_add.is_empty()
+            || !update.cc_remove.is_empty()
+            || !update.needinfo_set.is_empty()
+            || !update.needinfo_clear.is_empty();
+
+        if has_fields {
+            let mut req_body = UpdateBugRequest {
+                status: update.status.clone(),
+                resolution: update.resolution.clone(),
+                priority: update.priority.clone(),
+                severity: update.severity.clone(),
+                assigned_to: update.assignee.clone(),
+                qa_contact: update.qa_contact.clone(),
+                ..Default::default()
+            };
+
+            if !update.cc_add.is_empty() || !update.cc_remove.is_empty() {
+                req_body.cc = Some(CcUpdateDto {
+                    add: update.cc_add.clone(),
+                    remove: update.cc_remove.clone(),
+                });
+            }
+
+            for email in &update.needinfo_set {
+                req_body.flags.push(FlagUpdateDto {
+                    name: "needinfo".into(),
+                    status: "?".into(),
+                    requestee: Some(email.clone()),
+                });
+            }
+            for email in &update.needinfo_clear {
+                req_body.flags.push(FlagUpdateDto {
+                    name: "needinfo".into(),
+                    status: "X".into(),
+                    requestee: Some(email.clone()),
+                });
+            }
+
+            if let Some(c) = &update.comment {
+                req_body.comment = Some(CommentUpdateDto {
+                    body: c.text.clone(),
+                    is_private: if c.private { Some(true) } else { None },
+                });
+            }
+
+            let req = self
+                .request(reqwest::Method::PUT, &format!("bug/{num}"))
+                .json(&req_body);
+            let _: serde_json::Value = self.send_and_parse(req).await?;
+        } else if let Some(c) = &update.comment {
+            let post_body = PostCommentRequest {
+                comment: c.text.clone(),
+                is_private: if c.private { Some(true) } else { None },
+            };
+            let req = self
+                .request(reqwest::Method::POST, &format!("bug/{num}/comment"))
+                .json(&post_body);
+            let _: serde_json::Value = self.send_and_parse(req).await?;
+        }
+
+        Ok(())
+    }
+
+    async fn find_user(&self, email: &str) -> Result<bool, AppError> {
+        let req = self
+            .request(reqwest::Method::GET, "user")
+            .query(&[("names", email)]);
+        let resp: Result<UserResponse, AppError> =
+            self.send_and_parse(req).await;
+        match resp {
+            Ok(user_resp) => {
+                let found = user_resp.users.iter().any(|u| {
+                    u.name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(email))
+                });
+                Ok(found)
+            }
+            Err(AppError::NotFound(_)) => Ok(false),
+            Err(e) => {
+                if let AppError::Unreachable { reason, .. } = &e
+                    && reason.to_ascii_lowercase().contains("does not match")
+                {
+                    Ok(false)
+                } else {
+                    Err(e)
+                }
+            }
+        }
     }
 }

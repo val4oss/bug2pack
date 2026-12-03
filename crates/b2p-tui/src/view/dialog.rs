@@ -1,7 +1,7 @@
 //! Overlays for Annotations: Tag, Package Link, Note, and Group dialogs.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
@@ -114,14 +114,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::from("Enter: toggle · Esc: close").dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
-
-        let cur_x = inner.x
-            + 5
-            + u16::try_from(tag_dlg.input.cursor_width()).unwrap_or(0);
-        let cur_y = inner.y + 2;
-        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
-            frame.set_cursor_position(Position::new(cur_x, cur_y));
-        }
     } else if let Some(pkg_dlg) = &model.package_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
         frame.render_widget(Clear, popup);
@@ -165,14 +157,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             Line::from("Enter: toggle · Esc: close").dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
-
-        let cur_x = inner.x
-            + 9
-            + u16::try_from(pkg_dlg.input.cursor_width()).unwrap_or(0);
-        let cur_y = inner.y + 2;
-        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
-            frame.set_cursor_position(Position::new(cur_x, cur_y));
-        }
     } else if let Some(note_dlg) = &model.note_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
         frame.render_widget(Clear, popup);
@@ -208,14 +192,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
                 .dim(),
         ];
         frame.render_widget(Paragraph::new(lines), inner);
-
-        let cur_x = inner.x
-            + 6
-            + u16::try_from(note_dlg.input.cursor_width()).unwrap_or(0);
-        let cur_y = inner.y + 2;
-        if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
-            frame.set_cursor_position(Position::new(cur_x, cur_y));
-        }
     } else if let Some(grp_dlg) = &model.group_dialog {
         let popup_width = 68.min(area.width.saturating_sub(2));
         let inner_width = usize::from(popup_width.saturating_sub(2));
@@ -343,28 +319,5 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         lines.push(Line::from(hint_text).dim());
 
         frame.render_widget(Paragraph::new(lines), inner);
-
-        if !grp_dlg.from_open && grp_dlg.field != GroupDialogField::From {
-            let (cur_x, cur_y) = match grp_dlg.field {
-                GroupDialogField::Name => (
-                    inner.x
-                        + 6
-                        + u16::try_from(grp_dlg.name.cursor_width())
-                            .unwrap_or(0),
-                    inner.y,
-                ),
-                GroupDialogField::Rule => (
-                    inner.x
-                        + 6
-                        + u16::try_from(grp_dlg.rule.cursor_width())
-                            .unwrap_or(0),
-                    inner.y + 2,
-                ),
-                GroupDialogField::From => (inner.x + 6, inner.y + 4),
-            };
-            if cur_x < inner.x + inner.width && cur_y < inner.y + inner.height {
-                frame.set_cursor_position(Position::new(cur_x, cur_y));
-            }
-        }
     }
 }

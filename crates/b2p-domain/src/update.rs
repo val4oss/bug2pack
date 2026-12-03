@@ -37,15 +37,39 @@ impl NewComment {
     /// public explicitly.
     #[must_use]
     pub fn reply(to: &Comment, text: &str) -> Self {
+        let clean = strip_reply_markers(text);
         Self {
             text: format!(
-                "(In reply to {} from comment #{})\n{text}",
+                "(In reply to {} from comment #{})\n{clean}",
                 to.author, to.number
             ),
             private: to.private,
             replies_to: Some(to.number),
         }
     }
+}
+
+/// Strip leading `(In reply to ... comment #N)` markers from comment text.
+#[must_use]
+pub fn strip_reply_markers(mut text: &str) -> &str {
+    loop {
+        let trimmed = text.trim_start();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("(in reply to ")
+            && let Some(close_idx) = trimmed.find(')')
+            && lower[..close_idx].contains("comment #")
+        {
+            let rest = &trimmed[close_idx + 1..];
+            if let Some(newline_idx) = rest.find('\n') {
+                text = &rest[newline_idx + 1..];
+                continue;
+            }
+            text = "";
+            break;
+        }
+        break;
+    }
+    text.trim_start_matches('\n')
 }
 
 /// Why a [`BugUpdate`] cannot be sent.
@@ -322,6 +346,59 @@ mod tests {
             ..comment
         };
         assert!(!NewComment::reply(&public, "x").private);
+    }
+
+    #[test]
+    fn reply_markers_are_never_duplicated() {
+        let comment = Comment {
+            number: 3,
+            author: "jane@example.com".into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: "secret".into(),
+            private: true,
+            replies_to: None,
+        };
+        let text_with_marker =
+            "(In reply to jane@example.com from comment #3)\nthanks";
+        let reply = NewComment::reply(&comment, text_with_marker);
+        assert_eq!(
+            reply.text,
+            "(In reply to jane@example.com from comment #3)\nthanks"
+        );
+
+        let double_marker = "(In reply to a from comment #1)\n\
+            (In reply to b from comment #2)\nthanks";
+        let reply2 = NewComment::reply(&comment, double_marker);
+        assert_eq!(
+            reply2.text,
+            "(In reply to jane@example.com from comment #3)\nthanks"
+        );
+    }
+
+    #[test]
+    fn strip_reply_markers_handles_various_formats() {
+        assert_eq!(strip_reply_markers("hello"), "hello");
+        assert_eq!(
+            strip_reply_markers(
+                "(In reply to user from comment #1)\nactual body"
+            ),
+            "actual body"
+        );
+        assert_eq!(
+            strip_reply_markers(
+                "(in reply to comment #5)\n\
+                 (In reply to x from comment #2)\nbody"
+            ),
+            "body"
+        );
+        assert_eq!(
+            strip_reply_markers("(In reply to user from comment #1)"),
+            ""
+        );
+        assert_eq!(
+            strip_reply_markers("(in reply to your question)\nstill here"),
+            "(in reply to your question)\nstill here"
+        );
     }
 
     #[test]

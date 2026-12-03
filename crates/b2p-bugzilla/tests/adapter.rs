@@ -5,7 +5,7 @@ mod support;
 use b2p_app::contract::{BugTrackerExpectations, check_bug_tracker};
 use b2p_app::{AppError, BugTracker, TrackerQuery};
 use b2p_bugzilla::BugzillaAdapter;
-use b2p_domain::{BugId, Role};
+use b2p_domain::{BugId, BugUpdate, NewComment, Role};
 use jiff::civil::Date;
 use support::{
     API_KEY, assert_key_sent, mock_server, mount_anonymous, mount_error,
@@ -379,4 +379,102 @@ async fn adapter_normalizes_trailing_slash_in_base_url() {
 
     assert_eq!(hits.len(), 1);
     assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn update_bug_posts_comment_when_only_comment_present() {
+    let server = mock_server().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/rest/bug/1000001/comment"))
+        .and(wiremock::matchers::header(
+            support::KEY_HEADER,
+            support::API_KEY,
+        ))
+        .and(wiremock::matchers::query_param(
+            support::KEY_PARAM,
+            support::API_KEY,
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "id": 42 })),
+        )
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let mut update = BugUpdate::new(BugId::Bugzilla(1_000_001));
+    update.comment = Some(NewComment::new("Looks good"));
+
+    adapter.update_bug(&update).await.expect("update succeeds");
+    assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn update_bug_puts_fields_and_comment() {
+    let server = mock_server().await;
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path("/rest/bug/1000001"))
+        .and(wiremock::matchers::header(
+            support::KEY_HEADER,
+            support::API_KEY,
+        ))
+        .and(wiremock::matchers::query_param(
+            support::KEY_PARAM,
+            support::API_KEY,
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "bugs": [] })),
+        )
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let mut update = BugUpdate::new(BugId::Bugzilla(1_000_001));
+    update.status = Some("RESOLVED".into());
+    update.resolution = Some("FIXED".into());
+    update.cc_add = vec!["bob@example.com".into()];
+    update.needinfo_set = vec!["carol@example.org".into()];
+    update.comment = Some(NewComment::new("resolved with fix"));
+
+    adapter.update_bug(&update).await.expect("update succeeds");
+    assert_key_sent(&server).await;
+}
+
+#[tokio::test]
+async fn find_user_detects_known_and_unknown_users() {
+    let server = mock_server().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/user"))
+        .and(wiremock::matchers::query_param(
+            "names",
+            "alice@example.com",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({
+                "users": [{ "id": 1, "name": "alice@example.com" }]
+            }),
+        ))
+        .mount(&server)
+        .await;
+
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/rest/user"))
+        .and(wiremock::matchers::query_param(
+            "names",
+            "ghost@example.com",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({
+                "error": true,
+                "code": 51,
+                "message": "The name ghost does not match any known user."
+            }),
+        ))
+        .mount(&server)
+        .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    assert!(adapter.find_user("alice@example.com").await.unwrap());
+    assert!(!adapter.find_user("ghost@example.com").await.unwrap());
 }

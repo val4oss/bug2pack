@@ -2,7 +2,7 @@
 
 use b2p_app::EmailStatus;
 use ratatui::Frame;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
@@ -125,11 +125,8 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
 
-    let mut cursor = None;
     let (mut lines, hint) = match &dialog.stage {
-        Stage::Editing | Stage::Checking(_) => {
-            form(dialog, inner.width, &mut cursor)
-        }
+        Stage::Editing | Stage::Checking(_) => form(dialog, inner.width),
         Stage::Confirm(checks) => {
             (summary(dialog, checks), confirm_hint(checks))
         }
@@ -168,13 +165,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         inner.height.min(1),
     );
     frame.render_widget(Paragraph::new(Span::styled(hint, dim())), hint_area);
-    if let Some((col, row)) = cursor {
-        let x = inner.x + col;
-        let y = inner.y + row;
-        if x < inner.right() && y < inner.y + body_height {
-            frame.set_cursor_position(Position::new(x, y));
-        }
-    }
 }
 
 fn confirm_hint(checks: &[b2p_app::EmailCheck]) -> &'static str {
@@ -185,11 +175,10 @@ fn confirm_hint(checks: &[b2p_app::EmailCheck]) -> &'static str {
     }
 }
 
-/// The form. `cursor` gets the (column, row) of the text cursor.
+/// The form.
 fn form(
     dialog: &UpdateDialog,
     width: u16,
-    cursor: &mut Option<(u16, u16)>,
 ) -> (Vec<Line<'static>>, &'static str) {
     let mut lines = vec![
         Line::styled(dialog.base.summary.clone(), dim()),
@@ -264,7 +253,7 @@ fn form(
                 COMMENT_LINES
             };
             let rows = dialog.comment.lines(focused);
-            let (line, col) = dialog.comment.cursor_line_col();
+            let (line, _) = dialog.comment.cursor_line_col();
             let first = line.saturating_sub(shown - 1);
             let row = lines.len();
             for l in rows.into_iter().skip(first).take(shown) {
@@ -275,24 +264,12 @@ fn form(
             for _ in lines.len() - row..shown {
                 lines.push(Line::default());
             }
-            if focused {
-                *cursor = Some((
-                    u16::try_from(2 + col).unwrap_or(u16::MAX),
-                    u16::try_from(row + line - first).unwrap_or(u16::MAX),
-                ));
-            }
         } else if let Some(input) = dialog.input(field) {
             let mut spans = vec![name];
             if input.is_empty() && !focused {
                 spans.push(Span::styled(placeholder(dialog, field), dim()));
             } else {
                 spans.extend(input.spans(focused));
-            }
-            if focused {
-                *cursor = Some((
-                    LABEL + u16::try_from(input.cursor_width()).unwrap_or(0),
-                    u16::try_from(lines.len()).unwrap_or(u16::MAX),
-                ));
             }
             lines.push(Line::from(spans));
         }

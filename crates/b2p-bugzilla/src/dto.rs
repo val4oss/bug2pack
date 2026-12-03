@@ -194,6 +194,81 @@ pub struct ErrorResponse {
     pub code: Option<i64>,
 }
 
+/// Request payload for PUT /bug/{id}.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateBugRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assigned_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qa_contact: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cc: Option<CcUpdateDto>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<FlagUpdateDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<CommentUpdateDto>,
+}
+
+/// CC additions and removals.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CcUpdateDto {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<String>,
+}
+
+/// Setting or clearing a flag (e.g. needinfo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagUpdateDto {
+    pub name: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requestee: Option<String>,
+}
+
+/// Comment inside a PUT /bug/{id} request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentUpdateDto {
+    pub body: String,
+    #[serde(rename = "is_private", skip_serializing_if = "Option::is_none")]
+    pub is_private: Option<bool>,
+}
+
+/// Request payload for POST /bug/{id}/comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostCommentRequest {
+    pub comment: String,
+    #[serde(rename = "is_private", skip_serializing_if = "Option::is_none")]
+    pub is_private: Option<bool>,
+}
+
+/// Response payload from GET /user?names={email}.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct UserResponse {
+    #[serde(default)]
+    pub users: Vec<UserDto>,
+}
+
+/// User returned by Bugzilla user query.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct UserDto {
+    #[serde(default)]
+    pub id: Option<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub real_name: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
