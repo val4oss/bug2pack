@@ -77,9 +77,9 @@ are read on a dedicated thread and forwarded over a channel. The terminal is
 restored on every exit, including a panic. Key bindings are a table of
 `Action`s (`Keymap`), so they can be remapped from the config.
 
-A tab bar on the first row names the three main screens: Search, Results
-and Groups. `1`/`2`/`3`, `Alt+1`/`2`/`3` or a mouse click switch between
-them. A blank row separates it from the screen. In the Groups view the
+A tab bar on the first row names the four main screens: Search, Results,
+Groups and Packages. `1` to `4`, `Alt+1` to `Alt+4` or a mouse click switch
+between them. A blank row separates it from the screen. In the Groups view the
 Maintainer adds (`a`), edits (`e`) and deletes (`d`) Groups in a dialog; the
 Rule is validated with its position when a connector is typed, when the
 field is left and on save, and the `From` field picks Saved Searches in a
@@ -130,7 +130,8 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 ### Storage
 
 - `$XDG_CONFIG_HOME/b2p/config.toml`: preferences, keymap, theme, tracker
-  settings, Saved Searches, Groups and Rules. Hand-edited, dotfile-friendly.
+  settings, Build Service instances and their Codestreams, Saved Searches,
+  Groups and Rules. Hand-edited, dotfile-friendly.
 - `$XDG_DATA_HOME/b2p/annotations.db`: Annotations (Tags, Notes, Package
   Links) and recent searches. **Precious**: migrated carefully, never
   auto-deleted.
@@ -352,6 +353,38 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   (`VUL-0: CVE-2024-1234: curl: ...`) and Changelog References suggest Package
   Links; the Maintainer accepts them with one key. Suggestions are never
   stored as Annotations until accepted.
+- Build Service instances and their Codestreams come from `config.toml`;
+  without any, OBS with `openSUSE:Factory` is used:
+
+  ```toml
+  [[build_service]]
+  name = "obs"                  # the Codestream instance
+  api = "https://api.opensuse.org"
+  codestreams = ["openSUSE:Factory", "openSUSE:Leap:16.0"]
+
+  [[build_service]]
+  name = "ibs"
+  api = "https://api.suse.de"
+  codestreams = ["SUSE:SLE-15-SP6:Update"]
+  ```
+
+- Details of the first version (Slice 7):
+  - Tab 4 lists the Packages that carry a Package Link, with the number of
+    Bugs linked to each; `Enter` opens one. A Package Link in the details
+    of a Bug opens the same view; `Esc` goes back where it came from.
+  - One section per Codestream: version, devel project, build status per
+    repository and architecture, open requests, then the last changelog
+    entries with their Changelog References highlighted. A Codestream
+    that cannot be read says why (`osc` missing, instance unreachable,
+    Package not in the Codestream); the others are still shown.
+  - Changelog References name Bugs: those with a Package Link to this
+    Package are marked linked, the others are suggestions.
+  - A suggestion is shown `suggested`; `L` on it adds the Package Link
+    (after which it is an ordinary Package Link). Nothing else creates one.
+  - The Bug details view lists, for each Package Link, the Codestreams
+    whose changelog references the Bug or one of its CVEs. A summary
+    `VUL-<n>: CVE-...: <package>: ...` suggests a Package Link to
+    `<package>` there, accepted with `L` too.
 
 ### Command Palette [FOR LATER]
 
@@ -493,8 +526,14 @@ setfield := tag | package | cve | needinfo
 - `BugTracker`: search, get Bug (with Comments, Activity), update fields,
   add Comment, set/clear Needinfo. One instance per prefix.
   `find_user(email)` tells whether an email is a known user of the tracker.
-- `BuildService`: Package versions per Codestream, changelog, build status,
-  open requests. One instance per Build Service (OBS, IBS).
+- `BuildService`: one instance per Build Service (OBS, IBS), with one call
+  per kind of data, so that each has its own cache TTL:
+  - `package_source(package, codestream)`: version, devel project and
+    changelog entries (TTL of Package versions and changelogs);
+  - `build_status(package, codestream)`: state per repository and
+    architecture (TTL of build status);
+  - `open_requests(package, codestream)`: requests not yet accepted or
+    revoked (TTL of build status).
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
   recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
@@ -519,8 +558,8 @@ Application layer details:
 - `b2p-app` re-exports `b2p-domain` as `b2p_app::domain`, so `b2p-tui` needs
   no direct dependency on the domain crate.
 - A Note is identified by its Bug and creation time in `AnnotationStore`.
-  The `BuildService` data (`PackageInfo`) is provisional until the Slice 7
-  spike.
+  The `BuildService` data (`PackageSource`, `BuildStatus`,
+  `OpenRequest`) is provisional until the Slice 7 spike.
 
 ### SQLite schemas (`b2p-store`)
 
@@ -553,6 +592,18 @@ or not it is cached or still fetchable.
   authentication schemes (including IBS SSH signatures), and the cache absorbs
   the subprocess overhead. The adapter sits behind the `BuildService` port, so
   a native HTTP client can replace it later without touching other crates.
+  - `b2p-obs` runs osc through an `OscRunner` trait that can only issue
+    `osc -A <api> api <path>`, a GET: the adapter cannot write to a Build
+    Service. Tests use a fake runner with recorded XML.
+  - Endpoints (to confirm with `scripts/spike-obs.sh`): version
+    `/source/<prj>/<pkg>?view=info&parse=1`, devel project
+    `/source/<prj>/<pkg>/_meta`, changelog
+    `/source/<prj>/<pkg>/<pkg>.changes?expand=1`, build status
+    `/build/<prj>/_result?package=<pkg>`, open requests
+    `/request?view=collection&project=<prj>&package=<pkg>`
+    `&states=new,review,declined`.
+  - `osc` missing, a timeout or a failing instance makes that instance
+    unavailable, never the others.
 - Public API: not for now.
 - CLI: FOR LATER, to provide a CLI interface for automation, AI usage/MCP.
 

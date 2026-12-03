@@ -301,26 +301,55 @@ Done when:
 
 ## Slice 7: Build Service (OBS/IBS)
 
-Goal: Package information next to the Bugs.
+Goal: Package information next to the Bugs. The steps are done in order;
+each ends with `just check` passing.
 
-- Spike: confirm the `osc api` endpoints for versions, changelog, build
-  status, devel project and open requests; record anonymised XML
-  fixtures.
-- Config: Build Service instances (API URL) and the Codestreams to show
-  per instance **(D8)**.
-- `b2p-obs`: `OscRunner` trait (runs `osc -A <url> api ...`); XML parsing
-  (`quick-xml` + `serde`); missing `osc` → instance unavailable.
-- Packages view: versions per Codestream, changelog, Changelog References,
-  build status, devel project, open requests, Package Links.
-- Bug details: Codestreams whose changelog references the Bug.
-- Package Link suggestions from `VUL-0: CVE-...: pkg:` summaries and
-  Changelog References, accepted with one key.
+1. **Spike** **(D9)**: run `scripts/spike-obs.sh` (GET only, output
+   outside the repository) on OBS (`openSUSE:Factory`, a Leap Codestream)
+   and IBS (a `SUSE:SLE-*:Update` Codestream, where Packages link to
+   maintenance incidents). Confirm the endpoints listed in the TDD, the
+   `.changes` format, the error shapes (missing Package, missing project,
+   no VPN, `osc` not configured) and the time each call takes. Anonymise
+   the answers into `crates/b2p-obs/tests/fixtures/`. Fix the TDD where
+   the spike disagrees.
+2. **Port and domain** **(D10)**: split `BuildService` into
+   `package_source`, `build_status` and `open_requests`, with their
+   types; one `CacheKind` and TTL each in `CachingBuildService`. Domain:
+   parse `.changes` text into entries; `suggest_package(summary)` for
+   `VUL-<n>: CVE-...: <package>: ...`. Update `b2p-fake`, its fixtures and
+   the `check_build_service` contract.
+3. **`b2p-obs`**: `OscRunner` trait (only `osc -A <api> api <path>`),
+   the real runner on `tokio::process` with a timeout, XML parsing with
+   `quick-xml` + `serde`, typed errors (missing `osc` and timeouts make
+   the instance unavailable). Tests on a fake runner with the recorded
+   XML; the contract suite passes.
+4. **Config and wiring**: `[[build_service]]` (name, API URL,
+   Codestreams) **(D8)**, OBS `openSUSE:Factory` by default; a registry of
+   Build Services by instance name; `AppHandle` commands and events to
+   read a Package in every configured Codestream, each answer on its own;
+   reachability per instance in the status bar; `--mock` on `b2p-fake`.
+5. **Packages view** **(D11)**: tab 4 listing the Packages carrying a
+   Package Link; a section per Codestream (version, devel project, build
+   status, open requests, last changelog entries with Changelog
+   References); stale and unavailable marks; `r` refresh.
+6. **Bug details and suggestions** **(D12)**: per Package Link, the
+   Codestreams whose changelog references the Bug or its CVEs; `Enter` on
+   a Package Link opens the Packages view; suggestions from the summary
+   and from Changelog References shown `suggested`, `L` accepts one.
+7. **Docs**: `docs/usage.md` (Packages view, config), README.
 
 Done when:
 
 - Tests run against a fake `OscRunner` with recorded XML; IBS unreachable
-  leaves OBS data visible.
-- Suggestions never create a Package Link without acceptance.
+  leaves OBS data visible; `osc` missing makes every instance unavailable
+  without an error dialog.
+- The `OscRunner` cannot issue anything but a GET (no method parameter,
+  tested).
+- Suggestions never create a Package Link without acceptance (tested at
+  the use case and in the TUI).
+- Snapshot tests cover the Packages view: full, a Codestream unavailable,
+  stale data, a Package in no Codestream.
+- Manual check with `just run` on OBS and, with VPN, IBS.
 
 ## Release 0.1
 
@@ -365,3 +394,16 @@ All decided and reflected in the TDD, the glossary and `AGENTS.md`.
 - **D8, Codestreams to show**: discovering every Codestream holding a
   Package is expensive and noisy. Decided: a configured list per
   Build Service, with `openSUSE:Factory` as the default on OBS.
+- **D9, Spike**: `osc` needs the Maintainer's credentials, which no agent
+  or test may use. Decided: `scripts/spike-obs.sh` makes GET calls only
+  and writes outside the repository; the Maintainer runs it and the
+  answers are anonymised before they become fixtures.
+- **D10, BuildService calls**: build status changes within minutes,
+  versions and changelogs within days. Decided: one port call per kind of
+  data (`package_source`, `build_status`, `open_requests`), each cached
+  with its own TTL.
+- **D11, Reaching the Packages view**: Decided: a fourth tab listing the
+  Packages that carry a Package Link, and `Enter` on a Package Link in
+  the Bug details.
+- **D12, Accepting a suggestion**: Decided: `L` on a suggested Package
+  Link, in the Bug details and in the Packages view.
