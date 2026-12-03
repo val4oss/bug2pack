@@ -3,7 +3,7 @@ source: crates/b2p-tui/src/acceptance_update.rs
 assertion_line: 377
 expression: screen(&model)
 ---
-" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
+" 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                                        1-4 switch tab "
 "╭ Bug bsc#1000001 ─────────────────────────────────────────────────────────────────────────────────╮"
 "│https://bugzilla.suse.com/show_bug.cgi?id=1000001                                                 │"
 "│curl: crash on HTTP/2 upgrade with an empty Host header                                           │"

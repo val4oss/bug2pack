@@ -3,7 +3,7 @@ source: crates/b2p-tui/src/view/details.rs
 assertion_line: 346
 expression: shown
 ---
-" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
+" 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                                        1-4 switch tab "
 "╭ Bug bsc#1000002 ─────────────────────────────────────────────────────────────────────────────────╮"
 "│https://bugzilla.suse.com/show_bug.cgi?id=1000002                                                 │"
 "│VUL-0: CVE-2024-1001: curl: heap overflow in SOCKS5 proxy handshake                               │"
@@ -19,6 +19,7 @@ expression: shown
 "│Product    SUSE Linux Enterprise Server 15 SP6                                                    │"
 "│CC         bob@example.com, dave@example.org                                                      │"
 "│CVEs       CVE-2024-1001                                                                          │"
+"│Suggested  curl (press L to accept)                                                               │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 "                                                                                                    "
 "╭ Comments (5) ────────────────────────────────────────────────────────────────────────────────────╮"
@@ -41,5 +42,4 @@ expression: shown
 "│2024-02-10 09:00 · security@example.com                                                           │"
 "│  | status: (none) → NEW                                                                          │"
 "│2024-02-12 09:00 · alice@example.com                                                              │"
-"│  | status: NEW → IN_PROGRESS                                                                     │"
 "j/k scroll · Tab box · u update · c comment · r reply · Esc back                             F1 help"

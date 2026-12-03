@@ -92,10 +92,10 @@ fn section(
 #[must_use]
 pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
     use Action::{
-        Back, Bottom, ClearSplit, Comment, Down, Filter, Help, Link, NextBug,
-        NextPanel, Note, Open, PageDown, PageUp, PrevBug, Quit, Refresh,
-        ReverseSort, Sort, SplitBy, TabGroups, TabResults, TabSearch, Tag,
-        ToggleList, TogglePreview, Top, Up, Update,
+        AcceptSuggestion, Back, Bottom, ClearSplit, Comment, Down, Filter,
+        Help, Link, NextBug, NextPanel, Note, Open, PageDown, PageUp, PrevBug,
+        Quit, Refresh, ReverseSort, Sort, SplitBy, TabGroups, TabPackages,
+        TabResults, TabSearch, Tag, ToggleList, TogglePreview, Top, Up, Update,
     };
     let k = keymap;
     let mut sections = match screen {
@@ -137,6 +137,11 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                     bound(k, &[Tag], "Add or remove Tags"),
                     bound(k, &[Note], "Add or edit a local Note"),
                     bound(k, &[Link], "Add or remove Package Links"),
+                    bound(
+                        k,
+                        &[AcceptSuggestion],
+                        "Accept suggested Package Link",
+                    ),
                     bound(k, &[Update], "Change fields, CC, Needinfo"),
                     bound(k, &[Comment], "Add a Comment"),
                     bound(k, &[Back], "Go back; first removes the filter"),
@@ -162,6 +167,7 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[Tag], "Add or remove Tags"),
                 bound(k, &[Note], "Add or edit a local Note"),
                 bound(k, &[Link], "Add or remove Package Links"),
+                bound(k, &[AcceptSuggestion], "Accept suggested Package Link"),
                 bound(k, &[Update], "Change fields, CC, Needinfo"),
                 bound(k, &[Comment], "Add a Comment"),
                 fixed("r", "Reply: choose which Comment"),
@@ -186,7 +192,22 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[TabSearch], "Switch to Search screen"),
                 bound(k, &[TabResults], "Switch to Results screen"),
                 bound(k, &[TabGroups], "Switch to Groups screen"),
+                bound(k, &[TabPackages], "Switch to Packages screen"),
                 bound(k, &[Refresh], "Re-evaluate and refresh Groups"),
+                bound(k, &[Back], "Go back"),
+            ],
+        )],
+        Screen::Packages => vec![section(
+            "Packages",
+            [
+                bound(k, &[Down, Up], "Move selection or scroll"),
+                fixed("r", "Refresh package info"),
+                bound(k, &[Open], "Open package"),
+                bound(k, &[TabSearch], "Switch to Search screen"),
+                bound(k, &[TabResults], "Switch to Results screen"),
+                bound(k, &[TabGroups], "Switch to Groups screen"),
+                bound(k, &[TabPackages], "Switch to Packages screen"),
+                bound(k, &[AcceptSuggestion], "Accept suggested Package Link"),
                 bound(k, &[Back], "Go back"),
             ],
         )],
@@ -222,6 +243,8 @@ mod tests {
             (Screen::Search, "Search"),
             (Screen::Results, "Results"),
             (Screen::Details, "Details"),
+            (Screen::Groups, "Groups"),
+            (Screen::Packages, "Packages"),
         ] {
             let sections = sections(screen, &map);
             assert_eq!(sections[0].title, first);
@@ -292,6 +315,7 @@ mod tests {
             Screen::Results,
             Screen::Details,
             Screen::Groups,
+            Screen::Packages,
         ]
         .into_iter()
         .flat_map(|screen| sections(screen, &map))

@@ -3,7 +3,7 @@ source: crates/b2p-tui/src/view/help.rs
 assertion_line: 114
 expression: shown
 ---
-" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
+" 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                                        1-4 switch tab "
 "╭ Bugs (15) ───────────────────────────────────────────────╮╭ Preview ─────────────────────────────╮"
 "│  Role       Bug         Summary                Updated ▼ ││bsc#1000029                           │"
 "│▸ assignee   ╭ Help ────────────────────────────────────────────────────────────────╮ignores the  │"
@@ -20,10 +20,11 @@ expression: shown
 "│  assignee   │  t                   Add or remove Tags                              │             │"
 "│  reporter   │  n                   Add or edit a local Note                        │             │"
 "│  assignee   │  l                   Add or remove Package Links                     │             │"
-"│  assignee   │  u                   Change fields, CC, Needinfo                     │             │"
-"│             │  c                   Add a Comment                                   │-02-14 09:00 │"
-"│             │  q/Esc               Go back; first removes the filter               │summary.     │"
-"│             │                                                                      │· 2024-02-15 │"
+"│  assignee   │  L                   Accept suggested Package Link                   │             │"
+"│             │  u                   Change fields, CC, Needinfo                     │-02-14 09:00 │"
+"│             │  c                   Add a Comment                                   │summary.     │"
+"│             │  q/Esc               Go back; first removes the filter               │· 2024-02-15 │"
+"│             │                                                                      │             │"
 "│             │Filter box                                                            │             │"
 "│             │  type                Narrow the list as you type                     │             │"
 "│             │  Enter               Keep the filter                                 │             │"
@@ -34,6 +35,5 @@ expression: shown
 "│             │  ?/F1                Show or hide this help (F1 in a text box)       │             │"
 "│             │  Ctrl-C              Quit                                            │             │"
 "│             ╰──────────────────────────────────────────────────────────────────────╯             │"
-"│                                                          ││                                      │"
 "╰──────────────────────────────────────────────────────────╯╰──────────────────────────────────────╯"
 "j/k scroll · PgUp/PgDn page · Esc close                                                             "

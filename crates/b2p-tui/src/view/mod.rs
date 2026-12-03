@@ -9,6 +9,7 @@ mod edit;
 mod groups;
 mod help;
 mod logo;
+mod packages;
 mod preview;
 mod results;
 mod search;
@@ -75,6 +76,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
             Screen::Results => results::render(model, frame, body),
             Screen::Details => details::render(model, frame, body),
             Screen::Groups => groups::render(model, frame, body),
+            Screen::Packages => packages::render(model, frame, body),
         }
         bar::render(model, frame, bottom);
         help::render(model, frame, body);
@@ -86,6 +88,7 @@ pub fn view(model: &Model, frame: &mut Frame) {
             Screen::Results => results::render(model, frame, frame.area()),
             Screen::Details => details::render(model, frame, frame.area()),
             Screen::Groups => groups::render(model, frame, frame.area()),
+            Screen::Packages => packages::render(model, frame, frame.area()),
         }
     }
     select::apply(model, frame);

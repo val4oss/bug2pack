@@ -157,6 +157,7 @@ fn hint(model: &Model) -> &'static str {
         Screen::Groups => {
             "j/k move · u update · c comment · a add · Enter open"
         }
+        Screen::Packages => "j/k move · r refresh · Enter open · Esc back",
     }
 }
 

@@ -1,9 +1,9 @@
 ---
 source: crates/b2p-tui/src/acceptance.rs
-assertion_line: 671
+assertion_line: 672
 expression: shown
 ---
-" 1 Search  │ 2 Bugs  │ 3 Groups                                                      1-3 switch tab "
+" 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                                        1-4 switch tab "
 "╭ Bugs (1) ────────────────────────────────────────────────╮╭ Preview ─────────────────────────────╮"
 "│  Bug         Summary                           Updated ▼ ││bsc#1000014                           │"
 "│▸ bsc#1000014 Ошибка при обработке имени файла  2024-02-29││Ошибка при обработке имени файла      │"

@@ -1283,3 +1283,80 @@ async fn rule_syntax_wildcards_connectors_and_from_dropdown() {
         Some(vec!["My Bugs".to_string()])
     );
 }
+
+#[tokio::test]
+async fn packages_screen_navigation_and_details_open() {
+    let settings = Settings {
+        codestreams: vec![b2p_app::domain::Codestream::new(
+            "obs",
+            "openSUSE:Factory",
+        )],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+
+    // Search for curl to get results
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    // Add a package link to bsc#1000001
+    let bug_id = model.selected_bug_id().unwrap();
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id.clone())
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open bug details with Enter
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // In Details, Enter on a Bug with a Package Link opens Packages screen!
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+    assert_eq!(model.packages.active_package, Some("curl".parse().unwrap()));
+
+    // Esc returns to Details screen
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // Pressing '4' directly switches to Packages screen
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+}
+
+#[tokio::test]
+async fn l_key_accepts_suggested_package_link() {
+    let mut model = Model::new();
+
+    // Search for bsc#1000002 which has VUL-0: CVE-2024-1001: curl: ...
+    drive(
+        &mut model,
+        typing("bsc#1000002").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    let bug_id = model.selected_bug_id().unwrap();
+    assert!(
+        model
+            .annotations
+            .get(&bug_id)
+            .map(|a| a.package_links.is_empty())
+            .unwrap_or(true)
+    );
+
+    // Press 'L' to accept the suggested package link 'curl'
+    drive(&mut model, [press(KeyCode::Char('L'))]).await;
+
+    // Verify package link was added
+    let ann = model.annotations.get(&bug_id).expect("annotations");
+    assert_eq!(ann.package_links.len(), 1);
+    assert_eq!(ann.package_links[0].package.as_str(), "curl");
+}

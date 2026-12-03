@@ -300,6 +300,20 @@ pub(super) fn fields(
         }
     }
 
+    let suggested = b2p_app::domain::suggest_package(&bug.summary);
+    let already_linked = annotations.is_some_and(|a| {
+        if let Some(ref s) = suggested {
+            a.package_links.iter().any(|l| &l.package == s)
+        } else {
+            false
+        }
+    });
+    if let Some(pkg) = suggested
+        && !already_linked
+    {
+        rows.push(("Suggested", plain(format!("{pkg} (press L to accept)"))));
+    }
+
     let value_width = width.saturating_sub(LABEL_WIDTH + 1).max(1);
     let label_style = Style::new().fg(Color::DarkGray);
     let mut lines = Vec::new();

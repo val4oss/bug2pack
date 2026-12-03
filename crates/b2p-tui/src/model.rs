@@ -3,7 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use b2p_app::domain::{Bug, BugId, Role, RoleFilter, StatusFilter, Tracker};
+use b2p_app::domain::{
+    Bug, BugId, Codestream, Package, Role, RoleFilter, StatusFilter, Tracker,
+};
 use b2p_app::{RequestId, SearchOutcome};
 use ratatui::layout::Rect;
 
@@ -23,6 +25,8 @@ pub enum Screen {
     Details,
     /// Groups of Bugs defined by Rules.
     Groups,
+    /// Packages view showing build service status per Codestream.
+    Packages,
 }
 
 /// How a [`Notice`] should look.
@@ -307,6 +311,53 @@ pub struct GroupDialogState {
     pub error: Option<String>,
 }
 
+/// State of the packages screen (tab 4).
+#[derive(Debug, Clone, Default)]
+pub struct PackagesState {
+    /// Index of the selected package in the list of linked packages.
+    pub selected: usize,
+    /// Currently focused package, if any.
+    pub active_package: Option<Package>,
+    /// Package information loaded per Codestream.
+    pub package_info: HashMap<(Package, Codestream), b2p_app::PackageInfo>,
+    /// Request IDs currently pending.
+    pub pending: std::collections::HashSet<RequestId>,
+    /// Errors encountered loading a Codestream.
+    pub errors: HashMap<(Package, Codestream), String>,
+    /// Scroll offset in details.
+    pub scroll: usize,
+}
+
+impl PackagesState {
+    /// Move selection up one package.
+    pub fn up(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+            self.scroll = 0;
+        }
+    }
+
+    /// Move selection down one package.
+    pub fn down(&mut self, total: usize) {
+        if total > 0 && self.selected + 1 < total {
+            self.selected += 1;
+            self.scroll = 0;
+        }
+    }
+
+    /// Scroll package details up.
+    pub fn scroll_up(&mut self) {
+        self.scroll = self.scroll.saturating_sub(1);
+    }
+
+    /// Scroll package details down.
+    pub fn scroll_down(&mut self, max: usize) {
+        if self.scroll < max {
+            self.scroll += 1;
+        }
+    }
+}
+
 /// What the TUI is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -516,6 +567,8 @@ pub struct Model {
     pub annotations: HashMap<BugId, b2p_app::domain::BugAnnotations>,
     /// State of the groups screen.
     pub groups: GroupsState,
+    /// State of the packages screen.
+    pub packages: PackagesState,
     /// Active Tag dialog overlay.
     pub tag_dialog: Option<TagDialogState>,
     /// Active Package Link dialog overlay.
@@ -562,6 +615,7 @@ impl Model {
             codestreams: Vec::new(),
             annotations: HashMap::new(),
             groups: GroupsState::default(),
+            packages: PackagesState::default(),
             tag_dialog: None,
             package_dialog: None,
             note_dialog: None,
@@ -660,6 +714,7 @@ impl Model {
         self.search.pending.is_some()
             || !self.bug_requests.is_empty()
             || self.groups.loading
+            || !self.packages.pending.is_empty()
     }
 
     /// Currently selected Bug ID across screens.
@@ -675,8 +730,20 @@ impl Model {
             Screen::Groups => {
                 self.groups.selected_hit().map(|h| h.bug.id.clone())
             }
-            Screen::Search => None,
+            Screen::Search | Screen::Packages => None,
         }
+    }
+
+    /// Unique Packages carrying at least one Package Link, with their count.
+    #[must_use]
+    pub fn linked_packages(&self) -> Vec<(Package, usize)> {
+        let mut counts = std::collections::BTreeMap::new();
+        for ann in self.annotations.values() {
+            for link in &ann.package_links {
+                *counts.entry(link.package.clone()).or_insert(0) += 1;
+            }
+        }
+        counts.into_iter().collect()
     }
 
     /// Add a Tag to the local annotations cache.

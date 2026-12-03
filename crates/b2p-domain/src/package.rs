@@ -106,6 +106,15 @@ pub enum ReferenceTarget {
     Cve(Cve),
 }
 
+impl fmt::Display for ReferenceTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bug(b) => write!(f, "{b}"),
+            Self::Cve(c) => write!(f, "{c}"),
+        }
+    }
+}
+
 /// A mention of a Bug ID or CVE in a Package's changelog within a
 /// Codestream. A fact read from the Build Service, never set by the user.
 #[derive(Debug, Clone, PartialEq, Eq)]

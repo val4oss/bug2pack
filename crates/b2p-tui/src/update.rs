@@ -173,6 +173,9 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             KeyCode::Char('3') => {
                 return switch_to_groups(model);
             }
+            KeyCode::Char('4') => {
+                return switch_to_packages(model);
+            }
             _ => {}
         }
     }
@@ -200,6 +203,9 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             KeyCode::Char('3') => {
                 return switch_to_groups(model);
             }
+            KeyCode::Char('4') => {
+                return switch_to_packages(model);
+            }
             _ => {}
         }
     }
@@ -209,6 +215,7 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         Screen::Results => on_results_key(model, key),
         Screen::Details => on_details_key(model, key),
         Screen::Groups => on_groups_key(model, key),
+        Screen::Packages => on_packages_key(model, key),
     }
 }
 
@@ -596,6 +603,12 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         Action::TabGroups => {
             return switch_to_groups(model);
         }
+        Action::TabPackages => {
+            return switch_to_packages(model);
+        }
+        Action::AcceptSuggestion => {
+            return accept_suggestion(model);
+        }
         _ => {}
     }
     // Sorting, splitting and filtering can change the selected Bug.
@@ -724,6 +737,24 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         Action::TabGroups => {
             return switch_to_groups(model);
+        }
+        Action::TabPackages => {
+            return switch_to_packages(model);
+        }
+        Action::Open => {
+            if let Some(details) = &model.details {
+                let pkg = model
+                    .annotations
+                    .get(&details.bug_id)
+                    .and_then(|a| a.package_links.first())
+                    .map(|l| l.package.clone());
+                if let Some(pkg) = pkg {
+                    return switch_to_packages_with(model, pkg);
+                }
+            }
+        }
+        Action::AcceptSuggestion => {
+            return accept_suggestion(model);
         }
         scrolling => {
             if let Some(details) = model.details.as_ref() {
@@ -957,6 +988,139 @@ fn switch_to_groups(model: &mut Model) -> Vec<Command> {
     }]
 }
 
+fn switch_to_packages(model: &mut Model) -> Vec<Command> {
+    model.push(Screen::Packages);
+    let linked = model.linked_packages();
+    if model.packages.active_package.is_none() && !linked.is_empty() {
+        let idx = model.packages.selected.min(linked.len() - 1);
+        model.packages.active_package = Some(linked[idx].0.clone());
+    }
+    request_package_info(model, false)
+}
+
+fn switch_to_packages_with(
+    model: &mut Model,
+    pkg: b2p_app::domain::Package,
+) -> Vec<Command> {
+    model.push(Screen::Packages);
+    let linked = model.linked_packages();
+    if let Some(pos) = linked.iter().position(|(p, _)| p == &pkg) {
+        model.packages.selected = pos;
+    }
+    model.packages.active_package = Some(pkg);
+    request_package_info(model, false)
+}
+
+fn request_package_info(model: &mut Model, fresh: bool) -> Vec<Command> {
+    let Some(pkg) = model.packages.active_package.clone() else {
+        return Vec::new();
+    };
+    let mut commands = Vec::new();
+    for cs in model.codestreams.clone() {
+        let id = model.next_request_id();
+        model.packages.pending.insert(id);
+        if fresh {
+            commands.push(Command::load_package_info_fresh(
+                id,
+                pkg.clone(),
+                cs,
+            ));
+        } else {
+            commands.push(Command::load_package_info(id, pkg.clone(), cs));
+        }
+    }
+    commands
+}
+
+fn accept_suggestion(model: &mut Model) -> Vec<Command> {
+    let Some(bug) = selected_bug(model) else {
+        return Vec::new();
+    };
+    let Some(pkg) = b2p_app::domain::suggest_package(&bug.summary) else {
+        return Vec::new();
+    };
+    let bug_id = bug.id.clone();
+    let already = model
+        .annotations
+        .get(&bug_id)
+        .is_some_and(|a| a.package_links.iter().any(|l| l.package == pkg));
+    if already {
+        return Vec::new();
+    }
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    let entry = model.annotations.entry(bug_id).or_default();
+    entry.package_links.push(link.clone());
+    model.notice = Some(Notice::info(format!("Linked Package `{pkg}`")));
+    let id = model.next_request_id();
+    vec![Command::AddPackageLink { id, link }]
+}
+
+fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let action = model.keymap.action(key);
+    match action {
+        Some(Action::Quit) => {
+            model.should_quit = true;
+            Vec::new()
+        }
+        Some(Action::Help) => {
+            open_help(model);
+            Vec::new()
+        }
+        Some(Action::TabSearch) => {
+            model.switch_to(Screen::Search);
+            Vec::new()
+        }
+        Some(Action::TabResults) => {
+            if model.results.is_some() {
+                model.switch_to(Screen::Results);
+            }
+            Vec::new()
+        }
+        Some(Action::TabGroups) => switch_to_groups(model),
+        Some(Action::TabPackages) => Vec::new(),
+        Some(Action::Refresh) => request_package_info(model, true),
+        Some(Action::Back) => {
+            model.back();
+            Vec::new()
+        }
+        Some(Action::Up) => {
+            let linked = model.linked_packages();
+            model.packages.up();
+            if !linked.is_empty() {
+                let idx = model.packages.selected.min(linked.len() - 1);
+                model.packages.active_package = Some(linked[idx].0.clone());
+                request_package_info(model, false)
+            } else {
+                Vec::new()
+            }
+        }
+        Some(Action::Down) => {
+            let linked = model.linked_packages();
+            model.packages.down(linked.len());
+            if !linked.is_empty() {
+                let idx = model.packages.selected.min(linked.len() - 1);
+                model.packages.active_package = Some(linked[idx].0.clone());
+                request_package_info(model, false)
+            } else {
+                Vec::new()
+            }
+        }
+        Some(Action::PageUp) => {
+            model.packages.scroll_up();
+            Vec::new()
+        }
+        Some(Action::PageDown) => {
+            model.packages.scroll_down(100);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The Bug selected on the current screen, as fully as it is known.
 fn selected_bug(model: &Model) -> Option<Bug> {
     let id = model.selected_bug_id()?;
@@ -976,7 +1140,7 @@ fn selected_bug(model: &Model) -> Option<Bug> {
             Screen::Details => {
                 model.details.as_ref().map(|d| d.fallback.clone())
             }
-            Screen::Search => None,
+            Screen::Search | Screen::Packages => None,
         })
 }
 
@@ -1700,19 +1864,42 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             Vec::new()
         }
         Event::PackageInfoLoaded {
-            codestream, result, ..
+            id,
+            package,
+            codestream,
+            result,
         } => {
+            model.packages.pending.remove(&id);
             match result {
-                Ok(_) => {
+                Ok(info) => {
                     model.offline_build_services.remove(&codestream.instance);
+                    model
+                        .packages
+                        .errors
+                        .remove(&(package.clone(), codestream.clone()));
+                    model
+                        .packages
+                        .package_info
+                        .insert((package, codestream), *info);
                 }
                 Err(
                     b2p_app::AppError::Unreachable { .. }
                     | b2p_app::AppError::Unauthorised(_),
                 ) => {
-                    model.offline_build_services.insert(codestream.instance);
+                    model
+                        .offline_build_services
+                        .insert(codestream.instance.clone());
+                    model.packages.errors.insert(
+                        (package, codestream),
+                        "unavailable".to_owned(),
+                    );
                 }
-                _ => {}
+                Err(e) => {
+                    model
+                        .packages
+                        .errors
+                        .insert((package, codestream), e.to_string());
+                }
             }
             Vec::new()
         }
