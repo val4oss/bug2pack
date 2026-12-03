@@ -85,3 +85,9 @@ snap:
 # Build and open the API documentation of the workspace
 doc:
     cargo doc --workspace --no-deps --open
+
+# --- Release ---------------------------------------------------------------
+
+# Create a release: update version in Cargo.toml, commit and apply git tag
+release version:
+    scripts/release.sh {{version}}
