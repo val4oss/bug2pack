@@ -122,7 +122,6 @@ The top row displays available views and their active state:
 - **Switching Tabs**:
   - Press `1`, `2`, or `3` when not editing a text input.
   - Press `Alt+1`, `Alt+2`, or `Alt+3` at any time, even from within inputs.
-  - Click any tab header with the mouse.
 - `[2] Bugs` is dimmed when no search results have been loaded yet.
 
 ### Bottom Status Bar
