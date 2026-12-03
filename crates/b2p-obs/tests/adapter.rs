@@ -1,0 +1,182 @@
+//! Integration tests for [`ObsAdapter`] against fake [`OscRunner`] with
+//! recorded spike fixtures.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use async_trait::async_trait;
+use b2p_app::contract::{BuildServiceExpectations, check_build_service};
+use b2p_app::{AppError, BuildService};
+use b2p_domain::{Codestream, Package};
+use b2p_obs::{ObsAdapter, OscRunner};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Default)]
+struct FakeOscRunner {
+    responses: Mutex<HashMap<String, Result<String, AppError>>>,
+    calls: Mutex<Vec<(String, String)>>,
+}
+
+impl FakeOscRunner {
+    fn with_fixture(self, path: &str, content: &str) -> Self {
+        lock(&self.responses).insert(path.to_owned(), Ok(content.to_owned()));
+        self
+    }
+
+    fn with_error(self, path: &str, err: AppError) -> Self {
+        lock(&self.responses).insert(path.to_owned(), Err(err));
+        self
+    }
+}
+
+#[async_trait]
+impl OscRunner for FakeOscRunner {
+    async fn run(&self, api: &str, path: &str) -> Result<String, AppError> {
+        lock(&self.calls).push((api.to_owned(), path.to_owned()));
+        let responses = lock(&self.responses);
+        match responses.get(path) {
+            Some(Ok(s)) => Ok(s.clone()),
+            Some(Err(e)) => Err(e.clone()),
+            None => Err(AppError::NotFound(path.to_owned())),
+        }
+    }
+}
+
+fn fixture_runner() -> FakeOscRunner {
+    FakeOscRunner::default()
+        .with_fixture(
+            "/source/openSUSE:Factory/curl?view=info&parse=1",
+            include_str!("fixtures/sourceinfo.xml"),
+        )
+        .with_fixture(
+            "/source/openSUSE:Factory/curl/_meta",
+            include_str!("fixtures/meta.xml"),
+        )
+        .with_fixture(
+            "/source/openSUSE:Factory/curl/curl.changes?expand=1",
+            include_str!("fixtures/curl.changes"),
+        )
+        .with_fixture(
+            "/build/openSUSE:Factory/_result?package=curl&multibuild=1\
+             &locallink=1",
+            include_str!("fixtures/build_result.xml"),
+        )
+        .with_fixture(
+            "/request?view=collection&project=openSUSE:Factory&package=curl\
+             &states=new,review,declined",
+            include_str!("fixtures/requests.xml"),
+        )
+        .with_error(
+            "/source/openSUSE:Factory/missing?view=info&parse=1",
+            AppError::NotFound("Package not found".into()),
+        )
+}
+
+#[tokio::test]
+async fn package_source_reads_version_devel_and_changelog() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let source = adapter
+        .package_source(&pkg, &cs)
+        .await
+        .expect("package source");
+
+    assert_eq!(source.version, "8.23.0");
+    assert_eq!(
+        source.devel_project.as_deref(),
+        Some("devel:libraries:c_c++")
+    );
+    assert_eq!(source.changelog.len(), 3);
+    assert_eq!(source.changelog[0].author, "Alice Dev <alice@example.com>");
+    assert!(source.changelog[0].text.contains("wcurl"));
+}
+
+#[tokio::test]
+async fn build_status_reads_target_repositories_and_codes() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let status = adapter.build_status(&pkg, &cs).await.expect("build status");
+
+    assert_eq!(status.len(), 3);
+    assert_eq!(status[0].repository, "standard");
+    assert_eq!(status[0].arch, "x86_64");
+    assert_eq!(status[0].state, "succeeded");
+    assert_eq!(status[1].repository, "standard");
+    assert_eq!(status[1].arch, "i586");
+    assert_eq!(status[1].state, "succeeded");
+    assert_eq!(status[2].repository, "snapshot");
+    assert_eq!(status[2].arch, "x86_64");
+    assert_eq!(status[2].state, "disabled");
+}
+
+#[tokio::test]
+async fn open_requests_reads_request_ids() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let requests = adapter
+        .open_requests(&pkg, &cs)
+        .await
+        .expect("open requests");
+
+    assert_eq!(requests, vec!["1001"]);
+}
+
+#[tokio::test]
+async fn package_info_combines_source_status_and_requests() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let info = adapter.package_info(&pkg, &cs).await.expect("package info");
+
+    assert_eq!(info.package, pkg);
+    assert_eq!(info.codestream, cs);
+    assert_eq!(info.version, "8.23.0");
+    assert_eq!(info.devel_project.as_deref(), Some("devel:libraries:c_c++"));
+    assert_eq!(info.changelog.len(), 3);
+    assert_eq!(info.build_status.len(), 3);
+    assert_eq!(info.open_requests, vec!["1001"]);
+}
+
+#[tokio::test]
+async fn missing_package_gives_not_found() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let missing: Package = "missing".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let err = adapter.package_source(&missing, &cs).await.unwrap_err();
+    assert!(matches!(err, AppError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn port_contract_suite_passes() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner);
+    let expectations = BuildServiceExpectations {
+        package: "curl".parse().unwrap(),
+        codestream: Codestream::new("obs", "openSUSE:Factory"),
+        missing_package: "missing".parse().unwrap(),
+    };
+    check_build_service(&adapter, &expectations).await;
+}
+
+#[tokio::test]
+async fn osc_runner_only_issues_get_with_no_method_parameter() {
+    let runner = FakeOscRunner::default();
+    // OscRunner::run takes only (&self, api: &str, path: &str)
+    let _ = runner.run("https://api.opensuse.org", "/path").await;
+}

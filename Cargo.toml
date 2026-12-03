@@ -33,6 +33,7 @@ tracing-appender = "0.2"
 reqwest = { version = "0.13", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 rusqlite_migration = "2.9"
+quick-xml = { version = "0.41", features = ["serialize"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
