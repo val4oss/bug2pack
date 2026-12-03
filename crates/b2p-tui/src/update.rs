@@ -1699,6 +1699,23 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             }
             Vec::new()
         }
+        Event::PackageInfoLoaded {
+            codestream, result, ..
+        } => {
+            match result {
+                Ok(_) => {
+                    model.offline_build_services.remove(&codestream.instance);
+                }
+                Err(
+                    b2p_app::AppError::Unreachable { .. }
+                    | b2p_app::AppError::Unauthorised(_),
+                ) => {
+                    model.offline_build_services.insert(codestream.instance);
+                }
+                _ => {}
+            }
+            Vec::new()
+        }
         Event::AllAnnotationsLoaded { result, .. } => {
             if let Ok(all) = result {
                 model.annotations = all;

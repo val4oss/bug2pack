@@ -14,6 +14,7 @@ path = "src/main.rs"
 b2p-app = { path = "../b2p-app" }
 b2p-bugzilla = { path = "../b2p-bugzilla" }
 b2p-fake = { path = "../b2p-fake" }
+b2p-obs = { path = "../b2p-obs" }
 b2p-store = { path = "../b2p-store" }
 b2p-tui = { path = "../b2p-tui" }
 async-trait.workspace = true

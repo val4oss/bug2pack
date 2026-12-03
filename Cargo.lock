@@ -333,6 +333,7 @@ dependencies = [
  "b2p-app",
  "b2p-bugzilla",
  "b2p-fake",
+ "b2p-obs",
  "b2p-store",
  "b2p-tui",
  "clap",

@@ -43,6 +43,13 @@ fn main() -> Result<()> {
         let _enter = runtime.enter();
         AppHandle::spawn(app)
     };
+    let mut codestreams = Vec::new();
+    for bs in &cfg.build_services {
+        for cs in &bs.codestreams {
+            codestreams.push(b2p_app::domain::Codestream::new(&bs.name, cs));
+        }
+    }
+
     b2p_tui::run(
         &runtime,
         handle,
@@ -52,6 +59,7 @@ fn main() -> Result<()> {
             saved_searches: cfg.saved_searches,
             search_default_role: cfg.search_default_role,
             groups: cfg.groups,
+            codestreams,
             config_errors: cfg.group_errors,
         },
     )?;

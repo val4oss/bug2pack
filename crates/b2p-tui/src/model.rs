@@ -320,6 +320,8 @@ pub struct Settings {
     pub search_default_role: Option<Role>,
     /// Configured Groups.
     pub groups: Vec<b2p_app::domain::Group>,
+    /// Configured Codestreams to query for Packages.
+    pub codestreams: Vec<b2p_app::domain::Codestream>,
     /// Errors encountered while parsing config (e.g. Group rules).
     pub config_errors: Vec<String>,
 }
@@ -506,6 +508,10 @@ pub struct Model {
     pub failed: HashMap<BugId, String>,
     /// Trackers known to be unreachable.
     pub offline_trackers: Vec<Tracker>,
+    /// Build Service instances known to be unreachable.
+    pub offline_build_services: std::collections::BTreeSet<String>,
+    /// Configured Codestreams to query for Packages.
+    pub codestreams: Vec<b2p_app::domain::Codestream>,
     /// Annotations attached to Bugs, keyed by Bug ID.
     pub annotations: HashMap<BugId, b2p_app::domain::BugAnnotations>,
     /// State of the groups screen.
@@ -552,6 +558,8 @@ impl Model {
             bug_requests: HashMap::new(),
             failed: HashMap::new(),
             offline_trackers: Vec::new(),
+            offline_build_services: std::collections::BTreeSet::new(),
+            codestreams: Vec::new(),
             annotations: HashMap::new(),
             groups: GroupsState::default(),
             tag_dialog: None,
@@ -633,6 +641,7 @@ impl Model {
         if let Some(err) = settings.config_errors.first() {
             model.notice = Some(Notice::error(err.clone()));
         }
+        model.codestreams = settings.codestreams;
         model.groups.groups = settings
             .groups
             .into_iter()

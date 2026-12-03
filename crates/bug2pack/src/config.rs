@@ -35,6 +35,22 @@ pub struct Config {
     /// Groups defined by the user.
     #[serde(default)]
     pub group: Vec<GroupConfig>,
+    /// Build Service instances configured by the user.
+    #[serde(default)]
+    pub build_service: Vec<BuildServiceConfig>,
+}
+
+/// A Build Service entry in `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct BuildServiceConfig {
+    /// Name of this instance (`obs`, `ibs`).
+    pub name: String,
+    /// API endpoint URL.
+    #[serde(default)]
+    pub api: Option<String>,
+    /// Codestreams to follow.
+    #[serde(default)]
+    pub codestreams: Vec<String>,
 }
 
 /// A saved search entry in `config.toml`.
@@ -119,6 +135,8 @@ pub struct ResolvedConfig {
     pub groups: Vec<Group>,
     /// Config parsing errors (such as invalid Group rules).
     pub group_errors: Vec<String>,
+    /// Build Service instances and their Codestreams.
+    pub build_services: Vec<BuildServiceConfig>,
     /// Path to config.toml, if known.
     pub config_path: Option<PathBuf>,
 }
@@ -319,6 +337,16 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         }
     }
 
+    let build_services = if config.build_service.is_empty() {
+        vec![BuildServiceConfig {
+            name: "obs".to_string(),
+            api: Some(b2p_obs::DEFAULT_OBS_URL.to_string()),
+            codestreams: vec!["openSUSE:Factory".to_string()],
+        }]
+    } else {
+        config.build_service
+    };
+
     Ok(ResolvedConfig {
         email,
         bz_api_key,
@@ -331,6 +359,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         saved_searches,
         groups,
         group_errors,
+        build_services,
         config_path: path.map(Path::to_path_buf),
     })
 }

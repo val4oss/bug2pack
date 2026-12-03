@@ -65,6 +65,13 @@ fn right_line(model: &Model) -> Line<'static> {
         ));
         spans.push(Span::raw(" "));
     }
+    for instance in &model.offline_build_services {
+        spans.push(Span::styled(
+            format!(" {instance}: offline "),
+            Style::new().bg(Color::Red).fg(Color::White).bold(),
+        ));
+        spans.push(Span::raw(" "));
+    }
     if model.mock {
         spans.push(Span::styled(
             " MOCK ",

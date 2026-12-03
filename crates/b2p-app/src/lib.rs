@@ -24,7 +24,7 @@ pub use ports::{
     CacheKind, ChangelogEntry, DraftStore, GroupStore, NoDraftStore,
     NoGroupStore, PackageInfo, PackageSource, SearchHit, TrackerQuery,
 };
-pub use registry::TrackerRegistry;
+pub use registry::{BuildServiceRegistry, TrackerRegistry};
 pub use update::{
     Approval, Collision, EmailCheck, EmailStatus, UpdateBug, UpdateOutcome,
 };

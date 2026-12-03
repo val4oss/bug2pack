@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
 use b2p_app::{
-    AnnotationStore, App, Cache, CachingBugTracker, DraftStore, TrackerRegistry,
+    AnnotationStore, App, BuildServiceRegistry, Cache, CachingBugTracker,
+    CachingBuildService, DraftStore, TrackerRegistry,
 };
 use b2p_bugzilla::BugzillaAdapter;
 use b2p_fake::{
-    FakeBugTracker, InMemoryAnnotationStore, InMemoryCache, InMemoryDraftStore,
+    FakeBugTracker, FakeBuildService, InMemoryAnnotationStore, InMemoryCache,
+    InMemoryDraftStore,
 };
 use b2p_store::{FileDraftStore, SqliteAnnotationStore, SqliteCache};
 use color_eyre::eyre::Result;
@@ -62,8 +64,46 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
     } else {
         Arc::new(FileDraftStore::new(&config.drafts_dir))
     };
+
+    let build_services = if mock {
+        let obs_fake = Arc::new(FakeBuildService::bundled("obs"));
+        let ibs_fake = Arc::new(FakeBuildService::bundled("ibs"));
+        let obs_caching = Arc::new(CachingBuildService::new(
+            obs_fake,
+            Arc::clone(&cache),
+            config.cache_policy.clone(),
+        ));
+        let ibs_caching = Arc::new(CachingBuildService::new(
+            ibs_fake,
+            Arc::clone(&cache),
+            config.cache_policy.clone(),
+        ));
+        BuildServiceRegistry::new()
+            .with("obs", obs_caching)
+            .with("ibs", ibs_caching)
+    } else {
+        let mut reg = BuildServiceRegistry::new();
+        let runner = Arc::new(b2p_obs::ProcessOscRunner::new());
+        for bs in &config.build_services {
+            let api = bs.api.as_deref().unwrap_or(b2p_obs::DEFAULT_OBS_URL);
+            let adapter = Arc::new(b2p_obs::ObsAdapter::new(
+                &bs.name,
+                api,
+                Arc::clone(&runner) as Arc<dyn b2p_obs::OscRunner>,
+            ));
+            let caching = Arc::new(CachingBuildService::new(
+                adapter,
+                Arc::clone(&cache),
+                config.cache_policy.clone(),
+            ));
+            reg = reg.with(&bs.name, caching);
+        }
+        reg
+    };
+
     let app = App::new(Arc::new(registry), annotations, DEFAULT_TRACKER)
-        .with_draft_store(drafts);
+        .with_draft_store(drafts)
+        .with_build_services(Arc::new(build_services));
     Ok(match &config.config_path {
         Some(path) => {
             app.with_group_store(Arc::new(ConfigGroupStore::new(path.clone())))
@@ -90,6 +130,7 @@ mod tests {
             saved_searches: Vec::new(),
             groups: Vec::new(),
             group_errors: Vec::new(),
+            build_services: Vec::new(),
             config_path: None,
         }
     }

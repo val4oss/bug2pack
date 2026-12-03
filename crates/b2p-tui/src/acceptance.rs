@@ -1026,6 +1026,7 @@ async fn groups_screen_navigation_and_details_open() {
             from: None,
         }],
         config_errors: Vec::new(),
+        ..Default::default()
     };
     let mut model = Model::with_settings(settings);
 

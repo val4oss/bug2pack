@@ -6,15 +6,15 @@
 use std::sync::Arc;
 
 use b2p_domain::{
-    Bug, BugAnnotations, BugId, BugUpdate, Candidate, Group, Note, Openness,
-    Package, PackageLink, Role, SavedSearch, Status, Tag, Tracker,
+    Bug, BugAnnotations, BugId, BugUpdate, Candidate, Codestream, Group, Note,
+    Openness, Package, PackageLink, Role, SavedSearch, Status, Tag, Tracker,
 };
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::{
     AnnotationStore, AppError, Approval, DraftStore, EmailCheck, GetBug,
-    GroupStore, NoDraftStore, NoGroupStore, SearchBugs, SearchHit,
+    GroupStore, NoDraftStore, NoGroupStore, PackageInfo, SearchBugs, SearchHit,
     SearchOutcome, TrackerRegistry, UpdateBug, UpdateOutcome,
 };
 
@@ -200,9 +200,49 @@ pub enum Command {
         /// The groups to save.
         groups: Vec<Group>,
     },
+    /// Read information about a Package in a Codestream.
+    LoadPackageInfo {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package to read.
+        package: Package,
+        /// The Codestream to read from.
+        codestream: Codestream,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
+    },
 }
 
 impl Command {
+    /// Read a Package in a Codestream.
+    #[must_use]
+    pub const fn load_package_info(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageInfo {
+            id,
+            package,
+            codestream,
+            bypass_cache: false,
+        }
+    }
+
+    /// Read a Package in a Codestream, bypassing any cache.
+    #[must_use]
+    pub const fn load_package_info_fresh(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageInfo {
+            id,
+            package,
+            codestream,
+            bypass_cache: true,
+        }
+    }
     /// Build a standard [`Command::Search`].
     #[must_use]
     pub fn search(id: RequestId, input: String) -> Self {
@@ -450,6 +490,17 @@ pub enum Event {
         /// Save result.
         result: Result<(), AppError>,
     },
+    /// A [`Command::LoadPackageInfo`] finished.
+    PackageInfoLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Package requested.
+        package: Package,
+        /// The Codestream requested.
+        codestream: Codestream,
+        /// The result from the Build Service.
+        result: Result<Box<PackageInfo>, AppError>,
+    },
 }
 
 /// The use cases the application runs.
@@ -467,6 +518,8 @@ pub struct App {
     pub update: UpdateBug,
     /// Where the update being written is kept.
     pub drafts: Arc<dyn DraftStore>,
+    /// Where the Build Services are registered.
+    pub build_services: Arc<crate::BuildServiceRegistry>,
 }
 
 impl App {
@@ -486,7 +539,18 @@ impl App {
                 .with_annotations(Arc::clone(&annotations)),
             annotations,
             group_store: Arc::new(NoGroupStore),
+            build_services: Arc::new(crate::BuildServiceRegistry::new()),
         }
+    }
+
+    /// Set the registry of Build Services.
+    #[must_use]
+    pub fn with_build_services(
+        mut self,
+        registry: Arc<crate::BuildServiceRegistry>,
+    ) -> Self {
+        self.build_services = registry;
+        self
     }
 
     /// Set where Groups are saved.
@@ -719,6 +783,43 @@ impl App {
             Command::SaveGroups { id, groups } => {
                 let result = self.group_store.save_groups(&groups).await;
                 Event::GroupsSaved { id, result }
+            }
+            Command::LoadPackageInfo {
+                id,
+                package,
+                codestream,
+                bypass_cache,
+            } => {
+                tracing::debug!(
+                    id = id.0,
+                    package = %package,
+                    codestream = ?codestream,
+                    bypass = bypass_cache,
+                    "AppHandle: LoadPackageInfo command"
+                );
+                let result = match self.build_services.get(&codestream.instance)
+                {
+                    Ok(service) => {
+                        if bypass_cache {
+                            service
+                                .package_info_fresh(&package, &codestream)
+                                .await
+                                .map(Box::new)
+                        } else {
+                            service
+                                .package_info(&package, &codestream)
+                                .await
+                                .map(Box::new)
+                        }
+                    }
+                    Err(e) => Err(e),
+                };
+                Event::PackageInfoLoaded {
+                    id,
+                    package,
+                    codestream,
+                    result,
+                }
             }
         }
     }
