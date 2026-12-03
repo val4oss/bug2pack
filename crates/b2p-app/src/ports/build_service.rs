@@ -1,19 +1,24 @@
 use async_trait::async_trait;
 use b2p_domain::{Codestream, Package};
-use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::AppError;
 
-/// One entry of a Package's changelog.
+pub use b2p_domain::ChangelogEntry;
+
+/// Source information for a Package in a Codestream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChangelogEntry {
-    /// When the entry was written.
-    pub date: Timestamp,
-    /// Who wrote it.
-    pub author: String,
-    /// The entry text; Bug IDs and CVEs in it are Changelog References.
-    pub text: String,
+pub struct PackageSource {
+    /// The Package.
+    pub package: Package,
+    /// The Codestream it was read from.
+    pub codestream: Codestream,
+    /// Current version.
+    pub version: String,
+    /// Project where the Package is developed, if known.
+    pub devel_project: Option<String>,
+    /// Changelog entries, newest first.
+    pub changelog: Vec<ChangelogEntry>,
 }
 
 /// Build state of a Package in one repository and architecture.
@@ -28,9 +33,6 @@ pub struct BuildStatus {
 }
 
 /// What a Build Service knows about a Package in a Codestream.
-///
-/// Provisional: the Slice 7 spike on the real `osc api` output may adjust
-/// the fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
     /// The Package.
@@ -49,27 +51,69 @@ pub struct PackageInfo {
     pub open_requests: Vec<String>,
 }
 
+impl PackageInfo {
+    /// Assemble [`PackageInfo`] from its constituent parts.
+    #[must_use]
+    pub fn new(
+        source: PackageSource,
+        build_status: Vec<BuildStatus>,
+        open_requests: Vec<String>,
+    ) -> Self {
+        Self {
+            package: source.package,
+            codestream: source.codestream,
+            version: source.version,
+            changelog: source.changelog,
+            devel_project: source.devel_project,
+            build_status,
+            open_requests,
+        }
+    }
+}
+
 /// A Build Service instance (OBS or IBS).
 #[async_trait]
 pub trait BuildService: Send + Sync {
     /// Name of this instance (`obs`, `ibs`); matches `Codestream::instance`.
     fn name(&self) -> &str;
 
-    /// Read a Package in a Codestream.
-    ///
-    /// # Errors
-    ///
-    /// [`AppError::NotFound`] when the Package is not in the Codestream,
-    /// [`AppError::Unreachable`] when the instance cannot be reached.
+    /// Read the Package source: version, devel project, and changelog.
+    async fn package_source(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageSource, AppError>;
+
+    /// Read the build status per repository and architecture.
+    async fn build_status(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<BuildStatus>, AppError>;
+
+    /// Read open requests against the Package.
+    async fn open_requests(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<String>, AppError>;
+
+    /// Read the full [`PackageInfo`] by combining source, status, and
+    /// requests.
     async fn package_info(
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<PackageInfo, AppError>;
+    ) -> Result<PackageInfo, AppError> {
+        let (source, status, requests) = tokio::try_join!(
+            self.package_source(package, codestream),
+            self.build_status(package, codestream),
+            self.open_requests(package, codestream),
+        )?;
+        Ok(PackageInfo::new(source, status, requests))
+    }
 
-    /// Read a Package in a Codestream, bypassing any cache.
-    ///
-    /// Default implementation delegates to [`BuildService::package_info`].
+    /// Read the full [`PackageInfo`], bypassing any cache.
     async fn package_info_fresh(
         &self,
         package: &Package,

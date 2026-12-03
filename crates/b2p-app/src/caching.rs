@@ -13,8 +13,8 @@ use jiff::{Span, Timestamp};
 
 use crate::AppError;
 use crate::ports::{
-    BugTracker, BuildService, Cache, CacheEntry, CacheKind, PackageInfo,
-    SearchHit, TrackerQuery,
+    BugTracker, BuildService, BuildStatus, Cache, CacheEntry, CacheKind,
+    PackageInfo, PackageSource, SearchHit, TrackerQuery,
 };
 
 /// Time-to-live settings for each kind of cached data.
@@ -298,12 +298,12 @@ impl CachingBuildService {
         Self::new(inner, cache, CachePolicy::default())
     }
 
-    async fn package_info_internal(
+    async fn package_source_internal(
         &self,
         package: &Package,
         codestream: &Codestream,
         bypass_cache: bool,
-    ) -> Result<PackageInfo, AppError> {
+    ) -> Result<PackageSource, AppError> {
         let key = format!(
             "{}:{}:{}",
             self.inner.name(),
@@ -312,7 +312,7 @@ impl CachingBuildService {
         );
         let cached = self
             .cache
-            .get(CacheKind::PackageInfo, &key)
+            .get(CacheKind::PackageSource, &key)
             .await
             .ok()
             .flatten();
@@ -321,19 +321,19 @@ impl CachingBuildService {
         if !bypass_cache
             && let Some(entry) = &cached
             && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
-            && let Ok(info) =
-                serde_json::from_slice::<PackageInfo>(&entry.payload)
+            && let Ok(source) =
+                serde_json::from_slice::<PackageSource>(&entry.payload)
         {
-            return Ok(info);
+            return Ok(source);
         }
 
-        match self.inner.package_info(package, codestream).await {
-            Ok(fresh_info) => {
-                if let Ok(payload) = serde_json::to_vec(&fresh_info) {
+        match self.inner.package_source(package, codestream).await {
+            Ok(fresh_source) => {
+                if let Ok(payload) = serde_json::to_vec(&fresh_source) {
                     let _ = self
                         .cache
                         .put(
-                            CacheKind::PackageInfo,
+                            CacheKind::PackageSource,
                             &key,
                             CacheEntry {
                                 payload,
@@ -342,14 +342,132 @@ impl CachingBuildService {
                         )
                         .await;
                 }
-                Ok(fresh_info)
+                Ok(fresh_source)
             }
             Err(err) => {
                 if let Some(entry) = cached
-                    && let Ok(stale_info) =
-                        serde_json::from_slice::<PackageInfo>(&entry.payload)
+                    && let Ok(stale_source) =
+                        serde_json::from_slice::<PackageSource>(&entry.payload)
                 {
-                    return Ok(stale_info);
+                    return Ok(stale_source);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn build_status_internal(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+        bypass_cache: bool,
+    ) -> Result<Vec<BuildStatus>, AppError> {
+        let key = format!(
+            "{}:{}:{}",
+            self.inner.name(),
+            package.as_str(),
+            codestream.project
+        );
+        let cached = self
+            .cache
+            .get(CacheKind::BuildStatus, &key)
+            .await
+            .ok()
+            .flatten();
+        let now = Timestamp::now();
+
+        if !bypass_cache
+            && let Some(entry) = &cached
+            && is_fresh(entry.fetched_at, self.policy.build_ttl, now)
+            && let Ok(status) =
+                serde_json::from_slice::<Vec<BuildStatus>>(&entry.payload)
+        {
+            return Ok(status);
+        }
+
+        match self.inner.build_status(package, codestream).await {
+            Ok(fresh_status) => {
+                if let Ok(payload) = serde_json::to_vec(&fresh_status) {
+                    let _ = self
+                        .cache
+                        .put(
+                            CacheKind::BuildStatus,
+                            &key,
+                            CacheEntry {
+                                payload,
+                                fetched_at: now,
+                            },
+                        )
+                        .await;
+                }
+                Ok(fresh_status)
+            }
+            Err(err) => {
+                if let Some(entry) = cached
+                    && let Ok(stale_status) =
+                        serde_json::from_slice::<Vec<BuildStatus>>(
+                            &entry.payload,
+                        )
+                {
+                    return Ok(stale_status);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn open_requests_internal(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+        bypass_cache: bool,
+    ) -> Result<Vec<String>, AppError> {
+        let key = format!(
+            "{}:{}:{}",
+            self.inner.name(),
+            package.as_str(),
+            codestream.project
+        );
+        let cached = self
+            .cache
+            .get(CacheKind::OpenRequests, &key)
+            .await
+            .ok()
+            .flatten();
+        let now = Timestamp::now();
+
+        if !bypass_cache
+            && let Some(entry) = &cached
+            && is_fresh(entry.fetched_at, self.policy.build_ttl, now)
+            && let Ok(requests) =
+                serde_json::from_slice::<Vec<String>>(&entry.payload)
+        {
+            return Ok(requests);
+        }
+
+        match self.inner.open_requests(package, codestream).await {
+            Ok(fresh_requests) => {
+                if let Ok(payload) = serde_json::to_vec(&fresh_requests) {
+                    let _ = self
+                        .cache
+                        .put(
+                            CacheKind::OpenRequests,
+                            &key,
+                            CacheEntry {
+                                payload,
+                                fetched_at: now,
+                            },
+                        )
+                        .await;
+                }
+                Ok(fresh_requests)
+            }
+            Err(err) => {
+                if let Some(entry) = cached
+                    && let Ok(stale_requests) =
+                        serde_json::from_slice::<Vec<String>>(&entry.payload)
+                {
+                    return Ok(stale_requests);
                 }
                 Err(err)
             }
@@ -363,12 +481,43 @@ impl BuildService for CachingBuildService {
         self.inner.name()
     }
 
+    async fn package_source(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageSource, AppError> {
+        self.package_source_internal(package, codestream, false)
+            .await
+    }
+
+    async fn build_status(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<BuildStatus>, AppError> {
+        self.build_status_internal(package, codestream, false).await
+    }
+
+    async fn open_requests(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<String>, AppError> {
+        self.open_requests_internal(package, codestream, false)
+            .await
+    }
+
     async fn package_info(
         &self,
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
-        self.package_info_internal(package, codestream, false).await
+        let (source, status, requests) = tokio::try_join!(
+            self.package_source(package, codestream),
+            self.build_status(package, codestream),
+            self.open_requests(package, codestream),
+        )?;
+        Ok(PackageInfo::new(source, status, requests))
     }
 
     async fn package_info_fresh(
@@ -376,7 +525,12 @@ impl BuildService for CachingBuildService {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
-        self.package_info_internal(package, codestream, true).await
+        let (source, status, requests) = tokio::try_join!(
+            self.package_source_internal(package, codestream, true),
+            self.build_status_internal(package, codestream, true),
+            self.open_requests_internal(package, codestream, true),
+        )?;
+        Ok(PackageInfo::new(source, status, requests))
     }
 }
 
@@ -615,5 +769,90 @@ mod tests {
         assert_eq!(res.summary, "upstream version");
         assert!(!res.stale);
         assert_eq!(*tracker.calls.lock().unwrap(), 1);
+    }
+
+    struct MockBuildService {
+        source_calls: Mutex<usize>,
+        status_calls: Mutex<usize>,
+        request_calls: Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl BuildService for MockBuildService {
+        fn name(&self) -> &str {
+            "obs"
+        }
+
+        async fn package_source(
+            &self,
+            pkg: &Package,
+            cs: &Codestream,
+        ) -> Result<PackageSource, AppError> {
+            *self.source_calls.lock().unwrap() += 1;
+            Ok(PackageSource {
+                package: pkg.clone(),
+                codestream: cs.clone(),
+                version: "1.0.0".into(),
+                devel_project: None,
+                changelog: Vec::new(),
+            })
+        }
+
+        async fn build_status(
+            &self,
+            _pkg: &Package,
+            _cs: &Codestream,
+        ) -> Result<Vec<BuildStatus>, AppError> {
+            *self.status_calls.lock().unwrap() += 1;
+            Ok(vec![BuildStatus {
+                repository: "standard".into(),
+                arch: "x86_64".into(),
+                state: "succeeded".into(),
+            }])
+        }
+
+        async fn open_requests(
+            &self,
+            _pkg: &Package,
+            _cs: &Codestream,
+        ) -> Result<Vec<String>, AppError> {
+            *self.request_calls.lock().unwrap() += 1;
+            Ok(vec!["1001".into()])
+        }
+    }
+
+    #[tokio::test]
+    async fn caching_build_service_caches_calls_independently() {
+        let service = Arc::new(MockBuildService {
+            source_calls: Mutex::new(0),
+            status_calls: Mutex::new(0),
+            request_calls: Mutex::new(0),
+        });
+        let cache = Arc::new(MockCache::default());
+        let caching =
+            CachingBuildService::with_default_policy(service.clone(), cache);
+        let pkg: Package = "curl".parse().unwrap();
+        let cs = Codestream::new("obs", "openSUSE:Factory");
+
+        // First call populates cache
+        let info = caching.package_info(&pkg, &cs).await.unwrap();
+        assert_eq!(info.version, "1.0.0");
+        assert_eq!(*service.source_calls.lock().unwrap(), 1);
+        assert_eq!(*service.status_calls.lock().unwrap(), 1);
+        assert_eq!(*service.request_calls.lock().unwrap(), 1);
+
+        // Second call hits cache for all three
+        let info2 = caching.package_info(&pkg, &cs).await.unwrap();
+        assert_eq!(info2.version, "1.0.0");
+        assert_eq!(*service.source_calls.lock().unwrap(), 1);
+        assert_eq!(*service.status_calls.lock().unwrap(), 1);
+        assert_eq!(*service.request_calls.lock().unwrap(), 1);
+
+        // Fresh call bypasses cache
+        let info3 = caching.package_info_fresh(&pkg, &cs).await.unwrap();
+        assert_eq!(info3.version, "1.0.0");
+        assert_eq!(*service.source_calls.lock().unwrap(), 2);
+        assert_eq!(*service.status_calls.lock().unwrap(), 2);
+        assert_eq!(*service.request_calls.lock().unwrap(), 2);
     }
 }

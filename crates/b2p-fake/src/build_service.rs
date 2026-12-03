@@ -1,5 +1,7 @@
 use async_trait::async_trait;
-use b2p_app::{AppError, BuildService, PackageInfo};
+use b2p_app::{
+    AppError, BuildService, BuildStatus, PackageInfo, PackageSource,
+};
 use b2p_domain::{Codestream, Package};
 
 use crate::Faults;
@@ -62,6 +64,69 @@ impl FakeBuildService {
 impl BuildService for FakeBuildService {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    async fn package_source(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageSource, AppError> {
+        self.faults.gate().await?;
+        let p = self
+            .packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "{package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })?;
+        Ok(PackageSource {
+            package: p.package.clone(),
+            codestream: p.codestream.clone(),
+            version: p.version.clone(),
+            devel_project: p.devel_project.clone(),
+            changelog: p.changelog.clone(),
+        })
+    }
+
+    async fn build_status(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<BuildStatus>, AppError> {
+        self.faults.gate().await?;
+        let p = self
+            .packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "{package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })?;
+        Ok(p.build_status.clone())
+    }
+
+    async fn open_requests(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<String>, AppError> {
+        self.faults.gate().await?;
+        let p = self
+            .packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "{package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })?;
+        Ok(p.open_requests.clone())
     }
 
     async fn package_info(

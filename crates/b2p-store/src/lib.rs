@@ -138,6 +138,8 @@ fn kind_to_str(kind: CacheKind) -> &'static str {
         CacheKind::Bug => "bug",
         CacheKind::Search => "search",
         CacheKind::BuildStatus => "build_status",
+        CacheKind::PackageSource => "package_source",
+        CacheKind::OpenRequests => "open_requests",
         CacheKind::PackageInfo => "package_info",
     }
 }

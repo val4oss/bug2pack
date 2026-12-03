@@ -259,6 +259,25 @@ pub async fn check_build_service(
     assert_eq!(info.codestream, e.codestream);
     assert!(!info.version.is_empty(), "contract: empty version");
 
+    let source = ok(
+        service.package_source(&e.package, &e.codestream).await,
+        "package source",
+    );
+    assert_eq!(source.package, e.package);
+    assert_eq!(source.codestream, e.codestream);
+    assert!(!source.version.is_empty(), "contract: empty source version");
+
+    let status = ok(
+        service.build_status(&e.package, &e.codestream).await,
+        "build status",
+    );
+    assert!(!status.is_empty(), "contract: build status is empty");
+
+    let _requests = ok(
+        service.open_requests(&e.package, &e.codestream).await,
+        "open requests",
+    );
+
     let missing = service
         .package_info(&e.missing_package, &e.codestream)
         .await;
@@ -266,6 +285,25 @@ pub async fn check_build_service(
         matches!(missing, Err(AppError::NotFound(_))),
         "contract: a missing Package must give NotFound, got {missing:?}"
     );
+
+    assert!(matches!(
+        service
+            .package_source(&e.missing_package, &e.codestream)
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service
+            .build_status(&e.missing_package, &e.codestream)
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service
+            .open_requests(&e.missing_package, &e.codestream)
+            .await,
+        Err(AppError::NotFound(_))
+    ));
 }
 
 /// Behaviour every [`DraftStore`] must have. The store must be empty.

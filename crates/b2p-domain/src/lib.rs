@@ -21,8 +21,9 @@ pub use bug_id::{BugId, ParseBugIdError, Tracker};
 pub use cve::{Cve, ParseCveError};
 pub use group::Group;
 pub use package::{
-    ChangelogReference, Codestream, Package, ParsePackageError,
-    ReferenceTarget, extract_cves, extract_references,
+    ChangelogEntry, ChangelogReference, Codestream, Package, ParsePackageError,
+    ReferenceTarget, extract_cves, extract_references, parse_changes,
+    suggest_package,
 };
 pub use role::{Role, RoleFilter};
 pub use rule::{Candidate, Rule, RuleError};

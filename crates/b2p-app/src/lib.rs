@@ -22,7 +22,7 @@ pub use handle::{
 pub use ports::{
     AnnotationStore, BugTracker, BuildService, BuildStatus, Cache, CacheEntry,
     CacheKind, ChangelogEntry, DraftStore, GroupStore, NoDraftStore,
-    NoGroupStore, PackageInfo, SearchHit, TrackerQuery,
+    NoGroupStore, PackageInfo, PackageSource, SearchHit, TrackerQuery,
 };
 pub use registry::TrackerRegistry;
 pub use update::{

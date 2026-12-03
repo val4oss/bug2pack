@@ -12,7 +12,11 @@ pub enum CacheKind {
     Search,
     /// Build status of a Package.
     BuildStatus,
-    /// Package versions and changelogs.
+    /// Package versions, devel project, and changelogs.
+    PackageSource,
+    /// Open requests against a Package.
+    OpenRequests,
+    /// Combined Package information.
     PackageInfo,
 }
 

@@ -168,6 +168,106 @@ pub fn extract_cves(text: &str) -> Vec<Cve> {
         .collect()
 }
 
+/// One entry of a Package's changelog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangelogEntry {
+    /// When the entry was written.
+    pub date: Timestamp,
+    /// Who wrote it.
+    pub author: String,
+    /// The entry text; Bug IDs and CVEs in it are Changelog References.
+    pub text: String,
+}
+
+fn parse_changes_date(s: &str) -> Option<Timestamp> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    let month = match parts[1].to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let day: i8 = parts[2].parse().ok()?;
+    let time_parts: Vec<&str> = parts[3].split(':').collect();
+    if time_parts.len() != 3 {
+        return None;
+    }
+    let hour: i8 = time_parts[0].parse().ok()?;
+    let min: i8 = time_parts[1].parse().ok()?;
+    let sec: i8 = time_parts[2].parse().ok()?;
+    let year: i16 = parts.last()?.parse().ok()?;
+
+    let dt = jiff::civil::date(year, month, day).at(hour, min, sec, 0);
+    jiff::tz::TimeZone::UTC.to_timestamp(dt).ok()
+}
+
+/// Parse the raw text of a `.changes` file into a list of [`ChangelogEntry`],
+/// newest first.
+#[must_use]
+pub fn parse_changes(raw: &str) -> Vec<ChangelogEntry> {
+    let mut entries = Vec::new();
+    let sections = raw.split("\n---");
+    for sec in sections {
+        let trimmed = sec.trim_start_matches('-').trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut lines = trimmed.lines();
+        let Some(first_line) = lines.next() else {
+            continue;
+        };
+        let (date, author) = if let Some((d, a)) = first_line.split_once(" - ")
+        {
+            let ts =
+                parse_changes_date(d.trim()).unwrap_or(Timestamp::UNIX_EPOCH);
+            (ts, a.trim().to_string())
+        } else {
+            (Timestamp::UNIX_EPOCH, first_line.trim().to_string())
+        };
+        let body: String =
+            lines.collect::<Vec<_>>().join("\n").trim().to_string();
+        entries.push(ChangelogEntry {
+            date,
+            author,
+            text: body,
+        });
+    }
+    entries
+}
+
+// Pattern matching a SUSE security Bug summary:
+// `VUL-<n>: CVE-...: <package>: <description>`
+const VUL_PATTERN: &str = concat!(
+    r"(?i)^VUL-\d+:\s*",
+    r"(?:CVE-\d{4}-\d{4,}(?:,\s*|\s+)*)+:\s*",
+    r"([a-zA-Z0-9][a-zA-Z0-9._+-:]*):\s*"
+);
+
+#[allow(clippy::expect_used, reason = "constant pattern, tested")]
+static VUL_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(VUL_PATTERN).expect("VUL_PATTERN is valid"));
+
+/// Suggest a [`Package`] name from a Bug's summary, if it follows the
+/// SUSE security bug pattern `VUL-<n>: CVE-...: <package>: ...`.
+#[must_use]
+pub fn suggest_package(summary: &str) -> Option<Package> {
+    let caps = VUL_REGEX.captures(summary.trim())?;
+    let pkg_name = caps.get(1)?.as_str();
+    pkg_name.parse::<Package>().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +322,47 @@ mod tests {
         let cves = extract_cves("VUL-0: CVE-2024-1234: curl: bsc#5");
         assert_eq!(cves.len(), 1);
         assert_eq!(cves[0].to_string(), "CVE-2024-1234");
+    }
+
+    #[test]
+    fn parses_changes_entries() {
+        let raw = r#"-------------------------------------------------------------------
+Mon Oct 26 11:55:32 UTC 2026 - Tomáš Chvátal <tomas.chvatal@gmail.com>
+
+- Make the wcurl subpackage noarch
+
+-------------------------------------------------------------------
+Thu Oct 15 13:43:37 UTC 2026 - Pedro Monreal <pmonreal@suse.com>
+
+- Enable also the ftp protocol (bsc#1248984)
+"#;
+        let entries = parse_changes(raw);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries[0].author,
+            "Tomáš Chvátal <tomas.chvatal@gmail.com>"
+        );
+        assert_eq!(entries[0].date.to_string(), "2026-10-26T11:55:32Z");
+        assert!(entries[0].text.contains("wcurl"));
+        assert_eq!(entries[1].author, "Pedro Monreal <pmonreal@suse.com>");
+        assert_eq!(entries[1].date.to_string(), "2026-10-15T13:43:37Z");
+        assert!(entries[1].text.contains("bsc#1248984"));
+    }
+
+    #[test]
+    fn suggests_packages_from_vul_summaries() {
+        assert_eq!(
+            suggest_package(
+                "VUL-0: CVE-2024-1001: curl: heap overflow in SOCKS5"
+            ),
+            Some(Package("curl".into()))
+        );
+        assert_eq!(
+            suggest_package(
+                "VUL-1: CVE-2024-1002, CVE-2024-1003: openssl-3: side channel"
+            ),
+            Some(Package("openssl-3".into()))
+        );
+        assert_eq!(suggest_package("curl: crash on HTTP/2 upgrade"), None);
     }
 }

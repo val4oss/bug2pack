@@ -14,7 +14,7 @@ mod group_store;
 pub use annotation_store::AnnotationStore;
 pub use bug_tracker::{BugTracker, SearchHit, TrackerQuery};
 pub use build_service::{
-    BuildService, BuildStatus, ChangelogEntry, PackageInfo,
+    BuildService, BuildStatus, ChangelogEntry, PackageInfo, PackageSource,
 };
 pub use cache::{Cache, CacheEntry, CacheKind};
 pub use draft_store::{DraftStore, NoDraftStore};
