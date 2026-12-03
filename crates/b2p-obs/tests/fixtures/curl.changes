@@ -1,0 +1,22 @@
+-------------------------------------------------------------------
+Mon Oct 26 11:55:32 UTC 2026 - Alice Dev <alice@example.com>
+
+- Make the wcurl subpackage noarch: it ships a single shell
+  script wrapper, so the architecture-specific build was
+  flagged by no-binary; also capitalise its summary
+- Drop the obsolete Group tags from the fish and zsh
+  completion subpackages
+
+-------------------------------------------------------------------
+Thu Oct 15 13:43:37 UTC 2026 - Bob Packager <bob@example.com>
+
+- Enable also the ftp protocol in the mini package so that dnf and
+  dnf5 can use ftp internally. (bsc#1000004)
+
+-------------------------------------------------------------------
+Thu Oct 15 08:59:18 UTC 2026 - Bob Packager <bob@example.com>
+
+- Update to 8.23.0:
+  * Security fixes:
+    - CVE-2026-92388: FTP wildcard write callback mixup (bsc#1000001)
+    - CVE-2026-92389: TFTP direction confusion (bsc#1000002)

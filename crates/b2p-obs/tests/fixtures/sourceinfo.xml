@@ -1,0 +1,16 @@
+<sourceinfo package="curl" rev="230" vrev="3" srcmd5="4402a91c2b9de9e8e72604f6cba29724" verifymd5="4402a91c2b9de9e8e72604f6cba29724">
+  <filename>curl.spec</filename>
+  <name>curl</name>
+  <version>8.23.0</version>
+  <release>0</release>
+  <subpacks>curl</subpacks>
+  <subpacks>libcurl4</subpacks>
+  <subpacks>libcurl-devel</subpacks>
+  <subpacks>libcurl-devel-doc</subpacks>
+  <subpacks>curl-fish-completion</subpacks>
+  <subpacks>curl-zsh-completion</subpacks>
+  <subpacks>wcurl</subpacks>
+  <deps>groff</deps>
+  <deps>libtool</deps>
+  <deps>pkgconfig</deps>
+</sourceinfo>

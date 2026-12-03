@@ -1,0 +1,16 @@
+<resultlist state="c750ae03b57f9afce2d6691cdf26777a">
+  <result project="openSUSE:Factory" repository="standard" arch="x86_64" code="published" state="published">
+    <status package="curl" code="succeeded"/>
+    <status package="curl:mini" code="succeeded"/>
+  </result>
+  <result project="openSUSE:Factory" repository="standard" arch="i586" code="published" state="published">
+    <status package="curl" code="succeeded"/>
+    <status package="curl:mini" code="excluded">
+      <details>package whitelist</details>
+    </status>
+  </result>
+  <result project="openSUSE:Factory" repository="snapshot" arch="x86_64" code="unpublished" state="unpublished">
+    <status package="curl" code="disabled"/>
+    <status package="curl:mini" code="disabled"/>
+  </result>
+</resultlist>

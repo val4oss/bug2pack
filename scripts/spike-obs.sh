@@ -59,8 +59,6 @@ src="/source/$project/$package"
 
 # Version: sourceinfo, parsed spec (name, version, release).
 record sourceinfo "$src?view=info&parse=1"
-# Same, following links (maintenance Codestreams link to curl.NNNNN).
-record sourceinfo_expanded "$src?view=info&parse=1&expand=1"
 # File list and link target.
 record files "$src"
 record files_expanded "$src?expand=1"
