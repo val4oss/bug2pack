@@ -28,6 +28,11 @@ else
     echo "Error: No valid semantic version provided" >&2
     exit 1
 fi
+current_version=$(sed -n -E 's/^version = "(.*)"/\1/p' Cargo.toml | head -n 1)
+if [ "${version}" = "${current_version}" ]; then
+    echo "Error: version ${version} is already the version in Cargo.toml" >&2
+    exit 1
+fi
 echo "Versioning release ${version}..."
 
 tag="v${version}"
