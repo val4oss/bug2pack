@@ -1,0 +1,76 @@
+# CHANGELOG
+
+> All notable changes to this project will be documented in this file.
+
+## [Unreleased]
+
+### Added
+
+- `scripts/spike-obs.sh` read-only recording script for OBS/IBS API
+  exploration in preparation for Slice 7.
+- `TrackerQuery::Role` port variant to query a specific role directly at
+  the tracker adapter level.
+- Detailed debug tracing across the search, caching, adapter, and TUI
+  event loop.
+
+### Changed
+
+- Email search across all roles now sends a single HTTP request using
+  Bugzilla boolean charts (`j_top=OR`) instead of four concurrent
+  sub-queries, preventing connection drops and reducing server load.
+- Single-role email searches now query only the requested field
+  (`assigned_to`, `creator`, `cc`, or `requestees.login_name`).
+- Bug details view displays bug URLs instead of plain identifiers in
+  the details box.
+- Update confirmation summary formats changes as `field: old → new` and
+  includes the QA contact.
+- Real-time email check status (`… checking`, `✓ known`, `✗ not known`,
+  `? not checked`) is displayed beneath person fields in the update form.
+- Default log filter for project crates (`b2p*`, `bug2pack`) set to `debug`
+  in `b2p.log`.
+
+### Fixed
+
+- Needinfo flag updates on Bugzilla send `new: true` to prevent replacing
+  existing flags, and provide flag `id` when clearing requests.
+- Bugzilla adapter returns `AppError::ReadOnly` when update attempts occur
+  without an API key.
+- Refreshing search results (`r`) in the results view preserves and applies
+  the active `status_filter`.
+- Release script prevents re-releasing the currently configured version.
+
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- Fast keyboard-driven Terminal User Interface (`b2p-tui`) built with
+  Ratatui using an Elm-style Model-Update-View architecture.
+- Search view supporting Bug IDs, email addresses, and keywords.
+- Role filters (`All`, `Assignee`, `Reporter`, `Cc`, `Needinfo`) and
+  Status filters (`All`, `Open`, `Closed`).
+- Results list and preview with column sorting, live filtering (`/`),
+  splitting by status/assignee/priority, and panel toggles (`p`/`P`).
+- Comprehensive bug details view displaying threads, private comments,
+  Needinfo requests, activity history, and tracker-specific fields.
+- SUSE Bugzilla adapter (`b2p-bugzilla`) over REST API supporting
+  authenticated and anonymous read-only access.
+- SQLite persistence (`b2p-store`) for local-only Annotations (Tags,
+  Notes, Package Links) and disposable search/bug cache with TTL policies.
+- Custom bug grouping and rule expression language (`b2p-domain`) with
+  saved searches and recent search history.
+- Bug update workflow with multi-line text input, draft persistence,
+  concurrent edit collision detection, and confirmation summaries.
+- Release automation script (`scripts/release.sh`) and dev recipes.
+
+### Changed
+
+- Unified mouse selection across details and preview boxes.
+- Styled activity timeline and threaded comment replies.
+- Refactored group storage into an application port.
+
+### Fixed
+
+- Multi-line comment text wrapping and cursor tracking in edit dialogs.
+- Sanitized bidirectional and unicode control characters in tracker text.
+- Normalized trailing slashes in Bugzilla base URLs.
+- Handled API key transmission via query parameters for Bugzilla < 5.1.2.
