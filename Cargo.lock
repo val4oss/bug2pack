@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-domain",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-bugzilla"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-app",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jiff",
  "regex",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-fake"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-app",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-obs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-app",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-store"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-app",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "b2p-tui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "b2p-app",
  "b2p-fake",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "bug2pack"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "b2p-app",
