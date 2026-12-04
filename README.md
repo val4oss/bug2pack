@@ -33,6 +33,26 @@ Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
 (`curl`). Press `F1` for the keys. The plan is in
 [docs/PLAN.md](docs/PLAN.md).
 
+## Screenshots
+
+### Search View
+![Search View](docs/img/01-search.png)
+
+### Bug List View
+![Bug List View](docs/img/02-list.png)
+
+### Bug Details View
+![Bug Details View](docs/img/03-bug.png)
+
+### Bug Update View
+![Bug Update View](docs/img/04-bug-update.png)
+
+### Packages View
+![Packages View](docs/img/05-package.png)
+
+### Groups View
+![Groups View](docs/img/06-group.png)
+
 ## Configuration
 
 | Setting | Environment | `~/.config/b2p/config.toml` |

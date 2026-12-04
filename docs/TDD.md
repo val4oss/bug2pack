@@ -165,8 +165,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 
 ### Search view
 
-![01-search-view](./img/01-search.png)
-
 - Title + introduction
 - A single search box; the kind of input is detected automatically:
   - **Bug ID**: `bsc#123456`, `boo#123456` or `bnc#123456` (normalised to
@@ -192,8 +190,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   *Reported by me*, *CC'd* (shown only when the Maintainer's email is known).
 
 ### List preview
-
-![02-list-preview](./img/02-list-preview.png)
 
 - Left panel with the list of Bugs: Bug ID, priority, severity, Status,
   truncated summary, last update date, Tags.
@@ -245,8 +241,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 
 ### Bug details view
 
-![03-bug-details-view](./img/03-bug-detail.png)
-
 - Full details of the Bug, full screen, from the preview.
 - All fields missing from the preview, including tracker-specific ones.
 - All Comments as Threads.
@@ -270,8 +264,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   returned, with a red banner and the reason in place of the Comments.
 
 ### Update bug view
-
-![04-update-bug-view](./img/04-update.png)
 
 - Update fields of a Bug: Status, assignee, priority, severity.
 - Set and clear Needinfo Requests.
@@ -321,8 +313,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 
 ### Group view
 
-![05-group-view](./img/05-sections-tags.png)
-
 - Shows Groups: named sets of Bugs filled automatically by a Rule.
 - A Group's candidates are the Bugs returned by Saved Searches plus every Bug
   carrying an Annotation; a Group may restrict itself to some Saved Searches.
@@ -340,8 +330,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 - Select a Bug to open its details view.
 
 ### Packages view
-
-![06-package-view](./img/06-OBS-IBS-package.png)
 
 - Versions per Codestream (OBS and IBS). The Codestreams shown are a list
   configured per Build Service; the OBS default is `openSUSE:Factory`.
@@ -388,8 +376,6 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 
 ### Command Palette [FOR LATER]
 
-![07-command-palette](./img/07-command-palette.png)
-
 - A command palette to quickly access commands and actions within the TUI.
 - `:` is reserved for it from the start.
 
@@ -405,8 +391,6 @@ clipboard with OSC 52. Any key press clears the selection, and the wheel
 scrolls the preview and the details.
 
 ### Tokens Keymap
-
-![08-tokens-keymap](./img/08-tokens-keymap.png)
 
 - Settings to define colors, keymaps, information about glyphs, etc.
 - Default navigation: vim-style **and** arrow keys (`j/k` or `↓/↑`, `g/G`,
