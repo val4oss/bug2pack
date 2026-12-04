@@ -55,6 +55,11 @@ impl Scroller {
         self.viewport.get().saturating_sub(1).max(1)
     }
 
+    /// Reset the scroll position back to the top.
+    pub fn reset(&self) {
+        self.offset.set(0);
+    }
+
     /// Move for one of the scrolling actions; `false` for any other action.
     pub fn apply(&self, action: Action) -> bool {
         let now = self.offset.get();

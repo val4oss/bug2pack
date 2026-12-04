@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use b2p_app::domain::Tracker;
-use b2p_app::{App, AppHandle, Command, TrackerRegistry};
-use b2p_fake::FakeBugTracker;
+use b2p_app::{App, AppHandle, BuildServiceRegistry, Command, TrackerRegistry};
+use b2p_fake::{FakeBugTracker, FakeBuildService};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -29,7 +29,13 @@ pub(crate) fn test_app_with(tracker: FakeBugTracker) -> App {
     let registry =
         TrackerRegistry::new().with(Tracker::Bugzilla, Arc::new(tracker));
     let annotations = Arc::new(b2p_fake::InMemoryAnnotationStore::new());
+    let build_services = Arc::new(
+        BuildServiceRegistry::new()
+            .with("obs", Arc::new(FakeBuildService::bundled("obs")))
+            .with("ibs", Arc::new(FakeBuildService::bundled("ibs"))),
+    );
     App::new(Arc::new(registry), annotations, Tracker::Bugzilla)
+        .with_build_services(build_services)
 }
 
 /// [`test_app`] running behind a handle. Must be called inside a Tokio

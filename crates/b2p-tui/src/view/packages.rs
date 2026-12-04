@@ -2,14 +2,17 @@
 //! changelogs per Codestream for Packages carrying a Package Link.
 
 use b2p_app::BuildStatus;
-use b2p_app::domain::{Package, extract_references};
+use b2p_app::domain::{
+    Codestream, Package, extract_changelog_references, extract_references,
+};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 
-use super::panel;
+use super::text::width as text_width;
+use super::{PRIMARY, boxed_section, panel};
 use crate::model::{Model, Zone};
 
 /// Render the Packages screen (tab 4).
@@ -98,21 +101,31 @@ fn render_package_list(
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
-    let pkg_name = model
-        .packages
-        .active_package
-        .as_ref()
-        .map(|p| p.as_str().to_owned())
-        .unwrap_or_else(|| "Package Details".to_owned());
+/// Sort codestreams so `openSUSE:Factory` appears first, followed by others.
+pub(crate) fn sorted_codestreams(
+    codestreams: &[Codestream],
+) -> Vec<Codestream> {
+    let mut sorted = codestreams.to_vec();
+    sorted.sort_by(|a, b| {
+        let a_factory = a.project == "openSUSE:Factory";
+        let b_factory = b.project == "openSUSE:Factory";
+        match (a_factory, b_factory) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.instance.cmp(&b.instance).then(a.project.cmp(&b.project)),
+        }
+    });
+    sorted
+}
 
-    let is_focused =
-        model.packages.focus == crate::model::PackagesFocus::Details;
-    let block = panel(&pkg_name, is_focused);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
+    let is_details_active =
+        model.packages.focus != crate::model::PackagesFocus::List;
 
     let Some(pkg) = &model.packages.active_package else {
+        let block = panel("Package Details", is_details_active);
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
         let lines = vec![
             Line::default(),
             Line::styled(
@@ -124,90 +137,424 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
         return;
     };
 
-    let mut lines = Vec::new();
+    let box_width = usize::from(area.width);
+    let mut all_lines = Vec::new();
 
-    for cs in &model.codestreams {
-        lines.push(Line::default());
-        let cs_hdr = format!("─── {}:{} ───", cs.instance, cs.project);
-        lines
-            .push(Line::styled(cs_hdr, Style::new().fg(super::PRIMARY).bold()));
+    // 1. Overview box
+    let is_overview_focused =
+        model.packages.focus == crate::model::PackagesFocus::Overview;
+    let overview_lines =
+        render_overview_box(model, pkg, box_width, is_overview_focused);
+    let overview_len = overview_lines.len();
+    all_lines.extend(overview_lines);
 
-        let key = (pkg.clone(), cs.clone());
-        if let Some(info) = model.packages.package_info.get(&key) {
-            let mut info_spans = vec![
-                Span::styled("  Version: ", Style::new().bold()),
-                Span::raw(info.version.clone()),
-            ];
-            if let Some(devel) = &info.devel_project {
-                info_spans.push(Span::raw("   "));
-                info_spans.push(Span::styled("Devel: ", Style::new().bold()));
-                info_spans.push(Span::raw(devel.clone()));
+    // 2. Codestream boxes sorted with Factory first
+    let sorted = sorted_codestreams(&model.codestreams);
+    let mut project_ranges = Vec::new();
+    for (idx, cs) in sorted.iter().enumerate() {
+        all_lines.push(Line::default());
+        let start = all_lines.len();
+        let is_proj_focused =
+            model.packages.focus == crate::model::PackagesFocus::Project(idx);
+        let cs_lines =
+            render_codestream_box(model, pkg, cs, box_width, is_proj_focused);
+        let end = start + cs_lines.len();
+        project_ranges.push((start, end));
+        all_lines.extend(cs_lines);
+    }
+
+    if model.packages.ensure_visible.get() {
+        model.packages.ensure_visible.set(false);
+        match model.packages.focus {
+            crate::model::PackagesFocus::List => {}
+            crate::model::PackagesFocus::Overview => {
+                let end = u16::try_from(overview_len).unwrap_or(u16::MAX);
+                model.packages.scroll.reveal(0, end);
             }
-            lines.push(Line::from(info_spans));
-
-            let req_text = if info.open_requests.is_empty() {
-                "none".to_owned()
-            } else {
-                info.open_requests.join(", ")
-            };
-            lines.push(Line::from(vec![
-                Span::styled("  Open requests: ", Style::new().bold()),
-                Span::raw(req_text),
-            ]));
-
-            let active_builds: Vec<&b2p_app::BuildStatus> = info
-                .build_status
-                .iter()
-                .filter(|bs| bs.is_active())
-                .collect();
-            if !active_builds.is_empty() {
-                lines
-                    .push(Line::styled("  Build status:", Style::new().bold()));
-                for bs in active_builds {
-                    lines.push(render_build_status_line(bs));
+            crate::model::PackagesFocus::Project(idx) => {
+                if let Some(&(start, end)) = project_ranges.get(idx) {
+                    let s_u16 = u16::try_from(start).unwrap_or(0);
+                    let e_u16 = u16::try_from(end).unwrap_or(u16::MAX);
+                    model.packages.scroll.reveal(s_u16, e_u16);
                 }
             }
-
-            if !info.changelog.is_empty() {
-                lines.push(Line::styled("  Changelog:", Style::new().bold()));
-                for entry in info.changelog.iter().take(3) {
-                    lines.push(Line::from(vec![
-                        Span::styled(
-                            "    • ",
-                            Style::new().fg(Color::DarkGray),
-                        ),
-                        Span::styled(
-                            entry.date.to_string(),
-                            Style::new().fg(Color::DarkGray),
-                        ),
-                        Span::styled(" - ", Style::new().fg(Color::DarkGray)),
-                        Span::styled(
-                            entry.author.clone(),
-                            Style::new().fg(Color::DarkGray),
-                        ),
-                    ]));
-                    for l in entry.text.lines().take(4) {
-                        lines.push(render_changelog_line(l));
-                    }
-                }
-            }
-        } else if let Some(err) = model.packages.errors.get(&key) {
-            lines.push(Line::from(vec![
-                Span::styled("  ✗ ", Style::new().fg(Color::Red)),
-                Span::styled(err.clone(), Style::new().fg(Color::Red)),
-            ]));
-        } else {
-            lines.push(Line::from(vec![Span::styled(
-                format!("  {} loading…", crate::view::spinner(model)),
-                Style::new().fg(Color::Yellow),
-            )]));
         }
     }
 
-    let p = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((model.packages.scroll as u16, 0));
-    frame.render_widget(p, inner);
+    let scroll_y = model.packages.scroll.fit(all_lines.len(), area.height);
+    let p = Paragraph::new(all_lines).scroll((scroll_y, 0));
+    frame.render_widget(p, area);
+}
+
+fn render_overview_box(
+    model: &Model,
+    pkg: &Package,
+    box_width: usize,
+    focused: bool,
+) -> Vec<Line<'static>> {
+    let mut content = Vec::new();
+
+    // 1. Devel project (OBS)
+    let devel_proj = model
+        .codestreams
+        .iter()
+        .filter(|cs| cs.instance.eq_ignore_ascii_case("obs"))
+        .find_map(|cs| {
+            model
+                .packages
+                .package_info
+                .get(&(pkg.clone(), cs.clone()))
+                .and_then(|info| info.devel_project.as_deref())
+        })
+        .or_else(|| {
+            model.codestreams.iter().find_map(|cs| {
+                model
+                    .packages
+                    .package_info
+                    .get(&(pkg.clone(), cs.clone()))
+                    .and_then(|info| info.devel_project.as_deref())
+            })
+        });
+
+    let mut devel_spans =
+        vec![Span::styled("Devel project (OBS): ", Style::new().bold())];
+    if let Some(d) = devel_proj {
+        devel_spans.push(Span::styled(d.to_owned(), Style::new().fg(PRIMARY)));
+    } else {
+        devel_spans
+            .push(Span::styled("(none)", Style::new().fg(Color::DarkGray)));
+    }
+    content.push(Line::from(devel_spans));
+    content.push(Line::default());
+
+    // 2. Codestreams & Versions list starting by openSUSE:Factory
+    content.push(Line::styled("Codestreams & Versions:", Style::new().bold()));
+    let sorted = sorted_codestreams(&model.codestreams);
+    if sorted.is_empty() {
+        content.push(Line::styled(
+            "  (no codestreams configured)",
+            Style::new().fg(Color::DarkGray),
+        ));
+    } else {
+        for cs in &sorted {
+            let key = (pkg.clone(), cs.clone());
+            let name_str = format!("{}:{}", cs.instance, cs.project);
+            let ver_span = if let Some(info) =
+                model.packages.package_info.get(&key)
+            {
+                Span::raw(info.version.clone())
+            } else if let Some(err) = model.packages.errors.get(&key) {
+                Span::styled(format!("✗ {err}"), Style::new().fg(Color::Red))
+            } else {
+                Span::styled(
+                    format!("{} loading…", super::spinner(model)),
+                    Style::new().fg(Color::Yellow),
+                )
+            };
+            content.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    format!("{:<30} ", name_str),
+                    Style::new().fg(Color::Gray),
+                ),
+                ver_span,
+            ]));
+        }
+    }
+    content.push(Line::default());
+
+    // 3. Linked bugs in bug2pack annotations
+    content.push(Line::styled(
+        "Linked Bugs in bug2pack:",
+        Style::new().bold(),
+    ));
+    let mut linked_bugs: Vec<b2p_app::domain::BugId> = Vec::new();
+    for (bug_id, ann) in &model.annotations {
+        if ann.package_links.iter().any(|l| &l.package == pkg) {
+            linked_bugs.push(bug_id.clone());
+        }
+    }
+    linked_bugs.sort();
+
+    if linked_bugs.is_empty() {
+        content
+            .push(Line::styled("  (none)", Style::new().fg(Color::DarkGray)));
+    } else {
+        for bug_id in linked_bugs {
+            let summary =
+                model.bugs.get(&bug_id).map(|b| b.summary.as_str()).or_else(
+                    || {
+                        model
+                            .results
+                            .as_ref()
+                            .and_then(|r| r.rows().find(|h| h.bug.id == bug_id))
+                            .map(|h| h.bug.summary.as_str())
+                    },
+                );
+            let mut bug_spans = vec![
+                Span::styled("  • ", Style::new().fg(PRIMARY)),
+                Span::styled(bug_id.to_string(), Style::new().bold()),
+            ];
+            if let Some(s) = summary {
+                bug_spans.push(Span::raw(format!(": {s}")));
+            }
+            content.push(Line::from(bug_spans));
+        }
+    }
+
+    let title = format!("Package Overview · {pkg}");
+    boxed_section(&title, content, box_width, focused)
+}
+
+fn render_codestream_box(
+    model: &Model,
+    pkg: &Package,
+    cs: &Codestream,
+    box_width: usize,
+    focused: bool,
+) -> Vec<Line<'static>> {
+    let inner_width = box_width.saturating_sub(2);
+    let title = format!("{} ({})", cs.project, cs.instance.to_uppercase());
+
+    let key = (pkg.clone(), cs.clone());
+    let Some(info) = model.packages.package_info.get(&key) else {
+        let content = if let Some(err) = model.packages.errors.get(&key) {
+            vec![
+                Line::default(),
+                Line::from(vec![
+                    Span::styled("  ✗ ", Style::new().fg(Color::Red)),
+                    Span::styled(err.clone(), Style::new().fg(Color::Red)),
+                ]),
+            ]
+        } else {
+            vec![
+                Line::default(),
+                Line::from(vec![Span::styled(
+                    format!("  {} loading…", super::spinner(model)),
+                    Style::new().fg(Color::Yellow),
+                )]),
+            ]
+        };
+        return boxed_section(&title, content, box_width, focused);
+    };
+
+    let use_two_columns = inner_width >= 60;
+    let (left_w, right_w) = if use_two_columns {
+        let lw = (inner_width * 55) / 100;
+        let rw = inner_width.saturating_sub(lw + 3);
+        (lw, rw)
+    } else {
+        (inner_width, inner_width)
+    };
+
+    // Column 1: Left
+    let mut left_lines = Vec::new();
+    let req_text = if info.open_requests.is_empty() {
+        "none".to_owned()
+    } else {
+        info.open_requests.join(", ")
+    };
+    left_lines.push(Line::from(vec![
+        Span::styled("Open requests: ", Style::new().bold()),
+        Span::raw(req_text),
+    ]));
+    left_lines.push(Line::default());
+
+    let active_builds: Vec<&BuildStatus> = info
+        .build_status
+        .iter()
+        .filter(|bs| bs.is_active())
+        .collect();
+    if !active_builds.is_empty() {
+        left_lines.push(Line::styled("Build status:", Style::new().bold()));
+        for bs in active_builds {
+            left_lines.push(render_build_status_line(bs));
+        }
+        left_lines.push(Line::default());
+    }
+
+    if !info.changelog.is_empty() {
+        left_lines.push(Line::styled("Changelog:", Style::new().bold()));
+        for entry in info.changelog.iter().take(3) {
+            left_lines.push(Line::from(vec![
+                Span::styled("• ", Style::new().fg(Color::DarkGray)),
+                Span::styled(
+                    entry.date.strftime("%Y-%m-%d").to_string(),
+                    Style::new().fg(Color::DarkGray),
+                ),
+                Span::styled(" - ", Style::new().fg(Color::DarkGray)),
+                Span::styled(
+                    entry.author.clone(),
+                    Style::new().fg(Color::DarkGray),
+                ),
+            ]));
+            for l in entry.text.lines().take(3) {
+                left_lines.push(render_changelog_line(l));
+            }
+        }
+    }
+
+    // Column 2: Right (Referenced in Changelog)
+    let (cves, bugs) = extract_changelog_references(&info.changelog);
+    let is_expanded = model.packages.expanded_projects.contains(cs);
+    let mut right_lines = Vec::new();
+    right_lines.push(Line::styled(
+        "Referenced in Changelog:",
+        Style::new().bold(),
+    ));
+
+    // CVEs section
+    right_lines.push(Line::styled("  CVEs:", Style::new().bold()));
+    if cves.is_empty() {
+        right_lines
+            .push(Line::styled("    (none)", Style::new().fg(Color::DarkGray)));
+    } else if !is_expanded && cves.len() > 5 {
+        for cve in cves.iter().take(5) {
+            right_lines.push(Line::from(vec![
+                Span::styled("    • ", Style::new().fg(PRIMARY)),
+                Span::raw(cve.clone()),
+            ]));
+        }
+        let remaining = cves.len() - 5;
+        right_lines.push(Line::from(vec![Span::styled(
+            format!("    ... ({remaining} more, Enter to see more)"),
+            Style::new().fg(Color::Yellow),
+        )]));
+    } else {
+        for cve in &cves {
+            right_lines.push(Line::from(vec![
+                Span::styled("    • ", Style::new().fg(PRIMARY)),
+                Span::raw(cve.clone()),
+            ]));
+        }
+        if is_expanded && cves.len() > 5 {
+            right_lines.push(Line::styled(
+                "    (Enter to collapse)",
+                Style::new().fg(Color::DarkGray),
+            ));
+        }
+    }
+
+    right_lines.push(Line::default());
+
+    // Bugzilla section
+    right_lines.push(Line::styled("  Bugzilla:", Style::new().bold()));
+    if bugs.is_empty() {
+        right_lines
+            .push(Line::styled("    (none)", Style::new().fg(Color::DarkGray)));
+    } else if !is_expanded && bugs.len() > 5 {
+        for bug in bugs.iter().take(5) {
+            right_lines.push(Line::from(vec![
+                Span::styled("    • ", Style::new().fg(PRIMARY)),
+                Span::raw(bug.clone()),
+            ]));
+        }
+        let remaining = bugs.len() - 5;
+        right_lines.push(Line::from(vec![Span::styled(
+            format!("    ... ({remaining} more, Enter to see more)"),
+            Style::new().fg(Color::Yellow),
+        )]));
+    } else {
+        for bug in &bugs {
+            right_lines.push(Line::from(vec![
+                Span::styled("    • ", Style::new().fg(PRIMARY)),
+                Span::raw(bug.clone()),
+            ]));
+        }
+        if is_expanded && bugs.len() > 5 {
+            right_lines.push(Line::styled(
+                "    (Enter to collapse)",
+                Style::new().fg(Color::DarkGray),
+            ));
+        }
+    }
+
+    let content = if use_two_columns {
+        zip_columns(left_lines, right_lines, left_w, right_w)
+    } else {
+        let mut lines = left_lines;
+        lines.push(Line::default());
+        lines.extend(right_lines);
+        lines
+    };
+
+    boxed_section(&title, content, box_width, focused)
+}
+
+fn zip_columns(
+    left: Vec<Line<'static>>,
+    right: Vec<Line<'static>>,
+    left_w: usize,
+    right_w: usize,
+) -> Vec<Line<'static>> {
+    let row_count = left.len().max(right.len());
+    let mut rows = Vec::with_capacity(row_count);
+    let sep_style = Style::new().fg(Color::DarkGray);
+
+    for i in 0..row_count {
+        let mut spans = Vec::new();
+        // Left column
+        if let Some(l) = left.get(i) {
+            let lw = l.width();
+            if lw <= left_w {
+                spans.extend(l.spans.clone());
+                let pad = left_w - lw;
+                if pad > 0 {
+                    spans.push(Span::raw(" ".repeat(pad)));
+                }
+            } else {
+                let mut rem = left_w;
+                for s in &l.spans {
+                    let sw = text_width(&s.content);
+                    if sw <= rem {
+                        rem -= sw;
+                        spans.push(s.clone());
+                    } else if rem > 0 {
+                        let part: String =
+                            s.content.chars().take(rem).collect();
+                        rem = 0;
+                        spans.push(Span::styled(part, s.style));
+                    }
+                }
+            }
+        } else {
+            spans.push(Span::raw(" ".repeat(left_w)));
+        }
+
+        // Separator
+        spans.push(Span::styled(" │ ", sep_style));
+
+        // Right column
+        if let Some(r) = right.get(i) {
+            let rw = r.width();
+            if rw <= right_w {
+                spans.extend(r.spans.clone());
+                let pad = right_w - rw;
+                if pad > 0 {
+                    spans.push(Span::raw(" ".repeat(pad)));
+                }
+            } else {
+                let mut rem = right_w;
+                for s in &r.spans {
+                    let sw = text_width(&s.content);
+                    if sw <= rem {
+                        rem -= sw;
+                        spans.push(s.clone());
+                    } else if rem > 0 {
+                        let part: String =
+                            s.content.chars().take(rem).collect();
+                        rem = 0;
+                        spans.push(Span::styled(part, s.style));
+                    }
+                }
+            }
+        } else {
+            spans.push(Span::raw(" ".repeat(right_w)));
+        }
+
+        rows.push(Line::from(spans));
+    }
+    rows
 }
 
 fn render_build_status_line(bs: &BuildStatus) -> Line<'static> {
@@ -220,7 +567,7 @@ fn render_build_status_line(bs: &BuildStatus) -> Line<'static> {
         _ => Style::new().fg(Color::DarkGray),
     };
     Line::from(vec![
-        Span::raw(format!("    {:<24} {:<8} ", bs.repository, bs.arch)),
+        Span::raw(format!("  {:<20} {:<8} ", bs.repository, bs.arch)),
         Span::styled(bs.state.clone(), state_style),
     ])
 }
@@ -228,12 +575,9 @@ fn render_build_status_line(bs: &BuildStatus) -> Line<'static> {
 fn render_changelog_line(line: &str) -> Line<'static> {
     let targets = extract_references(line);
     if targets.is_empty() {
-        return Line::from(vec![
-            Span::raw("      "),
-            Span::raw(line.to_owned()),
-        ]);
+        return Line::from(vec![Span::raw("    "), Span::raw(line.to_owned())]);
     }
-    let mut spans = vec![Span::raw("      ")];
+    let mut spans = vec![Span::raw("    ")];
     let mut last = 0;
     for target in targets {
         let needle = target.to_string();

@@ -22,8 +22,8 @@ pub use cve::{Cve, ParseCveError};
 pub use group::Group;
 pub use package::{
     ChangelogEntry, ChangelogReference, Codestream, Package, ParsePackageError,
-    ReferenceTarget, extract_cves, extract_references, parse_changes,
-    suggest_package,
+    ReferenceTarget, extract_changelog_references, extract_cves,
+    extract_references, parse_changes, suggest_package,
 };
 pub use role::{Role, RoleFilter};
 pub use rule::{Candidate, Rule, RuleError};

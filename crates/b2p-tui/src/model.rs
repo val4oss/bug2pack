@@ -335,14 +335,16 @@ pub struct GroupDialogState {
     pub error: Option<String>,
 }
 
-/// Which panel currently has focus on the packages screen.
+/// Which box has focus on the packages screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PackagesFocus {
     /// The list of linked Packages on the left.
     #[default]
     List,
-    /// The Package information and Codestreams on the right.
-    Details,
+    /// The Package Overview box.
+    Overview,
+    /// A specific Codestream / project box by index in the sorted list.
+    Project(usize),
 }
 
 /// State of the packages screen (tab 4).
@@ -358,46 +360,49 @@ pub struct PackagesState {
     pub pending: std::collections::HashSet<RequestId>,
     /// Errors encountered loading a Codestream.
     pub errors: HashMap<(Package, Codestream), String>,
-    /// Scroll offset in details.
-    pub scroll: usize,
-    /// Which panel currently has focus.
+    /// Scroll position for package details.
+    pub scroll: Scroller,
+    /// Which box currently has focus.
     pub focus: PackagesFocus,
+    /// Set to true to ensure the focused box is revealed into view on draw.
+    pub ensure_visible: Cell<bool>,
+    /// Projects whose changelog references are expanded.
+    pub expanded_projects: std::collections::HashSet<Codestream>,
 }
 
 impl PackagesState {
-    /// Toggle focus between the package list and details panel.
-    pub fn toggle_focus(&mut self) {
-        self.focus = match self.focus {
-            PackagesFocus::List => PackagesFocus::Details,
-            PackagesFocus::Details => PackagesFocus::List,
+    /// Cycle focus between the package list, overview box, and project boxes.
+    pub fn cycle_focus(&mut self, num_projects: usize, forward: bool) {
+        let mut boxes = vec![PackagesFocus::List, PackagesFocus::Overview];
+        for i in 0..num_projects {
+            boxes.push(PackagesFocus::Project(i));
+        }
+        let current_idx =
+            boxes.iter().position(|&b| b == self.focus).unwrap_or(0);
+        let next_idx = if forward {
+            (current_idx + 1) % boxes.len()
+        } else {
+            (current_idx + boxes.len() - 1) % boxes.len()
         };
+        self.focus = boxes[next_idx];
+        self.ensure_visible.set(true);
     }
 
-    /// Move selection up one package.
+    /// Move selection up one package in the list.
     pub fn up(&mut self) {
         if self.selected > 0 {
             self.selected -= 1;
-            self.scroll = 0;
+            self.scroll.reset();
+            self.focus = PackagesFocus::List;
         }
     }
 
-    /// Move selection down one package.
+    /// Move selection down one package in the list.
     pub fn down(&mut self, total: usize) {
         if total > 0 && self.selected + 1 < total {
             self.selected += 1;
-            self.scroll = 0;
-        }
-    }
-
-    /// Scroll package details up.
-    pub fn scroll_up(&mut self) {
-        self.scroll = self.scroll.saturating_sub(1);
-    }
-
-    /// Scroll package details down.
-    pub fn scroll_down(&mut self, max: usize) {
-        if self.scroll < max {
-            self.scroll += 1;
+            self.scroll.reset();
+            self.focus = PackagesFocus::List;
         }
     }
 }

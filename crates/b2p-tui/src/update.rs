@@ -1132,7 +1132,26 @@ fn accept_suggestion(model: &mut Model) -> Vec<Command> {
     cmds
 }
 
+fn cycle_packages_focus(model: &mut Model, forward: bool) {
+    let num_projects = model.codestreams.len();
+    model.packages.cycle_focus(num_projects, forward);
+}
+
 fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    // Tab / Shift+Tab cycles focus between boxes.
+    if key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT)
+    {
+        cycle_packages_focus(model, true);
+        return Vec::new();
+    }
+    if key.code == KeyCode::BackTab
+        || (key.code == KeyCode::Tab
+            && key.modifiers.contains(KeyModifiers::SHIFT))
+    {
+        cycle_packages_focus(model, false);
+        return Vec::new();
+    }
+
     let action = model.keymap.action(key);
     match action {
         Some(Action::Quit) => {
@@ -1156,21 +1175,37 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         Some(Action::TabGroups) => switch_to_groups(model),
         Some(Action::TabPackages) => Vec::new(),
         Some(Action::NextPanel) => {
-            model.packages.toggle_focus();
+            cycle_packages_focus(model, true);
             Vec::new()
         }
         Some(Action::Refresh) => request_package_info(model, true),
         Some(Action::Back) => {
-            if model.packages.focus == PackagesFocus::Details {
+            if model.packages.focus != PackagesFocus::List {
                 model.packages.focus = PackagesFocus::List;
             } else {
                 model.back();
             }
             Vec::new()
         }
+        Some(Action::Open) => {
+            if let PackagesFocus::Project(idx) = model.packages.focus {
+                let sorted =
+                    crate::view::sorted_codestreams(&model.codestreams);
+                if let Some(cs) = sorted.get(idx) {
+                    if model.packages.expanded_projects.contains(cs) {
+                        model.packages.expanded_projects.remove(cs);
+                    } else {
+                        model.packages.expanded_projects.insert(cs.clone());
+                    }
+                }
+            } else if model.packages.focus == PackagesFocus::List {
+                cycle_packages_focus(model, true);
+            }
+            Vec::new()
+        }
         Some(Action::Up) => {
-            if model.packages.focus == PackagesFocus::Details {
-                model.packages.scroll_up();
+            if model.packages.focus != PackagesFocus::List {
+                model.packages.scroll.apply(Action::Up);
                 Vec::new()
             } else {
                 let linked = model.linked_packages();
@@ -1185,8 +1220,8 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
         }
         Some(Action::Down) => {
-            if model.packages.focus == PackagesFocus::Details {
-                model.packages.scroll_down(100);
+            if model.packages.focus != PackagesFocus::List {
+                model.packages.scroll.apply(Action::Down);
                 Vec::new()
             } else {
                 let linked = model.linked_packages();
@@ -1201,11 +1236,28 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
         }
         Some(Action::PageUp) => {
-            model.packages.scroll_up();
+            model.packages.scroll.apply(Action::PageUp);
             Vec::new()
         }
         Some(Action::PageDown) => {
-            model.packages.scroll_down(100);
+            model.packages.scroll.apply(Action::PageDown);
+            Vec::new()
+        }
+        Some(Action::Top) => {
+            if model.packages.focus != PackagesFocus::List {
+                model.packages.scroll.apply(Action::Top);
+            } else {
+                model.packages.selected = 0;
+            }
+            Vec::new()
+        }
+        Some(Action::Bottom) => {
+            if model.packages.focus != PackagesFocus::List {
+                model.packages.scroll.apply(Action::Bottom);
+            } else {
+                let linked = model.linked_packages();
+                model.packages.selected = linked.len().saturating_sub(1);
+            }
             Vec::new()
         }
         _ => Vec::new(),

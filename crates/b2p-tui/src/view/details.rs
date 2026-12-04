@@ -7,85 +7,13 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+#[allow(unused_imports)]
+pub(super) use super::UNFOCUSED;
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
-use super::text::{one_line, width as text_width, wrap};
-use super::{PRIMARY, UNFOCUSED};
+use super::text::{one_line, wrap};
+use super::{PRIMARY, boxed_section};
 use crate::model::{DetailsFocus, Model, Zone};
-
-/// Wrap `content` in a rounded box with `title` styled in [`PRIMARY`] green
-/// when focused, or [`UNFOCUSED`] gray when unfocused.
-fn boxed_section(
-    title: &str,
-    content: Vec<Line<'static>>,
-    box_width: usize,
-    focused: bool,
-) -> Vec<Line<'static>> {
-    if box_width < 2 {
-        return Vec::new();
-    }
-    let (border_style, title_style) = if focused {
-        (Style::new().fg(PRIMARY), Style::new().fg(PRIMARY).bold())
-    } else {
-        (Style::new().fg(UNFOCUSED), Style::new().fg(UNFOCUSED))
-    };
-
-    let mut lines = Vec::new();
-    let inner_width = box_width.saturating_sub(2);
-
-    // Top border: ╭ Title ──────────╮
-    let title_text = format!(" {title} ");
-    let title_w = text_width(&title_text);
-    let (shown_title, dashes) = if title_w <= inner_width {
-        (title_text, inner_width - title_w)
-    } else {
-        let safe: String = title_text.chars().take(inner_width).collect();
-        let safe_w = text_width(&safe);
-        (safe, inner_width.saturating_sub(safe_w))
-    };
-
-    lines.push(Line::from(vec![
-        Span::styled("╭", border_style),
-        Span::styled(shown_title, title_style),
-        Span::styled("─".repeat(dashes), border_style),
-        Span::styled("╮", border_style),
-    ]));
-
-    // Content lines: │ content ...   │
-    for line in content {
-        let line_w = line.width();
-        let mut spans = vec![Span::styled("│", border_style)];
-        if line_w <= inner_width {
-            spans.extend(line.spans);
-            spans.push(Span::raw(" ".repeat(inner_width - line_w)));
-        } else {
-            let mut remaining = inner_width;
-            for span in line.spans {
-                let sw = text_width(&span.content);
-                if sw <= remaining {
-                    remaining -= sw;
-                    spans.push(span);
-                } else if remaining > 0 {
-                    let part: String =
-                        span.content.chars().take(remaining).collect();
-                    remaining = 0;
-                    spans.push(Span::styled(part, span.style));
-                }
-            }
-        }
-        spans.push(Span::styled("│", border_style));
-        lines.push(Line::from(spans));
-    }
-
-    // Bottom border: ╰───────────────╯
-    lines.push(Line::from(vec![
-        Span::styled("╰", border_style),
-        Span::styled("─".repeat(inner_width), border_style),
-        Span::styled("╯", border_style),
-    ]));
-
-    lines
-}
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(details) = model.details.as_ref() else {

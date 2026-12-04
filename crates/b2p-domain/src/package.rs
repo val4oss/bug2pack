@@ -177,6 +177,41 @@ pub fn extract_cves(text: &str) -> Vec<Cve> {
         .collect()
 }
 
+/// Extract all unique CVEs and Bugzilla bug references (bsc#, boo#, bnc#)
+/// mentioned across `entries`, preserving order of appearance.
+#[must_use]
+pub fn extract_changelog_references(
+    entries: &[ChangelogEntry],
+) -> (Vec<String>, Vec<String>) {
+    let mut cves = Vec::new();
+    let mut bugs = Vec::new();
+    for entry in entries {
+        for m in REFERENCES.find_iter(&entry.text) {
+            let s = m.as_str();
+            if let Ok(cve) = s.parse::<Cve>() {
+                let cve_str = cve.to_string();
+                if !cves.contains(&cve_str) {
+                    cves.push(cve_str);
+                }
+            } else if let Ok(BugId::Bugzilla(num)) = s.parse::<BugId>() {
+                let lower = s.to_ascii_lowercase();
+                let prefix = if lower.starts_with("boo#") {
+                    "boo"
+                } else if lower.starts_with("bnc#") {
+                    "bnc"
+                } else {
+                    "bsc"
+                };
+                let bug_str = format!("{prefix}#{num}");
+                if !bugs.contains(&bug_str) {
+                    bugs.push(bug_str);
+                }
+            }
+        }
+    }
+    (cves, bugs)
+}
+
 /// One entry of a Package's changelog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangelogEntry {
@@ -373,5 +408,28 @@ Thu Oct 15 13:43:37 UTC 2026 - Pedro Monreal <pmonreal@suse.com>
             Some(Package("openssl-3".into()))
         );
         assert_eq!(suggest_package("curl: crash on HTTP/2 upgrade"), None);
+    }
+
+    #[test]
+    fn extracts_changelog_references_cves_and_bugzilla() {
+        let entries = vec![
+            ChangelogEntry {
+                date: jiff::Timestamp::UNIX_EPOCH,
+                author: "alice@example.com".into(),
+                text: "Security fix for CVE-2024-1001 and bsc#123456".into(),
+            },
+            ChangelogEntry {
+                date: jiff::Timestamp::UNIX_EPOCH,
+                author: "bob@example.com".into(),
+                text: concat!(
+                    "Fix boo#654321, bnc#111222, and ",
+                    "CVE-2023-9999 (also CVE-2024-1001)"
+                )
+                .into(),
+            },
+        ];
+        let (cves, bugs) = extract_changelog_references(&entries);
+        assert_eq!(cves, vec!["CVE-2024-1001", "CVE-2023-9999"]);
+        assert_eq!(bugs, vec!["bsc#123456", "boo#654321", "bnc#111222"]);
     }
 }

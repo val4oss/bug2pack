@@ -1388,17 +1388,19 @@ async fn packages_screen_tab_switches_focus_between_list_and_details() {
     assert_eq!(model.screen(), Screen::Packages);
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 
-    // Tab switches focus to Details
+    // Tab switches focus to Overview box
     drive(&mut model, [press(KeyCode::Tab)]).await;
-    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Details);
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
 
-    // Tab again switches focus back to List
+    // Tab again switches focus back to List (no codestreams in default Model::new)
     drive(&mut model, [press(KeyCode::Tab)]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 
-    // Tab to Details, then Esc moves back to List
-    drive(&mut model, [press(KeyCode::Tab)]).await;
-    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Details);
+    // Shift-Tab switches focus backwards to Overview
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+
+    // Esc moves focus back to List
     drive(&mut model, [esc()]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
     assert_eq!(model.screen(), Screen::Packages);
@@ -1476,4 +1478,94 @@ async fn package_preview_stacks_multiple_linked_packages() {
     let wide = screen(&model, 130, 35);
     assert!(wide.contains("Package: curl"));
     assert!(wide.contains("Package: openssl"));
+}
+
+#[tokio::test]
+async fn packages_screen_overview_and_project_boxes() {
+    let settings = Settings {
+        codestreams: vec![
+            b2p_app::domain::Codestream::new("obs", "openSUSE:Factory"),
+            b2p_app::domain::Codestream::new("ibs", "SUSE:SLE-15-SP6:Update"),
+        ],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+
+    // Search for curl to populate results
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert_eq!(model.screen(), Screen::Results);
+
+    // Add a package link to bsc#1000001
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id)
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open Details, then press 4 to switch to Packages screen
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+
+    let shown = screen(&model, 120, 45);
+    // Overview box checks
+    assert!(shown.contains("Package Overview · curl"));
+    assert!(shown.contains("Devel project (OBS):"));
+    assert!(shown.contains("Codestreams & Versions:"));
+    assert!(shown.contains("obs:openSUSE:Factory"));
+    assert!(shown.contains("ibs:SUSE:SLE-15-SP6:Update"));
+    assert!(shown.contains("Linked Bugs in bug2pack:"));
+    assert!(shown.contains("bsc#1000001"));
+
+    // Project box checks
+    assert!(shown.contains("openSUSE:Factory (OBS)"));
+    assert!(shown.contains("Open requests:"));
+    assert!(shown.contains("Build status:"));
+    assert!(shown.contains("Changelog:"));
+    assert!(shown.contains("Referenced in Changelog:"));
+    assert!(shown.contains("CVEs:"));
+    assert!(shown.contains("Bugzilla:"));
+
+    // Box-by-box focus navigation with Tab
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+
+    // Tab to Overview
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+
+    // Tab to Project 0 (openSUSE:Factory)
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(0)
+    );
+
+    // Tap Enter on Project 0 to expand references
+    drive(&mut model, [enter()]).await;
+    let factory_cs =
+        b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    assert!(model.packages.expanded_projects.contains(&factory_cs));
+
+    // Tap Enter again to collapse
+    drive(&mut model, [enter()]).await;
+    assert!(!model.packages.expanded_projects.contains(&factory_cs));
+
+    // Tab to Project 1 (SUSE:SLE-15-SP6:Update)
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(1)
+    );
+
+    // Tab wraps back to List
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 }
