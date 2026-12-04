@@ -155,10 +155,15 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
                 Span::raw(req_text),
             ]));
 
-            if !info.build_status.is_empty() {
+            let active_builds: Vec<&b2p_app::BuildStatus> = info
+                .build_status
+                .iter()
+                .filter(|bs| bs.is_active())
+                .collect();
+            if !active_builds.is_empty() {
                 lines
                     .push(Line::styled("  Build status:", Style::new().bold()));
-                for bs in &info.build_status {
+                for bs in active_builds {
                     lines.push(render_build_status_line(bs));
                 }
             }

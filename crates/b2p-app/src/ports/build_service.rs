@@ -32,6 +32,30 @@ pub struct BuildStatus {
     pub state: String,
 }
 
+impl BuildStatus {
+    /// Create a new [`BuildStatus`].
+    #[must_use]
+    pub fn new(
+        repository: impl Into<String>,
+        arch: impl Into<String>,
+        state: impl Into<String>,
+    ) -> Self {
+        Self {
+            repository: repository.into(),
+            arch: arch.into(),
+            state: state.into(),
+        }
+    }
+
+    /// Whether this build state is active and worth displaying in the UI
+    /// (excluding noisy "excluded" and "disabled" targets).
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        !self.state.eq_ignore_ascii_case("excluded")
+            && !self.state.eq_ignore_ascii_case("disabled")
+    }
+}
+
 /// What a Build Service knows about a Package in a Codestream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
@@ -120,5 +144,31 @@ pub trait BuildService: Send + Sync {
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
         self.package_info(package, codestream).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_status_filters_excluded_and_disabled() {
+        let active = BuildStatus::new("repo", "x86_64", "succeeded");
+        assert!(active.is_active());
+
+        let building = BuildStatus::new("repo", "x86_64", "building");
+        assert!(building.is_active());
+
+        let failed = BuildStatus::new("repo", "x86_64", "failed");
+        assert!(failed.is_active());
+
+        let excluded = BuildStatus::new("repo", "s390x", "excluded");
+        assert!(!excluded.is_active());
+
+        let disabled = BuildStatus::new("repo", "armv7l", "disabled");
+        assert!(!disabled.is_active());
+
+        let excluded_upper = BuildStatus::new("repo", "s390x", "EXCLUDED");
+        assert!(!excluded_upper.is_active());
     }
 }
