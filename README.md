@@ -18,6 +18,23 @@ By interfacing directly with openSUSE/SUSE Bugzilla and the Build Services
 relevant information about distribution packages, all without leaving the
 terminal.
 
+## Official Installation
+
+For openSUSE distributions, official packages are maintained in the Open Build
+Service (OBS) repository `home:vlefebvre`.
+
+```bash
+REPO="openSUSE_Tumbleweed"
+[[ "$(zypper tos 2> /dev/null)" =~ "16.0" ]] && REPO="16.0"
+# Import GPG key
+sudo rpm --import https://download.opensuse.org/repositories/home:/vlefebvre/${REPO}/repodata/repomd.xml.key
+# Add repo
+sudo zypper ar https://download.opensuse.org/repositories/home:/vlefebvre/${REPO}/home:vlefebvre.repo
+sudo zypper refresh
+# Install
+sudo zypper install bug2pack
+```
+
 ## Status
 
 Active development. Supports real openSUSE/SUSE Bugzilla and Build Services
