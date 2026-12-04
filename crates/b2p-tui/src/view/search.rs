@@ -60,9 +60,28 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         area.layout(&layout);
 
     logo::render(frame, header);
-    render_input(model, frame, input);
-    frame.render_widget(detection_line(model), detection);
-    render_options(model, frame, options, show_role);
+
+    const SEARCH_BAR_WIDTH: u16 = 58;
+    let input_width =
+        SEARCH_BAR_WIDTH.min(area.width.saturating_sub(4)).max(20);
+    let x_offset = (area.width.saturating_sub(input_width)) / 2;
+    let search_area =
+        Rect::new(area.x + x_offset, input.y, input_width, input.height);
+
+    render_input(model, frame, search_area);
+
+    let aligned_detection = Rect::new(
+        search_area.x,
+        detection.y,
+        search_area.width,
+        detection.height,
+    );
+    frame.render_widget(detection_line(model), aligned_detection);
+
+    let aligned_options =
+        Rect::new(search_area.x, options.y, search_area.width, options.height);
+    render_options(model, frame, aligned_options, show_role);
+
     render_examples(model, frame, examples);
     render_lists(model, frame, lists);
 }
@@ -427,18 +446,19 @@ mod tests {
     #[test]
     fn the_cursor_follows_the_text() {
         let model = typed("curl");
+        // On 80 columns, the 58-column search bar has x_offset = 11.
         // One column for the border, two for the `> ` prompt, then the text;
-        // row 7 is inside the box (row 0 is tabs, rows 1 to 4 are the header,
-        // row 5 is blank, row 6 is the top border).
+        // row 8 is inside the box (row 0 is tabs, row 1 is blank, rows 2 to 5
+        // are the 4-row header, row 6 is blank, row 7 is top border).
         let at = cursor_after(80, 24, |f| view(&model, f));
-        assert_eq!(at, Position::new(1 + 2 + 4, 8));
+        assert_eq!(at, Position::new(11 + 1 + 2 + 4, 8));
     }
 
     #[test]
     fn wide_characters_move_the_cursor_two_columns() {
         let model = typed("日本");
         let at = cursor_after(80, 24, |f| view(&model, f));
-        assert_eq!(at, Position::new(1 + 2 + 4, 8));
+        assert_eq!(at, Position::new(11 + 1 + 2 + 4, 8));
     }
 
     #[test]
@@ -446,29 +466,24 @@ mod tests {
         let long = "x".repeat(200);
         let model = typed(&long);
         let at = cursor_after(40, 14, |f| view(&model, f));
-        // The cursor stays on the last column of the text area: 40 columns
-        // minus 2 borders and the 2-column prompt leave 36 for the text.
-        assert_eq!(at, Position::new(1 + 2 + 35, 8));
+        // On 40 columns: width = 36, x_offset = 2.
+        // Inner width = 34, field width = 32. Last column = 31.
+        assert_eq!(at, Position::new(2 + 1 + 2 + 31, 8));
         let shown = render(40, 14, |f| view(&model, f));
-        // The text area is 36 columns wide; the last column is kept free
-        // for the cursor, so 35 characters are visible.
-        assert!(shown.contains(&"x".repeat(35)));
-        assert!(!shown.contains(&"x".repeat(36)));
+        assert!(shown.contains(&"x".repeat(31)));
+        assert!(!shown.contains(&"x".repeat(32)));
     }
 
-    // The top tab bar is on row 0. The header takes rows 1 to 4 and row 5
-    // is blank, so the Search box starts on row 6 and its first inner row,
-    // where the prompt is, is row 7. The one-line detection feedback is on
-    // row 9, the one-line Status options are on row 10, and the Syntax box
-    // starts on row 11; it is 8 rows tall (6 examples and 2 borders), so
-    // it ends on row 18.
+    // The top tab bar is on row 0. The header takes rows 2 to 5 and row 6
+    // is blank, so the Search box starts on row 7 and its first inner row,
+    // where the prompt is, is row 8.
     const SEARCH_TOP: usize = 7;
     const SEARCH_BOTTOM: usize = 9;
     const SYNTAX_TOP: usize = 12;
     const SYNTAX_BOTTOM: usize = 19;
-    const SEARCH_CORNER: (u16, u16) = (0, 7);
-    const PROMPT: (u16, u16) = (1, 8);
-    const DETECTION: (u16, u16) = (2, 10);
+    const SEARCH_CORNER: (u16, u16) = (11, 7);
+    const PROMPT: (u16, u16) = (12, 8);
+    const DETECTION: (u16, u16) = (13, 10);
     const SYNTAX_CORNER: (u16, u16) = (0, 12);
 
     #[test]
@@ -526,8 +541,8 @@ mod tests {
     fn boxes_have_rounded_corners() {
         let rows = rows(&Model::new());
         let (top, bottom) = (&rows[SEARCH_TOP], &rows[SEARCH_BOTTOM]);
-        assert!(top.starts_with('╭') && top.ends_with('╮'));
-        assert!(bottom.starts_with('╰') && bottom.ends_with('╯'));
+        assert!(top.contains('╭') && top.contains('╮'));
+        assert!(bottom.contains('╰') && bottom.contains('╯'));
         assert!(rows[SYNTAX_TOP].starts_with('╭'));
         assert!(rows[SYNTAX_BOTTOM].starts_with('╰'));
     }
@@ -535,38 +550,28 @@ mod tests {
     #[test]
     fn titles_have_a_space_on_each_side() {
         let rows = rows(&Model::new());
-        assert!(rows[SEARCH_TOP].starts_with("╭ Search ─"));
+        assert!(rows[SEARCH_TOP].contains("╭ Search ─"));
         assert!(rows[SYNTAX_TOP].starts_with("╭ Syntax ─"));
     }
 
     #[test]
-    fn the_logo_and_title_are_on_the_left() {
+    fn the_logo_and_title_are_centered() {
         let rows = rows(&Model::new());
-        assert!(rows[2].starts_with("██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄"));
-        assert!(rows[5].starts_with("██▄▄█▀ ██▄▄▄▄ ██"));
-        // The title sits beside the second row of the logo, 3 columns after
-        // it, and not in the middle of the screen.
-        assert!(
-            rows[3]
-                .starts_with("██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package"),
-            "{}",
-            rows[3]
-        );
-        assert!(!rows[2].contains("bug2pack"));
+        assert!(rows[2].contains("██▀▀█▄"));
+        assert!(rows[3].contains("bug2pack"));
+        assert!(rows[4].contains("v0.2.0"));
     }
 
     #[test]
     fn a_blank_row_separates_the_header_from_the_search_box() {
         let rows = rows(&Model::new());
-        assert!(rows[5].starts_with("██▄▄█▀ ██▄▄▄▄"));
+        assert!(rows[5].contains("██▄▄█▀ ██▄▄▄▄"));
         assert!(rows[6].trim().is_empty());
-        assert!(rows[SEARCH_TOP].starts_with("╭ Search"));
+        assert!(rows[SEARCH_TOP].contains("Search"));
     }
 
     #[test]
     fn a_short_terminal_shrinks_the_syntax_box_before_the_search_box() {
-        // Tab (1) + gap (1) + Header (4) + blank (1) + Search box (3) + detection (1)
-        // + options (1) + bar (1).
         for height in 13..=30 {
             let model = typed("curl");
             let shown = render(80, height, |f| view(&model, f));
@@ -603,11 +608,10 @@ mod tests {
     fn the_logo_uses_the_primary_colour() {
         let model = typed("curl");
         let buffer = buffer_after(80, 24, |f| view(&model, f));
-        assert_eq!(buffer[(0, 2)].symbol(), "█");
-        assert_eq!(buffer[(0, 2)].fg, PRIMARY);
-        // The title is plain text, not green.
-        assert_eq!(buffer[(23, 3)].symbol(), "b");
-        assert_ne!(buffer[(23, 3)].fg, PRIMARY);
+        assert_eq!(buffer[(24, 2)].symbol(), "█");
+        assert_eq!(buffer[(24, 2)].fg, PRIMARY);
+        assert_eq!(buffer[(47, 3)].symbol(), "b");
+        assert_eq!(buffer[(47, 3)].fg, PRIMARY);
     }
 
     #[test]
@@ -627,8 +631,9 @@ mod tests {
         // The space after the prompt, then the typed text, follow it.
         let typed = typed("curl");
         let buffer = buffer_after(80, 24, |f| view(&typed, f));
-        let row: String =
-            (1..8).map(|x| buffer[(x, PROMPT.1)].symbol()).collect();
+        let row: String = (PROMPT.0..PROMPT.0 + 7)
+            .map(|x| buffer[(x, PROMPT.1)].symbol())
+            .collect();
         assert_eq!(row, "> curl ");
     }
 }

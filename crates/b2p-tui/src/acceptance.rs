@@ -1392,7 +1392,7 @@ async fn packages_screen_tab_switches_focus_between_list_and_details() {
     drive(&mut model, [press(KeyCode::Tab)]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
 
-    // Tab again switches focus back to List (no codestreams in default Model::new)
+    // Tab again switches back to List (no codestreams in default Model::new)
     drive(&mut model, [press(KeyCode::Tab)]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 

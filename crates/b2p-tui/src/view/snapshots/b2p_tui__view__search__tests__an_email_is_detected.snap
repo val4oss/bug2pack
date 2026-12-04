@@ -1,21 +1,21 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 387
+assertion_line: 410
 expression: "screen(&typed(\"alice@example.com\"))"
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                    1-4 switch tab "
 "                                                                                "
-"██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                                            "
-"██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack: Bug to Package                                 "
-"██▀▀█▄  ▄█▀   ██                                                                "
-"██▄▄█▀ ██▄▄▄▄ ██                                                                "
+"                        ██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                    "
+"                        ██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack                         "
+"                        ██▀▀█▄  ▄█▀   ██       v0.2.0                           "
+"                        ██▄▄█▀ ██▄▄▄▄ ██                                        "
 "                                                                                "
-"╭ Search ──────────────────────────────────────────────────────────────────────╮"
-"│> alice@example.com                                                           │"
-"╰──────────────────────────────────────────────────────────────────────────────╯"
-"  Email: Bugs where this person is involved                                     "
-"  Status: ● All  ○ Open  ○ Closed                                               "
-"  Role:   ● All  ○ Assignee  ○ Reporter  ○ CC  ○ Needinfo                       "
+"           ╭ Search ────────────────────────────────────────────────╮           "
+"           │> alice@example.com                                     │           "
+"           ╰────────────────────────────────────────────────────────╯           "
+"             Email: Bugs where this person is involved                          "
+"             Status: ● All  ○ Open  ○ Closed                                    "
+"             Role:   ● All  ○ Assignee  ○ Reporter  ○ CC  ○ Needinfo            "
 "╭ Syntax ──────────────────────────────────────────────────────────────────────╮"
 "│  bsc#123456        a Bug on SUSE Bugzilla (also boo# and bnc#)               │"
 "│  123456            a bare number: the same, on the default Bug Tracker       │"
