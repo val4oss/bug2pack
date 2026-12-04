@@ -559,7 +559,7 @@ mod tests {
         let rows = rows(&Model::new());
         assert!(rows[2].contains("██▀▀█▄"));
         assert!(rows[3].contains("bug2pack"));
-        assert!(rows[4].contains("v0.2.0"));
+        assert!(rows[4].contains(concat!("v", env!("CARGO_PKG_VERSION"))));
     }
 
     #[test]

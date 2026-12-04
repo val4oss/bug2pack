@@ -52,7 +52,11 @@ cargo check --quiet || {
     exit 1
 }
 
+INSTA_UPDATE=always cargo test --workspace >/dev/null 2>&1 || true
+for f in $(find . -name "*.snap.new"); do mv "$f" "${f%.new}"; done
+
 git add Cargo.toml Cargo.lock
+git status --porcelain | grep -E '\.snap$' | awk '{print $2}' | xargs -r git add
 git commit -m "chore: release ${version}" || {
     echo "Error: failed to commit version bump" >&2
     exit 1

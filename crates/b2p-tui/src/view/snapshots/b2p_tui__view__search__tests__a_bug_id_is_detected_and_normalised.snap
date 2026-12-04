@@ -1,13 +1,13 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 400
+assertion_line: 396
 expression: "screen(&typed(\"boo#1000001\"))"
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                    1-4 switch tab "
 "                                                                                "
 "                        ██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                    "
 "                        ██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack                         "
-"                        ██▀▀█▄  ▄█▀   ██       v0.2.0                           "
+"                        ██▀▀█▄  ▄█▀   ██       v0.3.0                           "
 "                        ██▄▄█▀ ██▄▄▄▄ ██                                        "
 "                                                                                "
 "           ╭ Search ────────────────────────────────────────────────╮           "
