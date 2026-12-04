@@ -131,6 +131,8 @@ pub enum DetailsFocus {
     Notes,
     /// The Activity box (if loaded).
     Activity,
+    /// The Package preview panel on the right.
+    Packages,
 }
 
 /// The Bug shown on the details screen.
@@ -149,9 +151,18 @@ pub struct DetailsState {
     pub focus: DetailsFocus,
     /// When true, render will ensure the focused box is scrolled into view.
     pub ensure_visible: Cell<bool>,
+    /// Whether the package preview pane is enabled by the user.
+    pub show_package_preview: bool,
+    /// Last observed width of the details area.
+    pub terminal_width: Cell<u16>,
+    /// Scroll offset for the package preview pane.
+    pub preview_scroll: Scroller,
 }
 
 impl DetailsState {
+    /// Minimum width required to show the package preview side pane.
+    pub const MIN_PREVIEW_WIDTH: u16 = 110;
+
     /// The details of `fallback`, scrolled to the top.
     #[must_use]
     pub fn new(fallback: Bug, roles: Vec<Role>) -> Self {
@@ -162,7 +173,17 @@ impl DetailsState {
             scroll: Scroller::new(),
             focus: DetailsFocus::Fields,
             ensure_visible: Cell::new(false),
+            show_package_preview: true,
+            terminal_width: Cell::new(0),
+            preview_scroll: Scroller::new(),
         }
+    }
+
+    /// Whether the package preview pane is currently visible.
+    #[must_use]
+    pub fn is_preview_visible(&self) -> bool {
+        self.show_package_preview
+            && self.terminal_width.get() >= Self::MIN_PREVIEW_WIDTH
     }
 
     /// Return the list of currently visible/available boxes on Details.
@@ -178,6 +199,9 @@ impl DetailsState {
         }
         if has_activity {
             boxes.push(DetailsFocus::Activity);
+        }
+        if self.is_preview_visible() {
+            boxes.push(DetailsFocus::Packages);
         }
         boxes
     }

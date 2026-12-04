@@ -17,9 +17,9 @@ use crate::edit::Field;
 use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
-    DetailsState, GroupDialogField, GroupDialogState, GroupsFocus, HelpState,
-    Model, NoteDialogState, Notice, PackageDialogState, PackagesFocus, Screen,
-    SearchFocus, TagDialogState, TextSelection, Zone,
+    DetailsFocus, DetailsState, GroupDialogField, GroupDialogState,
+    GroupsFocus, HelpState, Model, NoteDialogState, Notice, PackageDialogState,
+    PackagesFocus, Screen, SearchFocus, TagDialogState, TextSelection, Zone,
 };
 use crate::results::{Panel, ResultsState};
 use crate::view::is_email;
@@ -494,8 +494,9 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         return Vec::new();
     };
     if action == Action::Open {
-        open_details(model);
-        return request_details(model);
+        let mut cmds = open_details(model);
+        cmds.extend(request_details(model));
+        return cmds;
     }
     let Some(results) = model.results.as_mut() else {
         return Vec::new();
@@ -636,13 +637,15 @@ fn on_help_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 }
 
 /// Open the details of the selected Bug on top of the results.
-fn open_details(model: &mut Model) {
+fn open_details(model: &mut Model) -> Vec<Command> {
     let Some(hit) = model.results.as_ref().and_then(ResultsState::selected_hit)
     else {
-        return;
+        return Vec::new();
     };
+    let bug_id = hit.bug.id.clone();
     model.details = Some(DetailsState::new(hit.bug.clone(), hit.roles.clone()));
     model.push(Screen::Details);
+    prefetch_package_info_for_bug(model, &bug_id)
 }
 
 /// Cycle the focused box on the details screen.
@@ -701,7 +704,43 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 model.failed.remove(&id);
                 let request = model.next_request_id();
                 model.bug_requests.insert(request, id.clone());
-                return vec![Command::open_bug_fresh(request, id)];
+                let mut cmds =
+                    vec![Command::open_bug_fresh(request, id.clone())];
+                let pkgs: Vec<b2p_app::domain::Package> = model
+                    .annotations
+                    .get(&id)
+                    .map(|a| {
+                        a.package_links
+                            .iter()
+                            .map(|l| l.package.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for pkg in pkgs {
+                    cmds.extend(request_info_for_package(model, &pkg, true));
+                }
+                return cmds;
+            }
+        }
+        Action::TogglePreview => {
+            if let Some(details) = model.details.as_mut() {
+                if details.terminal_width.get() > 0
+                    && details.terminal_width.get()
+                        < DetailsState::MIN_PREVIEW_WIDTH
+                {
+                    model.notice = Some(Notice::info(format!(
+                        "Window too narrow for package preview (minimum {} columns)",
+                        DetailsState::MIN_PREVIEW_WIDTH
+                    )));
+                } else {
+                    details.show_package_preview =
+                        !details.show_package_preview;
+                    if !details.show_package_preview
+                        && details.focus == DetailsFocus::Packages
+                    {
+                        details.focus = DetailsFocus::Fields;
+                    }
+                }
             }
         }
         Action::Tag => {
@@ -758,7 +797,11 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         scrolling => {
             if let Some(details) = model.details.as_ref() {
-                details.scroll.apply(scrolling);
+                if details.focus == DetailsFocus::Packages {
+                    details.preview_scroll.apply(scrolling);
+                } else {
+                    details.scroll.apply(scrolling);
+                }
             }
         }
     }
@@ -1011,12 +1054,17 @@ fn switch_to_packages_with(
     request_package_info(model, false)
 }
 
-fn request_package_info(model: &mut Model, fresh: bool) -> Vec<Command> {
-    let Some(pkg) = model.packages.active_package.clone() else {
-        return Vec::new();
-    };
+fn request_info_for_package(
+    model: &mut Model,
+    pkg: &b2p_app::domain::Package,
+    fresh: bool,
+) -> Vec<Command> {
     let mut commands = Vec::new();
     for cs in model.codestreams.clone() {
+        let key = (pkg.clone(), cs.clone());
+        if !fresh && model.packages.package_info.contains_key(&key) {
+            continue;
+        }
         let id = model.next_request_id();
         model.packages.pending.insert(id);
         if fresh {
@@ -1028,6 +1076,29 @@ fn request_package_info(model: &mut Model, fresh: bool) -> Vec<Command> {
         } else {
             commands.push(Command::load_package_info(id, pkg.clone(), cs));
         }
+    }
+    commands
+}
+
+fn request_package_info(model: &mut Model, fresh: bool) -> Vec<Command> {
+    let Some(pkg) = model.packages.active_package.clone() else {
+        return Vec::new();
+    };
+    request_info_for_package(model, &pkg, fresh)
+}
+
+fn prefetch_package_info_for_bug(
+    model: &mut Model,
+    bug_id: &b2p_app::domain::BugId,
+) -> Vec<Command> {
+    let mut commands = Vec::new();
+    let pkgs: Vec<b2p_app::domain::Package> = model
+        .annotations
+        .get(bug_id)
+        .map(|a| a.package_links.iter().map(|l| l.package.clone()).collect())
+        .unwrap_or_default();
+    for pkg in pkgs {
+        commands.extend(request_info_for_package(model, &pkg, false));
     }
     commands
 }
@@ -1056,7 +1127,9 @@ fn accept_suggestion(model: &mut Model) -> Vec<Command> {
     entry.package_links.push(link.clone());
     model.notice = Some(Notice::info(format!("Linked Package `{pkg}`")));
     let id = model.next_request_id();
-    vec![Command::AddPackageLink { id, link }]
+    let mut cmds = vec![Command::AddPackageLink { id, link }];
+    cmds.extend(request_info_for_package(model, &pkg, false));
+    cmds
 }
 
 fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
@@ -1268,9 +1341,14 @@ fn on_package_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                     package,
                 }]
             } else {
-                let link =
-                    PackageLink::new(dlg.bug_id, package, Timestamp::now());
-                vec![Command::AddPackageLink { id, link }]
+                let link = PackageLink::new(
+                    dlg.bug_id,
+                    package.clone(),
+                    Timestamp::now(),
+                );
+                let mut cmds = vec![Command::AddPackageLink { id, link }];
+                cmds.extend(request_info_for_package(model, &package, false));
+                cmds
             }
         }
         _ => {
@@ -1626,18 +1704,21 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         KeyCode::Enter => {
             if let Some(hit) = model.groups.selected_hit().cloned() {
+                let bug_id = hit.bug.id.clone();
                 model.details =
                     Some(DetailsState::new(hit.bug.clone(), hit.roles));
                 model.push(Screen::Details);
                 let id = model.next_request_id();
-                model.bug_requests.insert(id, hit.bug.id.clone());
-                vec![
-                    Command::open_bug(id, hit.bug.id.clone()),
+                model.bug_requests.insert(id, bug_id.clone());
+                let mut cmds = vec![
+                    Command::open_bug(id, bug_id.clone()),
                     Command::LoadAnnotations {
                         id: model.next_request_id(),
-                        bug_id: hit.bug.id,
+                        bug_id: bug_id.clone(),
                     },
-                ]
+                ];
+                cmds.extend(prefetch_package_info_for_bug(model, &bug_id));
+                cmds
             } else {
                 Vec::new()
             }
@@ -2069,9 +2150,11 @@ fn on_search_outcome(
     let outcome = match outcome {
         SearchOutcome::Bug(bug) => {
             // Already fetched in full: no second request is needed.
+            let bug_id = bug.id.clone();
             model.bugs.insert(bug.id.clone(), (*bug).clone());
             model.details = Some(DetailsState::new((*bug).clone(), Vec::new()));
             model.push(Screen::Details);
+            commands.extend(prefetch_package_info_for_bug(model, &bug_id));
             SearchOutcome::Bug(bug)
         }
         SearchOutcome::Hits(mut found) => {

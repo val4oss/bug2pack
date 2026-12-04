@@ -1403,3 +1403,77 @@ async fn packages_screen_tab_switches_focus_between_list_and_details() {
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
     assert_eq!(model.screen(), Screen::Packages);
 }
+
+#[tokio::test]
+async fn details_screen_shows_package_preview_when_wide_and_toggles_with_p() {
+    let mut model = Model::new();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id)
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open bug details
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // On narrow terminal (< 110), preview is hidden
+    let narrow = screen(&model, 100, 30);
+    assert!(!narrow.contains("Package: curl"));
+
+    // On wide terminal (>= 110), preview is shown
+    let wide = screen(&model, 120, 30);
+    assert!(wide.contains("Package: curl"));
+
+    // Press 'p' to toggle preview off
+    drive(&mut model, [press(KeyCode::Char('p'))]).await;
+    let wide_hidden = screen(&model, 120, 30);
+    assert!(!wide_hidden.contains("Package: curl"));
+
+    // Press 'p' again to toggle preview back on
+    drive(&mut model, [press(KeyCode::Char('p'))]).await;
+    let wide_visible = screen(&model, 120, 30);
+    assert!(wide_visible.contains("Package: curl"));
+}
+
+#[tokio::test]
+async fn package_preview_stacks_multiple_linked_packages() {
+    let mut model = Model::new();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let link1 = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    let link2 = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "openssl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    let entry = model.annotations.entry(bug_id).or_default();
+    entry.package_links.push(link1);
+    entry.package_links.push(link2);
+
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // On wide terminal, both packages are shown in stacked cards
+    let wide = screen(&model, 130, 35);
+    assert!(wide.contains("Package: curl"));
+    assert!(wide.contains("Package: openssl"));
+}

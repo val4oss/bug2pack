@@ -1,7 +1,8 @@
 //! The details screen: one Bug in full, on the whole screen.
 
+use b2p_app::domain::extract_references;
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -94,7 +95,21 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let box_width = usize::from(area.width);
+    details.terminal_width.set(area.width);
+    let show_preview = details.is_preview_visible();
+
+    let (details_area, preview_area) = if show_preview {
+        let split = Layout::horizontal([
+            Constraint::Percentage(60),
+            Constraint::Percentage(40),
+        ]);
+        let [d, p] = area.layout(&split);
+        (d, Some(p))
+    } else {
+        (area, None)
+    };
+
+    let box_width = usize::from(details_area.width);
     let inner_width = box_width.saturating_sub(2);
     let id = &details.bug_id;
     let bug = model.bugs.get(id).unwrap_or(&details.fallback);
@@ -255,24 +270,285 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             DetailsFocus::Activity => {
                 (b4_start.unwrap_or(0), b4_end.unwrap_or(0))
             }
+            DetailsFocus::Packages => (0, 0),
         };
-        let start_u16 = u16::try_from(target_start).unwrap_or(0);
-        let end_u16 = u16::try_from(target_end).unwrap_or(u16::MAX);
-        details.scroll.reveal(start_u16, end_u16);
+        if details.focus != DetailsFocus::Packages {
+            let start_u16 = u16::try_from(target_start).unwrap_or(0);
+            let end_u16 = u16::try_from(target_end).unwrap_or(u16::MAX);
+            details.scroll.reveal(start_u16, end_u16);
+        }
     }
 
     // Scroll & Render
-    let scroll = details.scroll.fit(all_lines.len(), area.height);
-    frame.render_widget(Paragraph::new(all_lines).scroll((scroll, 0)), area);
+    let scroll = details.scroll.fit(all_lines.len(), details_area.height);
+    frame.render_widget(
+        Paragraph::new(all_lines).scroll((scroll, 0)),
+        details_area,
+    );
 
-    register_box(model, area, b1_start + 1, b1_end - 1, scroll, "Bug fields");
-    register_box(model, area, b2_start + 1, b2_end - 1, scroll, "Comments");
+    register_box(
+        model,
+        details_area,
+        b1_start + 1,
+        b1_end - 1,
+        scroll,
+        "Bug fields",
+    );
+    register_box(
+        model,
+        details_area,
+        b2_start + 1,
+        b2_end - 1,
+        scroll,
+        "Comments",
+    );
     if let (Some(s), Some(e)) = (b3_start, b3_end) {
-        register_box(model, area, s + 1, e - 1, scroll, "Notes");
+        register_box(model, details_area, s + 1, e - 1, scroll, "Notes");
     }
     if let (Some(s), Some(e)) = (b4_start, b4_end) {
-        register_box(model, area, s + 1, e - 1, scroll, "Activity");
+        register_box(model, details_area, s + 1, e - 1, scroll, "Activity");
     }
+
+    if let Some(p_area) = preview_area {
+        render_package_preview(model, details, frame, p_area);
+    }
+}
+
+fn render_package_preview(
+    model: &Model,
+    details: &crate::model::DetailsState,
+    frame: &mut Frame,
+    area: Rect,
+) {
+    if area.width < 4 || area.height < 2 {
+        return;
+    }
+    let box_width = usize::from(area.width);
+    let inner_width = box_width.saturating_sub(2);
+    let bug_id = &details.bug_id;
+    let bug = model.bugs.get(bug_id).unwrap_or(&details.fallback);
+
+    let linked_packages: Vec<b2p_app::domain::Package> = model
+        .annotations
+        .get(bug_id)
+        .map(|a| a.package_links.iter().map(|l| l.package.clone()).collect())
+        .unwrap_or_default();
+    let suggested = b2p_app::domain::suggest_package(&bug.summary);
+
+    let is_focused = details.focus == DetailsFocus::Packages;
+
+    let mut all_lines: Vec<Line<'static>> = Vec::new();
+
+    if linked_packages.is_empty() {
+        let mut content = Vec::new();
+        content
+            .push(Line::styled("No Package linked yet.", Style::new().bold()));
+        content.push(Line::default());
+        if let Some(pkg) = suggested {
+            content.push(Line::from(vec![
+                Span::raw("Suggested: "),
+                Span::styled(
+                    pkg.as_str().to_owned(),
+                    Style::new().fg(PRIMARY).bold(),
+                ),
+            ]));
+            content.push(Line::styled(
+                "Press 'L' to accept and link.",
+                Style::new().fg(Color::DarkGray),
+            ));
+        } else {
+            content.push(Line::styled(
+                "Press 'l' to link a package manually.",
+                Style::new().fg(Color::DarkGray),
+            ));
+        }
+        all_lines
+            .extend(boxed_section("Packages", content, box_width, is_focused));
+    } else {
+        for (idx, pkg) in linked_packages.iter().enumerate() {
+            if idx > 0 {
+                all_lines.push(Line::default());
+            }
+            let title = format!("Package: {pkg}");
+            let mut content = Vec::new();
+
+            if model.codestreams.is_empty() {
+                content.push(Line::styled(
+                    "No Codestreams configured.",
+                    Style::new().dim(),
+                ));
+            } else {
+                for (cs_idx, cs) in model.codestreams.iter().enumerate() {
+                    if cs_idx > 0 {
+                        content.push(Line::default());
+                    }
+                    content.push(Line::from(vec![
+                        Span::styled("• ", Style::new().fg(PRIMARY).bold()),
+                        Span::styled(cs.project.clone(), Style::new().bold()),
+                        Span::styled(
+                            format!(" ({})", cs.instance.to_uppercase()),
+                            Style::new().fg(Color::DarkGray),
+                        ),
+                    ]));
+
+                    let key = (pkg.clone(), cs.clone());
+                    if let Some(info) = model.packages.package_info.get(&key) {
+                        let mut ver_spans = vec![
+                            Span::styled("  Version: ", Style::new().bold()),
+                            Span::raw(info.version.clone()),
+                        ];
+                        if let Some(dev) = &info.devel_project {
+                            ver_spans.push(Span::styled(
+                                format!(" (devel: {dev})"),
+                                Style::new().fg(Color::DarkGray),
+                            ));
+                        }
+                        content.push(Line::from(ver_spans));
+
+                        let active_builds: Vec<&b2p_app::BuildStatus> = info
+                            .build_status
+                            .iter()
+                            .filter(|bs| bs.is_active())
+                            .collect();
+                        if !active_builds.is_empty() {
+                            content.push(Line::styled(
+                                "  Build status:",
+                                Style::new().bold(),
+                            ));
+                            for bs in active_builds {
+                                content.push(render_preview_build_status(
+                                    bs,
+                                    inner_width,
+                                ));
+                            }
+                        }
+
+                        if !info.open_requests.is_empty() {
+                            content.push(Line::from(vec![
+                                Span::styled(
+                                    "  Requests: ",
+                                    Style::new().bold(),
+                                ),
+                                Span::raw(info.open_requests.join(", ")),
+                            ]));
+                        }
+
+                        let bug_target = b2p_app::domain::ReferenceTarget::Bug(
+                            bug_id.clone(),
+                        );
+                        let mut matched_dates = Vec::new();
+                        for entry in &info.changelog {
+                            let refs = extract_references(&entry.text);
+                            let has_bug = refs.iter().any(|r| r == &bug_target);
+                            let has_cve = bug.cves.iter().any(|cve| {
+                                let cve_t =
+                                    b2p_app::domain::ReferenceTarget::Cve(
+                                        cve.clone(),
+                                    );
+                                refs.iter().any(|r| r == &cve_t)
+                            });
+                            if has_bug || has_cve {
+                                matched_dates.push(
+                                    entry.date.strftime("%Y-%m-%d").to_string(),
+                                );
+                            }
+                        }
+                        if !matched_dates.is_empty() {
+                            content.push(Line::from(vec![
+                                Span::styled(
+                                    "  ✓ Changelog: ",
+                                    Style::new().fg(PRIMARY).bold(),
+                                ),
+                                Span::styled(
+                                    format!(
+                                        "mentioned in {}",
+                                        matched_dates[0]
+                                    ),
+                                    Style::new().fg(PRIMARY),
+                                ),
+                            ]));
+                        } else {
+                            content.push(Line::from(vec![
+                                Span::styled(
+                                    "  - Changelog: ",
+                                    Style::new().fg(Color::DarkGray),
+                                ),
+                                Span::styled(
+                                    "not mentioned yet",
+                                    Style::new().fg(Color::DarkGray),
+                                ),
+                            ]));
+                        }
+                    } else if let Some(err) = model.packages.errors.get(&key) {
+                        content.push(Line::from(vec![
+                            Span::styled("  ✗ ", Style::new().fg(Color::Red)),
+                            Span::styled(
+                                err.clone(),
+                                Style::new().fg(Color::Red),
+                            ),
+                        ]));
+                    } else {
+                        content.push(Line::from(vec![Span::styled(
+                            format!("  {} loading…", spinner(model)),
+                            Style::new().fg(Color::Yellow),
+                        )]));
+                    }
+                }
+            }
+
+            all_lines
+                .extend(boxed_section(&title, content, box_width, is_focused));
+        }
+
+        all_lines.push(Line::default());
+        all_lines.push(Line::styled(
+            "  Enter: Tab 4  ·  p: hide preview",
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
+
+    let p_scroll = details.preview_scroll.fit(all_lines.len(), area.height);
+    frame.render_widget(Paragraph::new(all_lines).scroll((p_scroll, 0)), area);
+    register_box(
+        model,
+        area,
+        1,
+        usize::from(area.height),
+        p_scroll,
+        "Package preview",
+    );
+}
+
+fn render_preview_build_status(
+    bs: &b2p_app::BuildStatus,
+    inner_width: usize,
+) -> Line<'static> {
+    let state_style = match bs.state.as_str() {
+        "succeeded" => Style::new().fg(PRIMARY).bold(),
+        "failed" | "broken" | "unresolvable" => {
+            Style::new().fg(Color::Red).bold()
+        }
+        "building" | "scheduled" => Style::new().fg(Color::Yellow),
+        _ => Style::new().fg(Color::DarkGray),
+    };
+
+    let target = format!("{}:{}", bs.repository, bs.arch);
+    let state_w = bs.state.len();
+    let max_target = inner_width.saturating_sub(state_w + 6);
+    let shown_target = if target.len() > max_target && max_target > 4 {
+        format!("{}…", &target[..max_target - 1])
+    } else {
+        target
+    };
+    Line::from(vec![
+        Span::raw("    "),
+        Span::raw(format!(
+            "{:<width$} ",
+            shown_target,
+            width = max_target.min(20)
+        )),
+        Span::styled(bs.state.clone(), state_style),
+    ])
 }
 
 /// Register the interior content of a box for mouse text selection.
@@ -498,6 +774,40 @@ mod tests {
         assert_eq!(
             model.details.as_ref().unwrap().focus,
             DetailsFocus::Activity
+        );
+    }
+
+    #[tokio::test]
+    async fn tab_cycles_to_packages_when_wide() {
+        let mut model = cve_bug().await;
+        // Simulate wide terminal
+        model.details.as_ref().unwrap().terminal_width.set(120);
+
+        // Fields -> Comments -> Activity -> Packages -> Fields
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Fields);
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Comments
+        );
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Activity
+        );
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Packages
+        );
+        update(&mut model, press(KeyCode::Tab));
+        assert_eq!(model.details.as_ref().unwrap().focus, DetailsFocus::Fields);
+
+        // BackTab moves backwards to Packages
+        update(&mut model, press(KeyCode::BackTab));
+        assert_eq!(
+            model.details.as_ref().unwrap().focus,
+            DetailsFocus::Packages
         );
     }
 

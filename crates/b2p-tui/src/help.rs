@@ -164,6 +164,7 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[PageDown, PageUp], "Scroll a page"),
                 bound(k, &[Top, Bottom], "Top, bottom"),
                 fixed("Tab / Shift-Tab", "Switch between boxes"),
+                bound(k, &[TogglePreview], "Toggle package preview"),
                 bound(k, &[Tag], "Add or remove Tags"),
                 bound(k, &[Note], "Add or edit a local Note"),
                 bound(k, &[Link], "Add or remove Package Links"),
@@ -201,7 +202,7 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
             "Packages",
             [
                 bound(k, &[Down, Up], "Move selection or scroll"),
-                fixed("Tab", "Switch list / details"),
+                bound(k, &[NextPanel], "Switch between list and details"),
                 fixed("r", "Refresh package info"),
                 bound(k, &[Open], "Open package"),
                 bound(k, &[TabSearch], "Switch to Search screen"),
