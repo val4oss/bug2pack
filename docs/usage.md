@@ -449,27 +449,38 @@ and IBS) across configured Codestreams.
   Selecting a Package automatically loads its data across all configured
   Codestreams.
 
-### Right Panel: Codestream Sections
+### Right Panel: Package Overview and Project Boxes
 
-For the selected Package, a section is rendered for each Codestream configured
-in `config.toml`:
+For the selected Package, the right panel renders a scrollable series of
+rounded boxes:
 
-- **Version & Devel Project**: Upstream development project and package
-  version in the Codestream.
-- **Open Requests**: Any active submit, delete, or maintenance requests against
-  the package in that project.
-- **Build Status**: Build status per repository and architecture (`succeeded`,
-  `failed`, `broken`, `building`). Inactive targets (`excluded`, `disabled`)
-  are hidden to keep the view concise.
-- **Changelog Entries**: The most recent changelog entries from `<pkg>.changes`,
-  with Bug IDs (`bsc#...`) and CVEs (`CVE-...`) highlighted as Changelog
-  References.
+1. **Package Overview Box**:
+   - **Devel Project (OBS)**: Upstream development project in OBS.
+   - **Codestreams & Versions**: A table of configured Codestreams starting
+     with `openSUSE:Factory`, displaying the package version for each.
+   - **Linked Bugs in bug2pack**: Every Bug carrying a Package Link to this
+     Package, with its Bug ID and summary.
+
+2. **Project Boxes (per Codestream)**:
+   Each configured Codestream has its own box with a 2-column layout:
+   - **Left Column**:
+     - **Open Requests**: Active submit, delete, or maintenance requests.
+     - **Build Status**: Active build status per repository and architecture
+       (`succeeded`, `failed`, `broken`, `building`), with inactive targets
+       (`excluded`, `disabled`) hidden.
+     - **Changelog**: Recent changelog entries with dates, authors, and text.
+   - **Right Column (Referenced in Changelog)**:
+     - **CVEs**: Unique CVE identifiers mentioned in the changelog.
+     - **Bugzilla**: Unique Bugzilla bug references (`bsc#`, `boo#`, `bnc#`).
 
 ### Keys in Packages View
 
-- `Tab`: Switch focus between the package list and details panel.
+- `Tab` / `Shift-Tab`: Cycle focus through boxes one by one (Package list,
+  Package Overview, and each Codestream project box).
+- `Enter`: When focused on a Project box, expand or collapse the list of
+  referenced CVEs and Bugzilla bugs (showing up to 5 by default).
 - `j` / `k` or `Down` / `Up`: Move package selection (when list is focused) or
-  scroll details (when details panel is focused).
+  scroll details (when a details box is focused).
 - `PageUp` / `PageDown`: Scroll through package details and changelogs.
 - `r`: Refresh package info across all Codestreams, bypassing cached data.
 - `Esc`: Return focus to list (if on details) or return to previous screen.
@@ -712,7 +723,8 @@ or **Groups** screens.
 
 | Key | Action |
 |---|---|
-| `Tab` | Switch focus between Package list and details |
+| `Tab` / `Shift-Tab` | Cycle focus through boxes one by one |
+| `Enter` on Project | Expand or collapse referenced CVEs and Bugzilla bugs |
 | `j` / `k` or `↓` / `↑` | Move selection in list or scroll details |
 | `PageUp` / `PageDown` | Scroll package details and changelog |
 | `r` | Refresh package info from Build Services |
