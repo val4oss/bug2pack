@@ -274,11 +274,27 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 4. **Activity History**: Field changes (status transitions, reassignment,
    flags) arranged chronologically.
 
+### Package Preview Panel (Wide Terminals)
+
+On terminals with at least 110 columns, a package preview pane appears on the
+right-hand side of the Bug Details view. It displays live Build Service
+information for every linked Package across configured Codestreams:
+- Package version and development project.
+- Active build status per repository and architecture (`succeeded`, `failed`,
+  `building`). Inactive targets (`excluded`, `disabled`) are hidden.
+- Active submit and maintenance requests.
+- Changelog status indicating whether the current Bug ID or its CVEs are
+  already mentioned.
+
+Press `p` to toggle the preview pane on or off. On narrow terminals (< 110
+columns), the preview is hidden by default to keep the bug details legible.
+
 ### Keys in Details View
 
 - `j` / `k`, `PageUp` / `PageDown`, `g` / `G`: Scroll through details content.
 - `Tab` / `Shift-Tab`: Switch focus between boxes (Details, Comments, Notes,
-  Activity), automatically scrolling off-screen boxes into view.
+  Activity, Packages), automatically scrolling off-screen boxes into view.
+- `p`: Toggle the package preview side panel on or off (wide terminals).
 - `Enter`: On a Bug with a Package Link, opens the Packages View (Tab 4)
   for that Package (`Esc` returns).
 - `L`: Accept a suggested Package Link (e.g. from security summaries)
@@ -443,17 +459,20 @@ in `config.toml`:
 - **Open Requests**: Any active submit, delete, or maintenance requests against
   the package in that project.
 - **Build Status**: Build status per repository and architecture (`succeeded`,
-  `failed`, `broken`, `building`).
+  `failed`, `broken`, `building`). Inactive targets (`excluded`, `disabled`)
+  are hidden to keep the view concise.
 - **Changelog Entries**: The most recent changelog entries from `<pkg>.changes`,
   with Bug IDs (`bsc#...`) and CVEs (`CVE-...`) highlighted as Changelog
   References.
 
 ### Keys in Packages View
 
-- `j` / `k` or `Down` / `Up`: Move package selection.
+- `Tab`: Switch focus between the package list and details panel.
+- `j` / `k` or `Down` / `Up`: Move package selection (when list is focused) or
+  scroll details (when details panel is focused).
 - `PageUp` / `PageDown`: Scroll through package details and changelogs.
 - `r`: Refresh package info across all Codestreams, bypassing cached data.
-- `Esc`: Return to the previous screen.
+- `Esc`: Return focus to list (if on details) or return to previous screen.
 
 ---
 
@@ -663,6 +682,7 @@ or **Groups** screens.
 | `g` / `G` | Jump to top / bottom |
 | `PageUp` / `PageDown` | Scroll page up / down |
 | `Tab` / `Shift-Tab` | Switch between boxes (auto-scrolls into view) |
+| `p` | Toggle Package preview panel (wide terminals) |
 | `L` | Accept suggested Package Link |
 | `t` | Open Tag dialog |
 | `n` | Open Note dialog |
@@ -692,10 +712,11 @@ or **Groups** screens.
 
 | Key | Action |
 |---|---|
-| `j` / `k` or `↓` / `↑` | Move selection between linked Packages |
+| `Tab` | Switch focus between Package list and details |
+| `j` / `k` or `↓` / `↑` | Move selection in list or scroll details |
 | `PageUp` / `PageDown` | Scroll package details and changelog |
 | `r` | Refresh package info from Build Services |
-| `Esc` | Return to previous screen |
+| `Esc` | Return focus to list (if on details) or exit |
 
 ### Text Editing and Dialogs
 
