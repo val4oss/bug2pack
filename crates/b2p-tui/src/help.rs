@@ -201,6 +201,7 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
             "Packages",
             [
                 bound(k, &[Down, Up], "Move selection or scroll"),
+                fixed("Tab", "Switch list / details"),
                 fixed("r", "Refresh package info"),
                 bound(k, &[Open], "Open package"),
                 bound(k, &[TabSearch], "Switch to Search screen"),

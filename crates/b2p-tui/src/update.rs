@@ -18,8 +18,8 @@ use crate::input::TextInput;
 use crate::keymap::Action;
 use crate::model::{
     DetailsState, GroupDialogField, GroupDialogState, GroupsFocus, HelpState,
-    Model, NoteDialogState, Notice, PackageDialogState, Screen, SearchFocus,
-    TagDialogState, TextSelection, Zone,
+    Model, NoteDialogState, Notice, PackageDialogState, PackagesFocus, Screen,
+    SearchFocus, TagDialogState, TextSelection, Zone,
 };
 use crate::results::{Panel, ResultsState};
 use crate::view::is_email;
@@ -1082,31 +1082,49 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         }
         Some(Action::TabGroups) => switch_to_groups(model),
         Some(Action::TabPackages) => Vec::new(),
+        Some(Action::NextPanel) => {
+            model.packages.toggle_focus();
+            Vec::new()
+        }
         Some(Action::Refresh) => request_package_info(model, true),
         Some(Action::Back) => {
-            model.back();
+            if model.packages.focus == PackagesFocus::Details {
+                model.packages.focus = PackagesFocus::List;
+            } else {
+                model.back();
+            }
             Vec::new()
         }
         Some(Action::Up) => {
-            let linked = model.linked_packages();
-            model.packages.up();
-            if !linked.is_empty() {
-                let idx = model.packages.selected.min(linked.len() - 1);
-                model.packages.active_package = Some(linked[idx].0.clone());
-                request_package_info(model, false)
-            } else {
+            if model.packages.focus == PackagesFocus::Details {
+                model.packages.scroll_up();
                 Vec::new()
+            } else {
+                let linked = model.linked_packages();
+                model.packages.up();
+                if !linked.is_empty() {
+                    let idx = model.packages.selected.min(linked.len() - 1);
+                    model.packages.active_package = Some(linked[idx].0.clone());
+                    request_package_info(model, false)
+                } else {
+                    Vec::new()
+                }
             }
         }
         Some(Action::Down) => {
-            let linked = model.linked_packages();
-            model.packages.down(linked.len());
-            if !linked.is_empty() {
-                let idx = model.packages.selected.min(linked.len() - 1);
-                model.packages.active_package = Some(linked[idx].0.clone());
-                request_package_info(model, false)
-            } else {
+            if model.packages.focus == PackagesFocus::Details {
+                model.packages.scroll_down(100);
                 Vec::new()
+            } else {
+                let linked = model.linked_packages();
+                model.packages.down(linked.len());
+                if !linked.is_empty() {
+                    let idx = model.packages.selected.min(linked.len() - 1);
+                    model.packages.active_package = Some(linked[idx].0.clone());
+                    request_package_info(model, false)
+                } else {
+                    Vec::new()
+                }
             }
         }
         Some(Action::PageUp) => {

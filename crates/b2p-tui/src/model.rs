@@ -311,6 +311,16 @@ pub struct GroupDialogState {
     pub error: Option<String>,
 }
 
+/// Which panel currently has focus on the packages screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PackagesFocus {
+    /// The list of linked Packages on the left.
+    #[default]
+    List,
+    /// The Package information and Codestreams on the right.
+    Details,
+}
+
 /// State of the packages screen (tab 4).
 #[derive(Debug, Clone, Default)]
 pub struct PackagesState {
@@ -326,9 +336,19 @@ pub struct PackagesState {
     pub errors: HashMap<(Package, Codestream), String>,
     /// Scroll offset in details.
     pub scroll: usize,
+    /// Which panel currently has focus.
+    pub focus: PackagesFocus,
 }
 
 impl PackagesState {
+    /// Toggle focus between the package list and details panel.
+    pub fn toggle_focus(&mut self) {
+        self.focus = match self.focus {
+            PackagesFocus::List => PackagesFocus::Details,
+            PackagesFocus::Details => PackagesFocus::List,
+        };
+    }
+
     /// Move selection up one package.
     pub fn up(&mut self) {
         if self.selected > 0 {

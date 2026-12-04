@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Wrap};
 
 use super::panel;
 use crate::model::{Model, Zone};
@@ -57,7 +57,8 @@ fn render_package_list(
     frame: &mut Frame,
     area: Rect,
 ) {
-    let block = panel("Packages", true);
+    let is_focused = model.packages.focus == crate::model::PackagesFocus::List;
+    let block = panel("Packages", is_focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -105,10 +106,9 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
         .map(|p| p.as_str().to_owned())
         .unwrap_or_else(|| "Package Details".to_owned());
 
-    let block = Block::default()
-        .title(format!(" {pkg_name} "))
-        .borders(Borders::ALL)
-        .border_style(Style::new().fg(Color::DarkGray));
+    let is_focused =
+        model.packages.focus == crate::model::PackagesFocus::Details;
+    let block = panel(&pkg_name, is_focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 

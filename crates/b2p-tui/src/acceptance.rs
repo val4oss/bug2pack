@@ -1360,3 +1360,46 @@ async fn l_key_accepts_suggested_package_link() {
     assert_eq!(ann.package_links.len(), 1);
     assert_eq!(ann.package_links[0].package.as_str(), "curl");
 }
+
+#[tokio::test]
+async fn packages_screen_tab_switches_focus_between_list_and_details() {
+    let mut model = Model::new();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id)
+        .or_default()
+        .package_links
+        .push(link);
+
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+
+    // Tab switches focus to Details
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Details);
+
+    // Tab again switches focus back to List
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+
+    // Tab to Details, then Esc moves back to List
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Details);
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+    assert_eq!(model.screen(), Screen::Packages);
+}
