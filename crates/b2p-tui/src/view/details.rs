@@ -7,8 +7,6 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-#[allow(unused_imports)]
-pub(super) use super::UNFOCUSED;
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, wrap};
@@ -799,7 +797,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_focused_box_has_the_primary_colour() {
-        use super::UNFOCUSED;
+        use super::super::UNFOCUSED;
         use crate::testing::buffer_after;
 
         let mut model = opened("bsc#1000008").await;
