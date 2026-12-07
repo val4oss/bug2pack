@@ -151,7 +151,11 @@ impl BugTracker for FakeBugTracker {
                     })
                 })
                 .collect(),
-            TrackerQuery::Role { role, email } => crate::lock(&self.bugs)
+            TrackerQuery::Role {
+                role,
+                email,
+                status: _,
+            } => crate::lock(&self.bugs)
                 .iter()
                 .filter_map(|bug| {
                     let roles = roles_of(bug, email.trim());

@@ -955,7 +955,11 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     let query = match classified {
         SearchQuery::Email(email) => match model.search.role_filter {
             RoleFilter::All => SearchQuery::Email(email),
-            RoleFilter::Role(role) => SearchQuery::Role { role, email },
+            RoleFilter::Role(role) => SearchQuery::Role {
+                role,
+                email,
+                status: Some(model.search.status_filter),
+            },
         },
         other => other,
     };

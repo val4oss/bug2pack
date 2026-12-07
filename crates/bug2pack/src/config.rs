@@ -279,6 +279,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
             SearchQuery::Role {
                 role: Role::Assignee,
                 email: user_email.clone(),
+                status: None,
             },
         ));
         saved_searches.push(SavedSearch::new(
@@ -286,6 +287,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
             SearchQuery::Role {
                 role: Role::Needinfo,
                 email: user_email.clone(),
+                status: None,
             },
         ));
         saved_searches.push(SavedSearch::new(
@@ -293,6 +295,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
             SearchQuery::Role {
                 role: Role::Reporter,
                 email: user_email.clone(),
+                status: None,
             },
         ));
         saved_searches.push(SavedSearch::new(
@@ -300,6 +303,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
             SearchQuery::Role {
                 role: Role::Cc,
                 email: user_email.clone(),
+                status: None,
             },
         ));
     }

@@ -214,15 +214,40 @@ impl BugzillaAdapter {
         &self,
         field: &str,
         value: &str,
+        status: Option<&b2p_domain::StatusFilter>,
     ) -> Result<Vec<crate::dto::BugDto>, AppError> {
         tracing::debug!(
             field = field,
             value = value,
+            status = ?status,
             "BugzillaAdapter: querying field"
         );
+        let mut query_params: Vec<(&str, &str)> = vec![(field, value)];
+
+        // Add status filter using shorthand params (field=value), which
+        // coexist cleanly with the person field. Avoids Bugzilla's fN/oN/vN
+        // triplet indexing issues where missing f1 causes f2+ to be dropped.
+        if let Some(status_filter) = status {
+            match status_filter {
+                // Bugzilla REST docs: resolution is only set when a bug is
+                // closed; open bugs have an empty resolution ("---").
+                b2p_domain::StatusFilter::Open => {
+                    query_params.push(("resolution", "---"));
+                }
+                // REST docs list "status" as the search parameter; these are
+                // the closed statuses from mapping.rs.
+                b2p_domain::StatusFilter::Closed => {
+                    query_params.push(("status", "RESOLVED"));
+                    query_params.push(("status", "VERIFIED"));
+                    query_params.push(("status", "CLOSED"));
+                }
+                b2p_domain::StatusFilter::All => {}
+            }
+        }
+
         let req = self
             .request(reqwest::Method::GET, "bug")
-            .query(&[(field, value)]);
+            .query(&query_params);
         let resp: BugsResponse = self.send_and_parse(req).await?;
         tracing::debug!(
             field = field,
@@ -236,16 +261,38 @@ impl BugzillaAdapter {
     async fn search_flag_requestee(
         &self,
         email: &str,
+        status: Option<&b2p_domain::StatusFilter>,
     ) -> Result<Vec<crate::dto::BugDto>, AppError> {
         tracing::debug!(
             email = email,
+            status = ?status,
             "BugzillaAdapter: querying flag requestee"
         );
-        let req = self.request(reqwest::Method::GET, "bug").query(&[
-            ("f1", "requestees.login_name"),
-            ("o1", "equals"),
-            ("v1", email),
-        ]);
+        let mut query_params: Vec<(&str, &str)> =
+            vec![("requestees.login_name", email)];
+
+        // Add status filter if present.
+        if let Some(status_filter) = status {
+            match status_filter {
+                // Bugzilla REST docs: resolution is only set when a bug is
+                // closed; open bugs have an empty resolution ("---").
+                b2p_domain::StatusFilter::Open => {
+                    query_params.push(("resolution", "---"));
+                }
+                // REST docs list "status" as the search parameter; these are
+                // the closed statuses from mapping.rs.
+                b2p_domain::StatusFilter::Closed => {
+                    query_params.push(("status", "RESOLVED"));
+                    query_params.push(("status", "VERIFIED"));
+                    query_params.push(("status", "CLOSED"));
+                }
+                b2p_domain::StatusFilter::All => {}
+            }
+        }
+
+        let req = self
+            .request(reqwest::Method::GET, "bug")
+            .query(&query_params);
         let resp: BugsResponse = self.send_and_parse(req).await?;
         tracing::debug!(
             email = email,
@@ -341,7 +388,7 @@ impl BugTracker for BugzillaAdapter {
         tracing::debug!(query = ?query, "BugzillaAdapter: search starting");
         match query {
             TrackerQuery::Keywords(keywords) => {
-                let bugs = self.search_field("summary", keywords).await?;
+                let bugs = self.search_field("summary", keywords, None).await?;
                 let hits: Vec<SearchHit> = bugs
                     .into_iter()
                     .map(|b| SearchHit {
@@ -389,21 +436,33 @@ impl BugTracker for BugzillaAdapter {
                 );
                 Ok(hits)
             }
-            TrackerQuery::Role { role, email } => {
+            TrackerQuery::Role {
+                role,
+                email,
+                status,
+            } => {
                 let (bugs, matched_role) = match role {
                     Role::Assignee => (
-                        self.search_field("assigned_to", email).await?,
+                        self.search_field(
+                            "assigned_to",
+                            email,
+                            status.as_ref(),
+                        )
+                        .await?,
                         Role::Assignee,
                     ),
                     Role::Reporter => (
-                        self.search_field("creator", email).await?,
+                        self.search_field("creator", email, status.as_ref())
+                            .await?,
                         Role::Reporter,
                     ),
-                    Role::Cc => {
-                        (self.search_field("cc", email).await?, Role::Cc)
-                    }
+                    Role::Cc => (
+                        self.search_field("cc", email, status.as_ref()).await?,
+                        Role::Cc,
+                    ),
                     Role::Needinfo => (
-                        self.search_flag_requestee(email).await?,
+                        self.search_flag_requestee(email, status.as_ref())
+                            .await?,
                         Role::Needinfo,
                     ),
                 };

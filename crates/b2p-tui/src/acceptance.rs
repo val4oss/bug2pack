@@ -142,6 +142,7 @@ async fn saved_searches_run_and_filter_roles() {
                 SearchQuery::Role {
                     role: Role::Assignee,
                     email: "alice@example.com".into(),
+                    status: None,
                 },
             ),
             SavedSearch::new(
@@ -149,6 +150,7 @@ async fn saved_searches_run_and_filter_roles() {
                 SearchQuery::Role {
                     role: Role::Needinfo,
                     email: "alice@example.com".into(),
+                    status: None,
                 },
             ),
         ],
@@ -260,6 +262,7 @@ async fn tab_and_backtab_navigate_between_panels() {
             SearchQuery::Role {
                 role: Role::Assignee,
                 email: "alice@example.com".into(),
+                status: None,
             },
         )],
         search_default_role: None,

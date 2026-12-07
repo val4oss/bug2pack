@@ -149,8 +149,16 @@ impl CachingBugTracker {
     ) -> Result<Vec<SearchHit>, AppError> {
         let key = match query {
             TrackerQuery::Email(email) => format!("email:{email}"),
-            TrackerQuery::Role { role, email } => {
-                format!("email:{email}:role:{role:?}")
+            TrackerQuery::Role {
+                role,
+                email,
+                status,
+            } => {
+                let status_part = match status {
+                    Some(s) => format!(":status:{s:?}"),
+                    None => String::new(),
+                };
+                format!("email:{email}:role:{role:?}{status_part}")
             }
             TrackerQuery::Keywords(kw) => format!("keywords:{kw}"),
         };

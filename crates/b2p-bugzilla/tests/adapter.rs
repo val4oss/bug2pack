@@ -199,6 +199,7 @@ async fn search_by_single_role_queries_only_that_field() {
         .search(&TrackerQuery::Role {
             role: Role::Assignee,
             email: "alice@example.com".into(),
+            status: None,
         })
         .await
         .expect("role search succeeds");
@@ -210,6 +211,84 @@ async fn search_by_single_role_queries_only_that_field() {
     // Verify exactly one request was made (no creator, cc, flag requests)
     let requests = server.received_requests().await.unwrap_or_default();
     assert_eq!(requests.len(), 1);
+}
+
+#[tokio::test]
+async fn search_with_open_status_sends_resolution_filter() {
+    let server = mock_server().await;
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "alice@example.com",
+        "bug_example.json",
+    )
+    .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+            status: Some(b2p_domain::StatusFilter::Open),
+        })
+        .await
+        .expect("role search with open status succeeds");
+
+    assert_eq!(hits.len(), 1);
+
+    // Verify the query contains resolution=--- for open bugs
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(requests.len(), 1);
+    let url = &requests[0].url;
+    let query_pairs: Vec<_> = url.query_pairs().collect();
+    assert!(
+        query_pairs.contains(&("resolution".into(), "---".into())),
+        "missing resolution=--- in query: {url}"
+    );
+}
+
+#[tokio::test]
+async fn search_with_closed_status_sends_status_filters() {
+    let server = mock_server().await;
+    mount_query(
+        &server,
+        "bug",
+        "assigned_to",
+        "alice@example.com",
+        "bug_example.json",
+    )
+    .await;
+
+    let adapter = BugzillaAdapter::new(rest_url(&server), Some(API_KEY.into()));
+    let hits = adapter
+        .search(&TrackerQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+            status: Some(b2p_domain::StatusFilter::Closed),
+        })
+        .await
+        .expect("role search with closed status succeeds");
+
+    assert_eq!(hits.len(), 1);
+
+    // Verify the query contains status=RESOLVED, VERIFIED, CLOSED
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert_eq!(requests.len(), 1);
+    let url = &requests[0].url;
+    let query_pairs: Vec<_> = url.query_pairs().collect();
+    assert!(
+        query_pairs.contains(&("status".into(), "RESOLVED".into())),
+        "missing status=RESOLVED in query: {url}"
+    );
+    assert!(
+        query_pairs.contains(&("status".into(), "VERIFIED".into())),
+        "missing status=VERIFIED in query: {url}"
+    );
+    assert!(
+        query_pairs.contains(&("status".into(), "CLOSED".into())),
+        "missing status=CLOSED in query: {url}"
+    );
 }
 
 #[tokio::test]

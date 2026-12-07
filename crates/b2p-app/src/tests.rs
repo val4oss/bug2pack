@@ -500,6 +500,7 @@ async fn role_query_filters_hits_to_requested_role() {
         .execute_query(&b2p_domain::SearchQuery::Role {
             role: Role::Assignee,
             email: "alice@example.com".into(),
+            status: None,
         })
         .await
         .expect("search succeeds");

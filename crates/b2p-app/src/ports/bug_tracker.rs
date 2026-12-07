@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use b2p_domain::{Bug, BugId, BugUpdate, Role};
+use b2p_domain::{Bug, BugId, BugUpdate, Role, StatusFilter};
 use serde::{Deserialize, Serialize};
 
 use crate::AppError;
@@ -19,6 +19,8 @@ pub enum TrackerQuery {
         role: Role,
         /// The email address.
         email: String,
+        /// Optional status filter to push down to the tracker.
+        status: Option<StatusFilter>,
     },
     /// Full-text search on the summary.
     Keywords(String),

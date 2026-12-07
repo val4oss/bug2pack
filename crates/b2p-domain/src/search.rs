@@ -18,6 +18,8 @@ pub enum SearchQuery {
         role: Role,
         /// The email address.
         email: String,
+        /// Optional status filter to push down to the tracker.
+        status: Option<StatusFilter>,
     },
     /// Anything else: full-text search on the summary.
     Keywords(String),

@@ -187,10 +187,15 @@ impl SearchBugs {
                 let tq = TrackerQuery::Email(email.clone());
                 self.fan_out(&tq, fresh).await
             }
-            SearchQuery::Role { role, email } => {
+            SearchQuery::Role {
+                role,
+                email,
+                status,
+            } => {
                 let tq = TrackerQuery::Role {
                     role: *role,
                     email: email.clone(),
+                    status: *status,
                 };
                 let outcome = self.fan_out(&tq, fresh).await?;
                 match outcome {
