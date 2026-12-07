@@ -336,15 +336,15 @@ pub struct GroupDialogState {
 }
 
 /// Which box has focus on the packages screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PackagesFocus {
     /// The list of linked Packages on the left.
     #[default]
     List,
     /// The Package Overview box.
     Overview,
-    /// A specific Codestream / project box by index in the sorted list.
-    Project(usize),
+    /// A specific Codestream / project box.
+    Project(Codestream),
 }
 
 /// State of the packages screen (tab 4).
@@ -371,20 +371,21 @@ pub struct PackagesState {
 }
 
 impl PackagesState {
-    /// Cycle focus between the package list, overview box, and project boxes.
-    pub fn cycle_focus(&mut self, num_projects: usize, forward: bool) {
+    /// Cycle focus between the package list, overview box, and project
+    /// boxes, in the display order of `codestreams`.
+    pub fn cycle_focus(&mut self, codestreams: &[Codestream], forward: bool) {
         let mut boxes = vec![PackagesFocus::List, PackagesFocus::Overview];
-        for i in 0..num_projects {
-            boxes.push(PackagesFocus::Project(i));
+        for cs in codestreams {
+            boxes.push(PackagesFocus::Project(cs.clone()));
         }
         let current_idx =
-            boxes.iter().position(|&b| b == self.focus).unwrap_or(0);
+            boxes.iter().position(|b| b == &self.focus).unwrap_or(0);
         let next_idx = if forward {
             (current_idx + 1) % boxes.len()
         } else {
             (current_idx + boxes.len() - 1) % boxes.len()
         };
-        self.focus = boxes[next_idx];
+        self.focus = boxes.swap_remove(next_idx);
         self.ensure_visible.set(true);
     }
 

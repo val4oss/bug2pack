@@ -1133,8 +1133,8 @@ fn accept_suggestion(model: &mut Model) -> Vec<Command> {
 }
 
 fn cycle_packages_focus(model: &mut Model, forward: bool) {
-    let num_projects = model.codestreams.len();
-    model.packages.cycle_focus(num_projects, forward);
+    let sorted = crate::view::sorted_codestreams(&model.codestreams);
+    model.packages.cycle_focus(&sorted, forward);
 }
 
 fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
@@ -1188,15 +1188,11 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             Vec::new()
         }
         Some(Action::Open) => {
-            if let PackagesFocus::Project(idx) = model.packages.focus {
-                let sorted =
-                    crate::view::sorted_codestreams(&model.codestreams);
-                if let Some(cs) = sorted.get(idx) {
-                    if model.packages.expanded_projects.contains(cs) {
-                        model.packages.expanded_projects.remove(cs);
-                    } else {
-                        model.packages.expanded_projects.insert(cs.clone());
-                    }
+            if let PackagesFocus::Project(ref cs) = model.packages.focus {
+                if model.packages.expanded_projects.contains(cs) {
+                    model.packages.expanded_projects.remove(cs);
+                } else {
+                    model.packages.expanded_projects.insert(cs.clone());
                 }
             } else if model.packages.focus == PackagesFocus::List {
                 cycle_packages_focus(model, true);

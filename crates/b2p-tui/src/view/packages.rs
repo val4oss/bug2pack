@@ -152,13 +152,13 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
     // 2. Codestream boxes sorted with Factory first
     let sorted = sorted_codestreams(&model.codestreams);
     let mut project_ranges = Vec::new();
-    for (idx, cs) in sorted.iter().enumerate() {
+    for cs in sorted.iter() {
         all_lines.push(Line::default());
         let start = all_lines.len();
         let proj_frame = BoxFrame {
             width: box_width,
             focused: model.packages.focus
-                == crate::model::PackagesFocus::Project(idx),
+                == crate::model::PackagesFocus::Project(cs.clone()),
         };
         let cs_lines = render_codestream_box(model, pkg, cs, proj_frame);
         let end = start + cs_lines.len();
@@ -174,8 +174,10 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
                 let end = u16::try_from(overview_len).unwrap_or(u16::MAX);
                 model.packages.scroll.reveal(0, end);
             }
-            crate::model::PackagesFocus::Project(idx) => {
-                if let Some(&(start, end)) = project_ranges.get(idx) {
+            crate::model::PackagesFocus::Project(ref cs) => {
+                if let Some(idx) = sorted.iter().position(|c| c == cs)
+                    && let Some(&(start, end)) = project_ranges.get(idx)
+                {
                     let s_u16 = u16::try_from(start).unwrap_or(0);
                     let e_u16 = u16::try_from(end).unwrap_or(u16::MAX);
                     model.packages.scroll.reveal(s_u16, e_u16);

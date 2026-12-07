@@ -1543,15 +1543,15 @@ async fn packages_screen_overview_and_project_boxes() {
 
     // Tab to Project 0 (openSUSE:Factory)
     drive(&mut model, [press(KeyCode::Tab)]).await;
+    let factory_cs =
+        b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
     assert_eq!(
         model.packages.focus,
-        crate::model::PackagesFocus::Project(0)
+        crate::model::PackagesFocus::Project(factory_cs.clone())
     );
 
     // Tap Enter on Project 0 to expand references
     drive(&mut model, [enter()]).await;
-    let factory_cs =
-        b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
     assert!(model.packages.expanded_projects.contains(&factory_cs));
 
     // Tap Enter again to collapse
@@ -1560,9 +1560,11 @@ async fn packages_screen_overview_and_project_boxes() {
 
     // Tab to Project 1 (SUSE:SLE-15-SP6:Update)
     drive(&mut model, [press(KeyCode::Tab)]).await;
+    let update_cs =
+        b2p_app::domain::Codestream::new("ibs", "SUSE:SLE-15-SP6:Update");
     assert_eq!(
         model.packages.focus,
-        crate::model::PackagesFocus::Project(1)
+        crate::model::PackagesFocus::Project(update_cs)
     );
 
     // Tab wraps back to List
