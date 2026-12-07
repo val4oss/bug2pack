@@ -363,6 +363,19 @@ fn render_codestream_box(
 
     // Column 1: Left
     let mut left_lines = Vec::new();
+    let mut ver_spans = vec![
+        Span::styled("Version: ", Style::new().bold()),
+        Span::raw(info.version.clone()),
+    ];
+    if let Some(dev) = &info.devel_project {
+        ver_spans.push(Span::styled(
+            format!(" (devel: {dev})"),
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
+    left_lines.push(Line::from(ver_spans));
+    left_lines.push(Line::default());
+
     let req_text = if info.open_requests.is_empty() {
         "none".to_owned()
     } else {

@@ -1530,6 +1530,7 @@ async fn packages_screen_overview_and_project_boxes() {
 
     // Project box checks
     assert!(shown.contains("openSUSE:Factory (OBS)"));
+    assert!(shown.contains("Version:"));
     assert!(shown.contains("Open requests:"));
     assert!(shown.contains("Build status:"));
     assert!(shown.contains("Changelog:"));
