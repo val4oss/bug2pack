@@ -47,6 +47,39 @@ impl Default for ProcessOscRunner {
     }
 }
 
+/// Parse stderr from `osc` into a structured [`AppError`].
+pub(crate) fn parse_osc_error(api: &str, path: &str, stderr: &str) -> AppError {
+    let trimmed = stderr.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("denied")
+    {
+        return AppError::Unauthorised(trimmed.to_owned());
+    }
+    if lower.contains("404") || lower.contains("not found") {
+        for line in trimmed.lines() {
+            let line_trim = line.trim();
+            let line_lower = line_trim.to_ascii_lowercase();
+            if line_lower.starts_with("project not found:")
+                || line_lower.contains("project not found")
+            {
+                return AppError::NotFound(line_trim.to_owned());
+            }
+            if line_lower.starts_with("package not found:")
+                || line_lower.contains("package not found")
+            {
+                return AppError::NotFound(line_trim.to_owned());
+            }
+        }
+        return AppError::NotFound(path.to_owned());
+    }
+    AppError::Unreachable {
+        service: api.to_owned(),
+        reason: trimmed.to_owned(),
+    }
+}
+
 #[async_trait]
 impl OscRunner for ProcessOscRunner {
     async fn run(&self, api: &str, path: &str) -> Result<String, AppError> {
@@ -108,20 +141,7 @@ impl OscRunner for ProcessOscRunner {
                 stderr = %stderr,
                 "ProcessOscRunner: osc api failed"
             );
-            let lower = stderr.to_ascii_lowercase();
-            if lower.contains("404") || lower.contains("not found") {
-                return Err(AppError::NotFound(path.to_owned()));
-            }
-            if lower.contains("401")
-                || lower.contains("403")
-                || lower.contains("denied")
-            {
-                return Err(AppError::Unauthorised(stderr));
-            }
-            return Err(AppError::Unreachable {
-                service: api.to_owned(),
-                reason: stderr,
-            });
+            return Err(parse_osc_error(api, path, &stderr));
         }
 
         let stdout = String::from_utf8(output.stdout).map_err(|e| {
@@ -131,5 +151,48 @@ impl OscRunner for ProcessOscRunner {
             }
         })?;
         Ok(stdout)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_missing_package_stderr() {
+        let stderr = "Server returned an error: HTTP Error 404: Not Found\n\
+                      Package not found: openSUSE:Factory/pkg\n";
+        let err = parse_osc_error("https://api.opensuse.org", "/test", stderr);
+        assert_eq!(
+            err,
+            AppError::NotFound(
+                "Package not found: openSUSE:Factory/pkg".into()
+            )
+        );
+    }
+
+    #[test]
+    fn parses_missing_project_stderr() {
+        let stderr = "Server returned an error: HTTP Error 404: Not Found\n\
+                      Project not found: openSUSE:Factory\n";
+        let err = parse_osc_error("https://api.opensuse.org", "/test", stderr);
+        assert_eq!(
+            err,
+            AppError::NotFound("Project not found: openSUSE:Factory".into())
+        );
+    }
+
+    #[test]
+    fn parses_unauthorised_stderr() {
+        let stderr = "HTTP Error 403: Forbidden\nAccess denied\n";
+        let err = parse_osc_error("https://api.opensuse.org", "/test", stderr);
+        assert_eq!(err, AppError::Unauthorised(stderr.trim().to_owned()));
+    }
+
+    #[test]
+    fn parses_generic_404_fallback() {
+        let stderr = "HTTP Error 404: Not Found\n";
+        let err = parse_osc_error("https://api.opensuse.org", "/test", stderr);
+        assert_eq!(err, AppError::NotFound("/test".into()));
     }
 }

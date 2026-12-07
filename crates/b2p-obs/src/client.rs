@@ -67,7 +67,18 @@ impl BuildService for ObsAdapter {
 
         // 1. Version from sourceinfo
         let info_path = format!("/source/{prj}/{pkg}?view=info&parse=1");
-        let info_xml = self.runner.run(&self.api_url, &info_path).await?;
+        let info_xml = match self.runner.run(&self.api_url, &info_path).await {
+            Ok(xml) => xml,
+            Err(AppError::NotFound(reason)) => {
+                if reason.to_ascii_lowercase().contains("project not found") {
+                    return Err(AppError::NotFound(reason));
+                }
+                return Err(AppError::NotFound(format!(
+                    "Package not found: {prj}/{pkg}"
+                )));
+            }
+            Err(e) => return Err(e),
+        };
         let info_dto: SourceInfoDto = quick_xml::de::from_str(&info_xml)
             .map_err(|e| AppError::Unreachable {
                 service: self.name.clone(),
@@ -117,7 +128,18 @@ impl BuildService for ObsAdapter {
         let path = format!(
             "/build/{prj}/_result?package={pkg}&multibuild=1&locallink=1"
         );
-        let xml = self.runner.run(&self.api_url, &path).await?;
+        let xml = match self.runner.run(&self.api_url, &path).await {
+            Ok(xml) => xml,
+            Err(AppError::NotFound(reason)) => {
+                if reason.to_ascii_lowercase().contains("project not found") {
+                    return Err(AppError::NotFound(reason));
+                }
+                return Err(AppError::NotFound(format!(
+                    "Package not found: {prj}/{pkg}"
+                )));
+            }
+            Err(e) => return Err(e),
+        };
         let result_dto: ResultListDto =
             quick_xml::de::from_str(&xml).map_err(|e| {
                 AppError::Unreachable {
@@ -152,7 +174,18 @@ impl BuildService for ObsAdapter {
             "/request?view=collection&project={prj}&package={pkg}\
              &states=new,review,declined"
         );
-        let xml = self.runner.run(&self.api_url, &path).await?;
+        let xml = match self.runner.run(&self.api_url, &path).await {
+            Ok(xml) => xml,
+            Err(AppError::NotFound(reason)) => {
+                if reason.to_ascii_lowercase().contains("project not found") {
+                    return Err(AppError::NotFound(reason));
+                }
+                return Err(AppError::NotFound(format!(
+                    "Package not found: {prj}/{pkg}"
+                )));
+            }
+            Err(e) => return Err(e),
+        };
         let col: CollectionDto =
             quick_xml::de::from_str(&xml).map_err(|e| {
                 AppError::Unreachable {

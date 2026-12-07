@@ -78,7 +78,7 @@ impl BuildService for FakeBuildService {
             .find(|p| &p.package == package && &p.codestream == codestream)
             .ok_or_else(|| {
                 AppError::NotFound(format!(
-                    "{package} in {}:{}",
+                    "Package not found: {package} in {}:{}",
                     codestream.instance, codestream.project
                 ))
             })?;
@@ -103,7 +103,7 @@ impl BuildService for FakeBuildService {
             .find(|p| &p.package == package && &p.codestream == codestream)
             .ok_or_else(|| {
                 AppError::NotFound(format!(
-                    "{package} in {}:{}",
+                    "Package not found: {package} in {}:{}",
                     codestream.instance, codestream.project
                 ))
             })?;
@@ -122,7 +122,7 @@ impl BuildService for FakeBuildService {
             .find(|p| &p.package == package && &p.codestream == codestream)
             .ok_or_else(|| {
                 AppError::NotFound(format!(
-                    "{package} in {}:{}",
+                    "Package not found: {package} in {}:{}",
                     codestream.instance, codestream.project
                 ))
             })?;
@@ -141,7 +141,7 @@ impl BuildService for FakeBuildService {
             .cloned()
             .ok_or_else(|| {
                 AppError::NotFound(format!(
-                    "{package} in {}:{}",
+                    "Package not found: {package} in {}:{}",
                     codestream.instance, codestream.project
                 ))
             })

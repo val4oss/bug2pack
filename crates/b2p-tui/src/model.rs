@@ -360,6 +360,8 @@ pub struct PackagesState {
     pub pending: std::collections::HashSet<RequestId>,
     /// Errors encountered loading a Codestream.
     pub errors: HashMap<(Package, Codestream), String>,
+    /// Packages absent / not built for a Codestream (not an error).
+    pub not_found: std::collections::HashSet<(Package, Codestream)>,
     /// Scroll position for package details.
     pub scroll: Scroller,
     /// Which box currently has focus.

@@ -1058,7 +1058,7 @@ fn switch_to_packages_with(
     request_package_info(model, false)
 }
 
-fn request_info_for_package(
+pub(crate) fn request_info_for_package(
     model: &mut Model,
     pkg: &b2p_app::domain::Package,
     fresh: bool,
@@ -2021,17 +2021,13 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             result,
         } => {
             model.packages.pending.remove(&id);
+            let key = (package.clone(), codestream.clone());
             match result {
                 Ok(info) => {
                     model.offline_build_services.remove(&codestream.instance);
-                    model
-                        .packages
-                        .errors
-                        .remove(&(package.clone(), codestream.clone()));
-                    model
-                        .packages
-                        .package_info
-                        .insert((package, codestream), *info);
+                    model.packages.errors.remove(&key);
+                    model.packages.not_found.remove(&key);
+                    model.packages.package_info.insert(key, *info);
                 }
                 Err(
                     b2p_app::AppError::Unreachable { .. }
@@ -2040,16 +2036,28 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     model
                         .offline_build_services
                         .insert(codestream.instance.clone());
-                    model.packages.errors.insert(
-                        (package, codestream),
-                        "unavailable".to_owned(),
-                    );
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, "unavailable".to_owned());
+                }
+                Err(b2p_app::AppError::NotFound(msg)) => {
+                    let lower = msg.to_ascii_lowercase();
+                    if lower.contains("project not found") {
+                        model.packages.not_found.remove(&key);
+                        model.packages.errors.insert(
+                            key,
+                            format!(
+                                "project `{}` not found",
+                                codestream.project
+                            ),
+                        );
+                    } else {
+                        model.packages.errors.remove(&key);
+                        model.packages.not_found.insert(key);
+                    }
                 }
                 Err(e) => {
-                    model
-                        .packages
-                        .errors
-                        .insert((package, codestream), e.to_string());
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, e.to_string());
                 }
             }
             Vec::new()

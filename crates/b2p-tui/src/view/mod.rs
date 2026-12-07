@@ -357,6 +357,11 @@ pub(super) fn render_package_preview(
                                 ),
                             ]));
                         }
+                    } else if model.packages.not_found.contains(&key) {
+                        content.push(Line::from(vec![Span::styled(
+                            "  not found in this codestream",
+                            Style::new().fg(Color::DarkGray),
+                        )]));
                     } else if let Some(err) = model.packages.errors.get(&key) {
                         content.push(Line::from(vec![
                             Span::styled("  ✗ ", Style::new().fg(Color::Red)),

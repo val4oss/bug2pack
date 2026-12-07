@@ -1574,3 +1574,86 @@ async fn packages_screen_overview_and_project_boxes() {
     drive(&mut model, [press(KeyCode::Tab)]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 }
+
+#[tokio::test]
+async fn packages_screen_not_found_package_vs_project_error() {
+    let cs_factory =
+        b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    let cs_invalid = b2p_app::domain::Codestream::new("obs", "invalid_project");
+    let settings = Settings {
+        codestreams: vec![cs_factory.clone(), cs_invalid.clone()],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    let pkg: b2p_app::domain::Package = "curl".parse().unwrap();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id)
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Switch to packages screen
+    model.packages.active_package = Some(pkg.clone());
+    model.push(Screen::Packages);
+    assert_eq!(model.screen(), Screen::Packages);
+
+    // Simulate Event::PackageInfoLoaded for cs_factory as package not found
+    let event_not_found = b2p_app::Event::PackageInfoLoaded {
+        id: b2p_app::RequestId(991),
+        package: pkg.clone(),
+        codestream: cs_factory.clone(),
+        result: Err(AppError::NotFound(
+            "Package not found: openSUSE:Factory/curl".into(),
+        )),
+    };
+    let _ = update(&mut model, Msg::App(event_not_found));
+
+    // Simulate Event::PackageInfoLoaded for cs_invalid as project not found
+    let event_proj_err = b2p_app::Event::PackageInfoLoaded {
+        id: b2p_app::RequestId(992),
+        package: pkg.clone(),
+        codestream: cs_invalid.clone(),
+        result: Err(AppError::NotFound(
+            "Project not found: invalid_project".into(),
+        )),
+    };
+    let _ = update(&mut model, Msg::App(event_proj_err));
+
+    assert!(
+        model
+            .packages
+            .not_found
+            .contains(&(pkg.clone(), cs_factory.clone()))
+    );
+    assert!(
+        !model
+            .packages
+            .errors
+            .contains_key(&(pkg.clone(), cs_factory.clone()))
+    );
+    assert_eq!(
+        model
+            .packages
+            .errors
+            .get(&(pkg.clone(), cs_invalid.clone()))
+            .map(|s| s.as_str()),
+        Some("project `invalid_project` not found")
+    );
+
+    let rendered = screen(&model, 120, 40);
+    // cs_factory shows clean "not found"
+    assert!(rendered.contains("obs:openSUSE:Factory"));
+    assert!(rendered.contains("not found"));
+    assert!(!rendered.contains("✗ Package not found"));
+    assert!(rendered.contains("not found in this codestream"));
+
+    // cs_invalid shows project error with ✗
+    assert!(rendered.contains("✗ project `invalid_project` not found"));
+}

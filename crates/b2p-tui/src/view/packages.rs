@@ -247,6 +247,8 @@ fn render_overview_box(
                 model.packages.package_info.get(&key)
             {
                 Span::raw(info.version.clone())
+            } else if model.packages.not_found.contains(&key) {
+                Span::styled("not found", Style::new().fg(Color::DarkGray))
             } else if let Some(err) = model.packages.errors.get(&key) {
                 Span::styled(format!("✗ {err}"), Style::new().fg(Color::Red))
             } else {
@@ -321,7 +323,15 @@ fn render_codestream_box(
 
     let key = (pkg.clone(), cs.clone());
     let Some(info) = model.packages.package_info.get(&key) else {
-        let content = if let Some(err) = model.packages.errors.get(&key) {
+        let content = if model.packages.not_found.contains(&key) {
+            vec![
+                Line::default(),
+                Line::from(vec![Span::styled(
+                    "  not found in this codestream",
+                    Style::new().fg(Color::DarkGray),
+                )]),
+            ]
+        } else if let Some(err) = model.packages.errors.get(&key) {
             vec![
                 Line::default(),
                 Line::from(vec![

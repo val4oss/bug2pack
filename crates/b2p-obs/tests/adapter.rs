@@ -159,7 +159,29 @@ async fn missing_package_gives_not_found() {
     let cs = Codestream::new("obs", "openSUSE:Factory");
 
     let err = adapter.package_source(&missing, &cs).await.unwrap_err();
-    assert!(matches!(err, AppError::NotFound(_)));
+    assert_eq!(
+        err,
+        AppError::NotFound(
+            "Package not found: openSUSE:Factory/missing".into()
+        )
+    );
+}
+
+#[tokio::test]
+async fn missing_project_gives_project_not_found() {
+    let runner = Arc::new(fixture_runner().with_error(
+        "/source/missing_prj/curl?view=info&parse=1",
+        AppError::NotFound("Project not found: missing_prj".into()),
+    ));
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "missing_prj");
+
+    let err = adapter.package_source(&pkg, &cs).await.unwrap_err();
+    assert_eq!(
+        err,
+        AppError::NotFound("Project not found: missing_prj".into())
+    );
 }
 
 #[tokio::test]
