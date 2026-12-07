@@ -30,6 +30,23 @@ use text::width as text_width;
 
 use crate::model::{Model, Screen};
 
+/// The size and focus state of one box on a screen.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BoxFrame {
+    /// The outer width of the box, in columns.
+    pub width: usize,
+    /// Whether the box currently holds the focus.
+    pub focused: bool,
+}
+
+impl BoxFrame {
+    /// The width inside the box borders, in columns.
+    #[must_use]
+    pub fn inner_width(&self) -> usize {
+        self.width.saturating_sub(2)
+    }
+}
+
 /// The primary colour: SUSE green (#30BA78). Used for the logo, the focused
 /// panel and everything that belongs to it, such as the `>` prompt.
 pub(crate) const PRIMARY: Color = Color::Rgb(0x30, 0xBA, 0x78);
@@ -61,20 +78,19 @@ pub(crate) fn panel(title: &str, focused: bool) -> Block<'static> {
 pub(crate) fn boxed_section(
     title: &str,
     content: Vec<Line<'static>>,
-    box_width: usize,
-    focused: bool,
+    frame: BoxFrame,
 ) -> Vec<Line<'static>> {
-    if box_width < 2 {
+    if frame.width < 2 {
         return Vec::new();
     }
-    let (border_style, title_style) = if focused {
+    let (border_style, title_style) = if frame.focused {
         (Style::new().fg(PRIMARY), Style::new().fg(PRIMARY).bold())
     } else {
         (Style::new().fg(UNFOCUSED), Style::new().fg(UNFOCUSED))
     };
 
     let mut lines = Vec::new();
-    let inner_width = box_width.saturating_sub(2);
+    let inner_width = frame.inner_width();
 
     // Top border: ╭ Title ──────────╮
     let title_text = format!(" {title} ");

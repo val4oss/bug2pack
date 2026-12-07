@@ -12,7 +12,7 @@ pub(super) use super::UNFOCUSED;
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, wrap};
-use super::{PRIMARY, boxed_section};
+use super::{BoxFrame, PRIMARY, boxed_section};
 use crate::model::{DetailsFocus, Model, Zone};
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
@@ -72,8 +72,10 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let box1 = boxed_section(
         &details_title,
         details_content,
-        box_width,
-        details.focus == DetailsFocus::Fields,
+        BoxFrame {
+            width: box_width,
+            focused: details.focus == DetailsFocus::Fields,
+        },
     );
 
     // --- Box 2: Comments ---
@@ -104,8 +106,10 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let box2 = boxed_section(
         &comments_title,
         comments_content,
-        box_width,
-        details.focus == DetailsFocus::Comments,
+        BoxFrame {
+            width: box_width,
+            focused: details.focus == DetailsFocus::Comments,
+        },
     );
 
     // --- Box 3: Notes (if any) ---
@@ -131,8 +135,10 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         Some(boxed_section(
             "Notes",
             nlines,
-            box_width,
-            details.focus == DetailsFocus::Notes,
+            BoxFrame {
+                width: box_width,
+                focused: details.focus == DetailsFocus::Notes,
+            },
         ))
     } else {
         None
@@ -144,8 +150,10 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         Some(boxed_section(
             &title,
             activity_lines(bug, inner_width),
-            box_width,
-            details.focus == DetailsFocus::Activity,
+            BoxFrame {
+                width: box_width,
+                focused: details.focus == DetailsFocus::Activity,
+            },
         ))
     } else {
         None
@@ -264,6 +272,10 @@ fn render_package_preview(
     let suggested = b2p_app::domain::suggest_package(&bug.summary);
 
     let is_focused = details.focus == DetailsFocus::Packages;
+    let preview_frame = BoxFrame {
+        width: box_width,
+        focused: is_focused,
+    };
 
     let mut all_lines: Vec<Line<'static>> = Vec::new();
 
@@ -290,8 +302,7 @@ fn render_package_preview(
                 Style::new().fg(Color::DarkGray),
             ));
         }
-        all_lines
-            .extend(boxed_section("Packages", content, box_width, is_focused));
+        all_lines.extend(boxed_section("Packages", content, preview_frame));
     } else {
         for (idx, pkg) in linked_packages.iter().enumerate() {
             if idx > 0 {
@@ -424,8 +435,7 @@ fn render_package_preview(
                 }
             }
 
-            all_lines
-                .extend(boxed_section(&title, content, box_width, is_focused));
+            all_lines.extend(boxed_section(&title, content, preview_frame));
         }
 
         all_lines.push(Line::default());

@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::text::width as text_width;
-use super::{PRIMARY, boxed_section, panel};
+use super::{BoxFrame, PRIMARY, boxed_section, panel};
 use crate::model::{Model, Zone};
 
 /// Render the Packages screen (tab 4).
@@ -141,10 +141,11 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
     let mut all_lines = Vec::new();
 
     // 1. Overview box
-    let is_overview_focused =
-        model.packages.focus == crate::model::PackagesFocus::Overview;
-    let overview_lines =
-        render_overview_box(model, pkg, box_width, is_overview_focused);
+    let overview_frame = BoxFrame {
+        width: box_width,
+        focused: model.packages.focus == crate::model::PackagesFocus::Overview,
+    };
+    let overview_lines = render_overview_box(model, pkg, overview_frame);
     let overview_len = overview_lines.len();
     all_lines.extend(overview_lines);
 
@@ -154,10 +155,12 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
     for (idx, cs) in sorted.iter().enumerate() {
         all_lines.push(Line::default());
         let start = all_lines.len();
-        let is_proj_focused =
-            model.packages.focus == crate::model::PackagesFocus::Project(idx);
-        let cs_lines =
-            render_codestream_box(model, pkg, cs, box_width, is_proj_focused);
+        let proj_frame = BoxFrame {
+            width: box_width,
+            focused: model.packages.focus
+                == crate::model::PackagesFocus::Project(idx),
+        };
+        let cs_lines = render_codestream_box(model, pkg, cs, proj_frame);
         let end = start + cs_lines.len();
         project_ranges.push((start, end));
         all_lines.extend(cs_lines);
@@ -189,8 +192,7 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
 fn render_overview_box(
     model: &Model,
     pkg: &Package,
-    box_width: usize,
-    focused: bool,
+    frame: BoxFrame,
 ) -> Vec<Line<'static>> {
     let mut content = Vec::new();
 
@@ -303,17 +305,16 @@ fn render_overview_box(
     }
 
     let title = format!("Package Overview · {pkg}");
-    boxed_section(&title, content, box_width, focused)
+    boxed_section(&title, content, frame)
 }
 
 fn render_codestream_box(
     model: &Model,
     pkg: &Package,
     cs: &Codestream,
-    box_width: usize,
-    focused: bool,
+    frame: BoxFrame,
 ) -> Vec<Line<'static>> {
-    let inner_width = box_width.saturating_sub(2);
+    let inner_width = frame.inner_width();
     let title = format!("{} ({})", cs.project, cs.instance.to_uppercase());
 
     let key = (pkg.clone(), cs.clone());
@@ -335,7 +336,7 @@ fn render_codestream_box(
                 )]),
             ]
         };
-        return boxed_section(&title, content, box_width, focused);
+        return boxed_section(&title, content, frame);
     };
 
     let use_two_columns = inner_width >= 60;
@@ -478,7 +479,7 @@ fn render_codestream_box(
         lines
     };
 
-    boxed_section(&title, content, box_width, focused)
+    boxed_section(&title, content, frame)
 }
 
 fn zip_columns(
