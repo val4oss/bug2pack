@@ -250,13 +250,14 @@ pub(super) fn render_package_preview(
             let title = format!("Package: {pkg}");
             let mut content = Vec::new();
 
-            if model.codestreams.is_empty() {
+            let sorted = sorted_codestreams(&model.codestreams);
+            if sorted.is_empty() {
                 content.push(Line::styled(
                     "No Codestreams configured.",
                     Style::new().dim(),
                 ));
             } else {
-                for (cs_idx, cs) in model.codestreams.iter().enumerate() {
+                for (cs_idx, cs) in sorted.iter().enumerate() {
                     if cs_idx > 0 {
                         content.push(Line::default());
                     }

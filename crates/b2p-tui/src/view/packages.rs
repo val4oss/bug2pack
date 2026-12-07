@@ -101,7 +101,8 @@ fn render_package_list(
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Sort codestreams so `openSUSE:Factory` appears first, followed by others.
+/// Sort codestreams so `openSUSE:Factory` appears first, followed by others
+/// in their configured order.
 pub(crate) fn sorted_codestreams(
     codestreams: &[Codestream],
 ) -> Vec<Codestream> {
@@ -112,7 +113,7 @@ pub(crate) fn sorted_codestreams(
         match (a_factory, b_factory) {
             (true, false) => std::cmp::Ordering::Less,
             (false, true) => std::cmp::Ordering::Greater,
-            _ => a.instance.cmp(&b.instance).then(a.project.cmp(&b.project)),
+            _ => std::cmp::Ordering::Equal,
         }
     });
     sorted
@@ -610,4 +611,39 @@ fn render_changelog_line(line: &str) -> Line<'static> {
         spans.push(Span::raw(line[last..].to_owned()));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorted_codestreams_preserves_config_order_with_factory_first() {
+        let codestreams = vec![
+            Codestream::new("ibs", "SUSE:SLFO:Main"),
+            Codestream::new("ibs", "SUSE:SLFO:1.3"),
+            Codestream::new("ibs", "SUSE:SLFO:1.2"),
+            Codestream::new("ibs", "SUSE:SLFO:1.1"),
+            Codestream::new("ibs", "SUSE:ALP:Source:Standard:1.0"),
+            Codestream::new("ibs", "SUSE:SLE-15-SP7:Update"),
+            Codestream::new("ibs", "SUSE:SLE-15-SP6:Update"),
+            Codestream::new("ibs", "SUSE:SLE-15:Update"),
+            Codestream::new("ibs", "SUSE:SLE-12-SP6:Update"),
+            Codestream::new("ibs", "SUSE:SLE-12:Update"),
+        ];
+
+        let sorted = sorted_codestreams(&codestreams);
+        assert_eq!(sorted[0].project, "SUSE:SLFO:Main");
+        assert_eq!(sorted[1].project, "SUSE:SLFO:1.3");
+        assert_eq!(sorted[9].project, "SUSE:SLE-12:Update");
+
+        // When openSUSE:Factory is in the list, it is always first
+        let mut with_factory = codestreams.clone();
+        with_factory.push(Codestream::new("obs", "openSUSE:Factory"));
+        let sorted_factory = sorted_codestreams(&with_factory);
+        assert_eq!(sorted_factory[0].project, "openSUSE:Factory");
+        assert_eq!(sorted_factory[1].project, "SUSE:SLFO:Main");
+        assert_eq!(sorted_factory[2].project, "SUSE:SLFO:1.3");
+        assert_eq!(sorted_factory[10].project, "SUSE:SLE-12:Update");
+    }
 }
