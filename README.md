@@ -25,11 +25,16 @@ Service (OBS) repository `home:vlefebvre`.
 
 ```bash
 REPO="openSUSE_Tumbleweed"
-[[ "$(zypper tos 2> /dev/null)" =~ "16.0" ]] && REPO="16.0"
+BASE_URL="https://download.opensuse.org/repositories/home:/vlefebvre"
+case "$(zypper tos 2> /dev/null)" in\
+    *16.0*) REPO="16.0";;\
+    *16.1*) REPO="16.1";;\
+esac
+
 # Import GPG key
-sudo rpm --import https://download.opensuse.org/repositories/home:/vlefebvre/${REPO}/repodata/repomd.xml.key
+sudo rpm --import ${BASE_URL}/${REPO}/repodata/repomd.xml.key
 # Add repo
-sudo zypper ar https://download.opensuse.org/repositories/home:/vlefebvre/${REPO}/home:vlefebvre.repo
+sudo zypper ar ${BASE_URL}/${REPO}/home:vlefebvre.repo
 sudo zypper refresh
 # Install
 sudo zypper install bug2pack
