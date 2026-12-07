@@ -177,35 +177,28 @@ pub fn extract_cves(text: &str) -> Vec<Cve> {
         .collect()
 }
 
-/// Extract all unique CVEs and Bugzilla bug references (bsc#, boo#, bnc#)
-/// mentioned across `entries`, preserving order of appearance.
+/// Extract all unique CVEs and Bugzilla Bug IDs mentioned across
+/// `entries`, in order of appearance. Bug IDs are normalised (`boo#1`
+/// gives `bsc#1`).
 #[must_use]
 pub fn extract_changelog_references(
     entries: &[ChangelogEntry],
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<Cve>, Vec<BugId>) {
     let mut cves = Vec::new();
     let mut bugs = Vec::new();
     for entry in entries {
-        for m in REFERENCES.find_iter(&entry.text) {
-            let s = m.as_str();
-            if let Ok(cve) = s.parse::<Cve>() {
-                let cve_str = cve.to_string();
-                if !cves.contains(&cve_str) {
-                    cves.push(cve_str);
+        for target in extract_references(&entry.text) {
+            match target {
+                ReferenceTarget::Cve(cve) if !cves.contains(&cve) => {
+                    cves.push(cve);
                 }
-            } else if let Ok(BugId::Bugzilla(num)) = s.parse::<BugId>() {
-                let lower = s.to_ascii_lowercase();
-                let prefix = if lower.starts_with("boo#") {
-                    "boo"
-                } else if lower.starts_with("bnc#") {
-                    "bnc"
-                } else {
-                    "bsc"
-                };
-                let bug_str = format!("{prefix}#{num}");
-                if !bugs.contains(&bug_str) {
-                    bugs.push(bug_str);
+                ReferenceTarget::Bug(id)
+                    if matches!(id, BugId::Bugzilla(_))
+                        && !bugs.contains(&id) =>
+                {
+                    bugs.push(id);
                 }
+                _ => {}
             }
         }
     }
@@ -429,7 +422,12 @@ Thu Oct 15 13:43:37 UTC 2026 - Pedro Monreal <pmonreal@suse.com>
             },
         ];
         let (cves, bugs) = extract_changelog_references(&entries);
-        assert_eq!(cves, vec!["CVE-2024-1001", "CVE-2023-9999"]);
-        assert_eq!(bugs, vec!["bsc#123456", "boo#654321", "bnc#111222"]);
+        let cve_strings: Vec<String> =
+            cves.iter().map(ToString::to_string).collect();
+        assert_eq!(cve_strings, vec!["CVE-2024-1001", "CVE-2023-9999"]);
+        // boo# and bnc# normalise to bsc#, as everywhere else.
+        let bug_strings: Vec<String> =
+            bugs.iter().map(ToString::to_string).collect();
+        assert_eq!(bug_strings, vec!["bsc#123456", "bsc#654321", "bsc#111222"]);
     }
 }

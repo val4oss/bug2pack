@@ -471,7 +471,8 @@ rounded boxes:
      - **Changelog**: Recent changelog entries with dates, authors, and text.
    - **Right Column (Referenced in Changelog)**:
      - **CVEs**: Unique CVE identifiers mentioned in the changelog.
-     - **Bugzilla**: Unique Bugzilla bug references (`bsc#`, `boo#`, `bnc#`).
+     - **Bugzilla**: Unique Bugzilla bug references, normalised to
+       `bsc#` (`boo#` and `bnc#` are other spellings of `bsc#`).
 
 ### Keys in Packages View
 

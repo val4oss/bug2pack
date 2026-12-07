@@ -413,7 +413,7 @@ fn render_codestream_box(
         for cve in cves.iter().take(5) {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
-                Span::raw(cve.clone()),
+                Span::raw(cve.to_string()),
             ]));
         }
         let remaining = cves.len() - 5;
@@ -425,7 +425,7 @@ fn render_codestream_box(
         for cve in &cves {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
-                Span::raw(cve.clone()),
+                Span::raw(cve.to_string()),
             ]));
         }
         if is_expanded && cves.len() > 5 {
@@ -447,7 +447,7 @@ fn render_codestream_box(
         for bug in bugs.iter().take(5) {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
-                Span::raw(bug.clone()),
+                Span::raw(bug.to_string()),
             ]));
         }
         let remaining = bugs.len() - 5;
@@ -459,7 +459,7 @@ fn render_codestream_box(
         for bug in &bugs {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
-                Span::raw(bug.clone()),
+                Span::raw(bug.to_string()),
             ]));
         }
         if is_expanded && bugs.len() > 5 {
