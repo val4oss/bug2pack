@@ -3,14 +3,19 @@
 //! Restricted to GET operations only: there is no method or body parameter.
 
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use b2p_app::AppError;
 use tokio::process::Command;
+use tokio::sync::Semaphore;
 
 /// Default timeout for executing an `osc api` request (15 seconds).
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Default maximum concurrent `osc` subprocess executions.
+pub const DEFAULT_CONCURRENCY: usize = 4;
 
 /// Abstraction over executing `osc -A <api> api <path>`.
 ///
@@ -25,19 +30,32 @@ pub trait OscRunner: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct ProcessOscRunner {
     timeout: Duration,
+    semaphore: Arc<Semaphore>,
 }
 
 impl ProcessOscRunner {
-    /// Create a new runner with the default 15s timeout.
+    /// Create a new runner with the default 15s timeout and concurrency.
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self::with_timeout(DEFAULT_TIMEOUT)
     }
 
     /// Create a runner with a custom timeout.
     #[must_use]
-    pub const fn with_timeout(timeout: Duration) -> Self {
-        Self { timeout }
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self::with_timeout_and_concurrency(timeout, DEFAULT_CONCURRENCY)
+    }
+
+    /// Create a runner with a custom timeout and concurrency limit.
+    #[must_use]
+    pub fn with_timeout_and_concurrency(
+        timeout: Duration,
+        concurrency: usize,
+    ) -> Self {
+        Self {
+            timeout,
+            semaphore: Arc::new(Semaphore::new(concurrency.max(1))),
+        }
     }
 }
 
@@ -83,6 +101,13 @@ pub(crate) fn parse_osc_error(api: &str, path: &str, stderr: &str) -> AppError {
 #[async_trait]
 impl OscRunner for ProcessOscRunner {
     async fn run(&self, api: &str, path: &str) -> Result<String, AppError> {
+        let _permit = self.semaphore.acquire().await.map_err(|_| {
+            AppError::Unreachable {
+                service: api.to_owned(),
+                reason: "runner semaphore closed".to_owned(),
+            }
+        })?;
+
         tracing::debug!(
             api = api,
             path = path,
@@ -95,6 +120,7 @@ impl OscRunner for ProcessOscRunner {
             .arg(path)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {

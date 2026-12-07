@@ -1656,4 +1656,27 @@ async fn packages_screen_not_found_package_vs_project_error() {
 
     // cs_invalid shows project error with ✗
     assert!(rendered.contains("✗ project `invalid_project` not found"));
+
+    // Rapid navigation skips re-requesting not_found package
+    let cmds = crate::update::request_info_for_package(&mut model, &pkg, false);
+    assert!(!cmds.iter().any(|c| matches!(
+        c,
+        b2p_app::Command::LoadPackageInfo { codestream, .. }
+        if codestream == &cs_factory
+    )));
+
+    // Refresh re-checks and clears not_found
+    let cmds_fresh =
+        crate::update::request_info_for_package(&mut model, &pkg, true);
+    assert!(cmds_fresh.iter().any(|c| matches!(
+        c,
+        b2p_app::Command::LoadPackageInfo { codestream, .. }
+        if codestream == &cs_factory
+    )));
+    assert!(
+        !model
+            .packages
+            .not_found
+            .contains(&(pkg.clone(), cs_factory.clone()))
+    );
 }

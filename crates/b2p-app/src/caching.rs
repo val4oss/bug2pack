@@ -329,15 +329,29 @@ impl CachingBuildService {
         if !bypass_cache
             && let Some(entry) = &cached
             && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
-            && let Ok(source) =
-                serde_json::from_slice::<PackageSource>(&entry.payload)
         {
-            return Ok(source);
+            if let Ok(opt) =
+                serde_json::from_slice::<Option<PackageSource>>(&entry.payload)
+            {
+                match opt {
+                    Some(source) => return Ok(source),
+                    None => {
+                        return Err(AppError::NotFound(format!(
+                            "Package not found: {}/{}",
+                            codestream.project, package
+                        )));
+                    }
+                }
+            } else if let Ok(source) =
+                serde_json::from_slice::<PackageSource>(&entry.payload)
+            {
+                return Ok(source);
+            }
         }
 
         match self.inner.package_source(package, codestream).await {
             Ok(fresh_source) => {
-                if let Ok(payload) = serde_json::to_vec(&fresh_source) {
+                if let Ok(payload) = serde_json::to_vec(&Some(&fresh_source)) {
                     let _ = self
                         .cache
                         .put(
@@ -353,11 +367,36 @@ impl CachingBuildService {
                 Ok(fresh_source)
             }
             Err(err) => {
-                if let Some(entry) = cached
-                    && let Ok(stale_source) =
+                if let AppError::NotFound(ref msg) = err {
+                    let lower = msg.to_ascii_lowercase();
+                    if !lower.contains("project not found")
+                        && let Ok(payload) =
+                            serde_json::to_vec(&Option::<PackageSource>::None)
+                    {
+                        let _ = self
+                            .cache
+                            .put(
+                                CacheKind::PackageSource,
+                                &key,
+                                CacheEntry {
+                                    payload,
+                                    fetched_at: now,
+                                },
+                            )
+                            .await;
+                    }
+                } else if let Some(entry) = cached {
+                    if let Ok(Some(stale)) =
+                        serde_json::from_slice::<Option<PackageSource>>(
+                            &entry.payload,
+                        )
+                    {
+                        return Ok(stale);
+                    } else if let Ok(stale) =
                         serde_json::from_slice::<PackageSource>(&entry.payload)
-                {
-                    return Ok(stale_source);
+                    {
+                        return Ok(stale);
+                    }
                 }
                 Err(err)
             }
@@ -520,8 +559,8 @@ impl BuildService for CachingBuildService {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
-        let (source, status, requests) = tokio::try_join!(
-            self.package_source(package, codestream),
+        let source = self.package_source(package, codestream).await?;
+        let (status, requests) = tokio::try_join!(
             self.build_status(package, codestream),
             self.open_requests(package, codestream),
         )?;
@@ -533,8 +572,10 @@ impl BuildService for CachingBuildService {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
-        let (source, status, requests) = tokio::try_join!(
-            self.package_source_internal(package, codestream, true),
+        let source = self
+            .package_source_internal(package, codestream, true)
+            .await?;
+        let (status, requests) = tokio::try_join!(
             self.build_status_internal(package, codestream, true),
             self.open_requests_internal(package, codestream, true),
         )?;
@@ -862,5 +903,82 @@ mod tests {
         assert_eq!(*service.source_calls.lock().unwrap(), 2);
         assert_eq!(*service.status_calls.lock().unwrap(), 2);
         assert_eq!(*service.request_calls.lock().unwrap(), 2);
+    }
+
+    struct MissingPackageBuildService {
+        source_calls: Mutex<usize>,
+        status_calls: Mutex<usize>,
+        request_calls: Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl BuildService for MissingPackageBuildService {
+        fn name(&self) -> &str {
+            "obs"
+        }
+
+        async fn package_source(
+            &self,
+            _pkg: &Package,
+            _cs: &Codestream,
+        ) -> Result<PackageSource, AppError> {
+            *self.source_calls.lock().unwrap() += 1;
+            Err(AppError::NotFound(
+                "Package not found: openSUSE:Factory/missing".into(),
+            ))
+        }
+
+        async fn build_status(
+            &self,
+            _pkg: &Package,
+            _cs: &Codestream,
+        ) -> Result<Vec<BuildStatus>, AppError> {
+            *self.status_calls.lock().unwrap() += 1;
+            Ok(Vec::new())
+        }
+
+        async fn open_requests(
+            &self,
+            _pkg: &Package,
+            _cs: &Codestream,
+        ) -> Result<Vec<String>, AppError> {
+            *self.request_calls.lock().unwrap() += 1;
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn caching_build_service_negatively_caches_missing_package() {
+        let service = Arc::new(MissingPackageBuildService {
+            source_calls: Mutex::new(0),
+            status_calls: Mutex::new(0),
+            request_calls: Mutex::new(0),
+        });
+        let cache = Arc::new(MockCache::default());
+        let caching =
+            CachingBuildService::with_default_policy(service.clone(), cache);
+        let pkg: Package = "missing".parse().unwrap();
+        let cs = Codestream::new("obs", "openSUSE:Factory");
+
+        // First call fails on package_source and short-circuits
+        let err = caching.package_info(&pkg, &cs).await.unwrap_err();
+        assert!(matches!(err, AppError::NotFound(_)));
+        assert_eq!(*service.source_calls.lock().unwrap(), 1);
+        assert_eq!(*service.status_calls.lock().unwrap(), 0);
+        assert_eq!(*service.request_calls.lock().unwrap(), 0);
+
+        // Second call hits negative cache: no new calls to inner service
+        let err2 = caching.package_info(&pkg, &cs).await.unwrap_err();
+        assert!(matches!(err2, AppError::NotFound(_)));
+        assert_eq!(*service.source_calls.lock().unwrap(), 1);
+        assert_eq!(*service.status_calls.lock().unwrap(), 0);
+        assert_eq!(*service.request_calls.lock().unwrap(), 0);
+
+        // Fresh call bypasses negative cache
+        let err3 = caching.package_info_fresh(&pkg, &cs).await.unwrap_err();
+        assert!(matches!(err3, AppError::NotFound(_)));
+        assert_eq!(*service.source_calls.lock().unwrap(), 2);
+        assert_eq!(*service.status_calls.lock().unwrap(), 0);
+        assert_eq!(*service.request_calls.lock().unwrap(), 0);
     }
 }

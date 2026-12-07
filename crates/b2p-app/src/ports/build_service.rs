@@ -129,8 +129,8 @@ pub trait BuildService: Send + Sync {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageInfo, AppError> {
-        let (source, status, requests) = tokio::try_join!(
-            self.package_source(package, codestream),
+        let source = self.package_source(package, codestream).await?;
+        let (status, requests) = tokio::try_join!(
             self.build_status(package, codestream),
             self.open_requests(package, codestream),
         )?;

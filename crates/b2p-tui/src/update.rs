@@ -1066,8 +1066,15 @@ pub(crate) fn request_info_for_package(
     let mut commands = Vec::new();
     for cs in model.codestreams.clone() {
         let key = (pkg.clone(), cs.clone());
-        if !fresh && model.packages.package_info.contains_key(&key) {
+        if !fresh
+            && (model.packages.package_info.contains_key(&key)
+                || model.packages.not_found.contains(&key))
+        {
             continue;
+        }
+        if fresh {
+            model.packages.not_found.remove(&key);
+            model.packages.errors.remove(&key);
         }
         let id = model.next_request_id();
         model.packages.pending.insert(id);
