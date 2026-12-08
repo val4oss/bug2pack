@@ -6,6 +6,55 @@
 
 ### Added
 
+- Ephemeral in-memory cache mode as the default storage setting, ensuring
+  no bug or build data is written to disk without explicit configuration.
+- `--disk-cache` command-line option to explicitly opt into disk persistence.
+- `--clear-cache` command-line option to wipe on-disk `cache.db` and exit.
+- `cache.storage`, `cache.persist_bugs`, and `cache.persist_private_bugs`
+  configuration settings in `config.toml`.
+- Display of package version and optional devel project at the top of
+  each Codestream box in the package details view.
+- Strict POSIX file and directory permissions (`0700` directories, `0600`
+  files) on Unix for cache databases, annotations, and drafts.
+- Automatic cache pruning for expired entries on shutdown and `Cache::prune`
+  port method.
+- Installation instructions for openSUSE and SUSE Linux Enterprise in README.
+
+### Changed
+
+- Preserved configured Codestream relative ordering across package details
+  and preview, keeping `openSUSE:Factory` first.
+- Replaced separate box width and focus parameters with unified `BoxFrame`.
+- Focused Codestream boxes by value using `PackagesFocus::Project(Codestream)`.
+- Moved package preview rendering into the shared view module.
+
+### Fixed
+
+- Normalized changelog bug and CVE references (`boo#` and `bnc#` become `bsc#`).
+- Accurate parsing of `osc` error output to distinguish missing packages
+  from project or authorization errors.
+- Dynamic version assertion in search logo test and release script snapshots
+  automation.
+
+### Performance
+
+- Pushed status filter (`Open`/`Closed`) into Bugzilla search API queries
+  directly, reducing payload size and network latency.
+- Limited concurrent `osc` subprocess executions with a semaphore and set
+  kill-on-drop on spawned child commands.
+- Negatively cached missing package lookups with TTL and short-circuited
+  repeated queries for absent packages during navigation.
+
+### Security
+
+- Upgraded `serde_json` to 1.0.157 to resolve security advisories
+  RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659.
+- Excluded bugs with private comments from persistent disk cache by default.
+
+## [0.3.0] - 2026-12-04
+
+### Added
+
 - Open Build Service (OBS) and Internal Build Service (IBS) integration
   via new `b2p-obs` adapter executing GET requests through `osc`.
 - Tab 4 Packages view listing linked Packages with sections for each
