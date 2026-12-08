@@ -72,6 +72,16 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
 }
 
+#[cfg(unix)]
+fn restrict_permissions(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(meta) = path.metadata() {
+        let mut perms = meta.permissions();
+        perms.set_mode(mode);
+        let _ = std::fs::set_permissions(path, perms);
+    }
+}
+
 /// A [`Cache`] backed by SQLite.
 #[derive(Clone)]
 pub struct SqliteCache {
@@ -89,8 +99,12 @@ impl SqliteCache {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            restrict_permissions(parent, 0o700);
         }
         let conn = rusqlite::Connection::open(path)?;
+        #[cfg(unix)]
+        restrict_permissions(path, 0o600);
         Self::init(conn)
     }
 
@@ -249,6 +263,32 @@ impl Cache for SqliteCache {
             reason: format!("task join error: {e}"),
         })?
     }
+
+    async fn prune(&self, cutoff: Timestamp) -> Result<(), AppError> {
+        let conn = Arc::clone(&self.conn);
+        let cutoff_str = cutoff.to_string();
+
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "cache.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "DELETE FROM entry WHERE fetched_at < ?1;",
+                params![cutoff_str],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "cache.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "cache.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
 }
 
 /// An [`AnnotationStore`] backed by SQLite (`annotations.db`).
@@ -267,8 +307,12 @@ impl SqliteAnnotationStore {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            restrict_permissions(parent, 0o700);
         }
         let conn = rusqlite::Connection::open(path)?;
+        #[cfg(unix)]
+        restrict_permissions(path, 0o600);
         Self::init(conn)
     }
 
@@ -1072,5 +1116,77 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[tokio::test]
+    async fn sqlite_cache_prune_removes_old_entries() {
+        let cache = SqliteCache::in_memory().expect("in-memory db");
+        let t_old = Timestamp::from_second(1_000).expect("timestamp");
+        let t_new = Timestamp::from_second(5_000).expect("timestamp");
+        let cutoff = Timestamp::from_second(3_000).expect("timestamp");
+
+        cache
+            .put(
+                CacheKind::Bug,
+                "old_bug",
+                CacheEntry {
+                    payload: b"old".to_vec(),
+                    fetched_at: t_old,
+                },
+            )
+            .await
+            .expect("put old");
+
+        cache
+            .put(
+                CacheKind::Bug,
+                "new_bug",
+                CacheEntry {
+                    payload: b"new".to_vec(),
+                    fetched_at: t_new,
+                },
+            )
+            .await
+            .expect("put new");
+
+        // Prune before cutoff (3000)
+        cache.prune(cutoff).await.expect("prune succeeds");
+
+        // Old entry is gone, new entry remains
+        let old = cache.get(CacheKind::Bug, "old_bug").await.unwrap();
+        assert_eq!(old, None);
+        let new = cache.get(CacheKind::Bug, "new_bug").await.unwrap();
+        assert!(new.is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sqlite_cache_and_annotations_restrict_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("valid time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("b2p-test-perms-{unique}"));
+        let cache_path = dir.join("cache.db");
+        let ann_path = dir.join("annotations.db");
+
+        let _cache = SqliteCache::open(&cache_path).expect("open cache");
+        let _store =
+            SqliteAnnotationStore::open(&ann_path).expect("open store");
+
+        let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(dir_mode & 0o777, 0o700, "directory must be 0700");
+
+        let cache_mode =
+            std::fs::metadata(&cache_path).unwrap().permissions().mode();
+        assert_eq!(cache_mode & 0o777, 0o600, "cache.db must be 0600");
+
+        let ann_mode =
+            std::fs::metadata(&ann_path).unwrap().permissions().mode();
+        assert_eq!(ann_mode & 0o777, 0o600, "annotations.db must be 0600");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

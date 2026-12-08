@@ -20,6 +20,7 @@ b2p-tui = { path = "../b2p-tui" }
 async-trait.workspace = true
 clap.workspace = true
 color-eyre.workspace = true
+jiff.workspace = true
 serde.workspace = true
 toml.workspace = true
 regex.workspace = true

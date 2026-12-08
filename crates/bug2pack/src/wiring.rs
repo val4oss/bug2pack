@@ -25,7 +25,9 @@ const DEFAULT_TRACKER: Tracker = Tracker::Bugzilla;
 /// Build the application. With `mock`, every port is served by the fakes of
 /// `b2p-fake`, so nothing touches the network.
 pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
-    let cache: Arc<dyn Cache> = if mock {
+    let cache: Arc<dyn Cache> = if mock
+        || config.cache_storage == crate::config::CacheStorage::Memory
+    {
         Arc::new(InMemoryCache::new())
     } else {
         Arc::new(SqliteCache::open(&config.cache_path)?)
@@ -37,11 +39,20 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
         Arc::new(SqliteAnnotationStore::open(&config.annotations_path)?)
     };
 
+    let bug_cache: Arc<dyn Cache> = if mock
+        || config.cache_storage == crate::config::CacheStorage::Memory
+        || !config.cache_policy.persist_bugs
+    {
+        Arc::new(InMemoryCache::new())
+    } else {
+        Arc::clone(&cache)
+    };
+
     let registry = if mock {
         let fake = Arc::new(FakeBugTracker::bundled());
         let caching = Arc::new(CachingBugTracker::new(
             fake,
-            Arc::clone(&cache),
+            Arc::clone(&bug_cache),
             config.cache_policy.clone(),
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
@@ -54,7 +65,7 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
             Arc::new(BugzillaAdapter::new(base_url, config.bz_api_key.clone()));
         let caching = Arc::new(CachingBugTracker::new(
             adapter,
-            Arc::clone(&cache),
+            Arc::clone(&bug_cache),
             config.cache_policy.clone(),
         ));
         TrackerRegistry::new().with(Tracker::Bugzilla, caching)
@@ -114,6 +125,8 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn test_config() -> ResolvedConfig {
@@ -121,6 +134,7 @@ mod tests {
             email: None,
             bz_api_key: None,
             bz_url: None,
+            cache_storage: crate::config::CacheStorage::Memory,
             cache_policy: b2p_app::CachePolicy::default(),
             cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
             annotations_path: std::env::temp_dir()
@@ -142,6 +156,30 @@ mod tests {
         assert!(app.is_ok());
     }
 
+    #[test]
+    fn memory_cache_storage_builds_without_disk_cache() {
+        let mut cfg = test_config();
+        // Non-existent invalid path would fail if opened with SqliteCache::open
+        cfg.cache_path = PathBuf::from("/proc/invalid/cannot_create/cache.db");
+        let app = build(false, &cfg);
+        assert!(app.is_ok(), "memory cache should not touch disk path");
+    }
+
+    #[test]
+    fn disk_cache_storage_opens_sqlite_cache() {
+        let mut cfg = test_config();
+        cfg.cache_storage = crate::config::CacheStorage::Disk;
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        cfg.cache_path =
+            std::env::temp_dir().join(format!("b2p_test_disk_{unique}.db"));
+        let app = build(false, &cfg);
+        assert!(app.is_ok());
+        let _ = std::fs::remove_file(&cfg.cache_path);
+    }
+
     #[tokio::test]
     async fn mock_mode_builds_an_app_on_fake_data() {
         let cfg = test_config();
@@ -151,5 +189,25 @@ mod tests {
             .execute(&b2p_app::domain::BugId::Bugzilla(1_000_001))
             .await;
         assert!(bug.is_ok());
+    }
+
+    #[tokio::test]
+    async fn memory_cache_caches_searches_in_ram() {
+        use b2p_app::SearchOutcome;
+
+        let cfg = test_config();
+        let app = build(true, &cfg).unwrap();
+
+        let outcome1 = app.search.execute("curl").await.unwrap();
+        let SearchOutcome::Hits(hits1) = outcome1 else {
+            panic!("expected hits");
+        };
+        assert!(!hits1.hits.is_empty());
+
+        let outcome2 = app.search.execute("curl").await.unwrap();
+        let SearchOutcome::Hits(hits2) = outcome2 else {
+            panic!("expected hits");
+        };
+        assert_eq!(hits1.hits.len(), hits2.hits.len());
     }
 }

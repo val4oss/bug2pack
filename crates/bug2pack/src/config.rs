@@ -77,6 +77,16 @@ pub struct GroupConfig {
 /// Cache settings in `config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct CacheConfig {
+    /// Where cached data is kept: "memory" (default) or "disk".
+    #[serde(default)]
+    pub storage: Option<String>,
+    /// Whether to persist Bug details and Comments to disk. Defaults to false.
+    #[serde(default)]
+    pub persist_bugs: Option<bool>,
+    /// Whether to persist Bugs with private comments to disk.
+    /// Defaults to false.
+    #[serde(default)]
+    pub persist_private_bugs: Option<bool>,
     /// TTL for Bug details and Comments, in seconds.
     #[serde(default)]
     pub bug_ttl: Option<u64>,
@@ -89,6 +99,16 @@ pub struct CacheConfig {
     /// TTL for Package versions and changelogs, in seconds.
     #[serde(default)]
     pub package_ttl: Option<u64>,
+}
+
+/// Where cached data is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CacheStorage {
+    /// Held in memory for this session only; not saved to disk.
+    #[default]
+    Memory,
+    /// Persisted on disk at `$XDG_CACHE_HOME/b2p/cache.db`.
+    Disk,
 }
 
 /// Tracker sections in `config.toml`.
@@ -119,6 +139,8 @@ pub struct ResolvedConfig {
     pub bz_api_key: Option<String>,
     /// Custom Bugzilla base URL, if configured.
     pub bz_url: Option<String>,
+    /// Storage medium for cached data.
+    pub cache_storage: CacheStorage,
     /// Cache policy with resolved TTLs.
     pub cache_policy: b2p_app::CachePolicy,
     /// Path to cache.db.
@@ -256,6 +278,17 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
     if let Some(s) = config.cache.package_ttl {
         cache_policy.package_ttl = std::time::Duration::from_secs(s);
     }
+    if let Some(persist) = config.cache.persist_bugs {
+        cache_policy.persist_bugs = persist;
+    }
+    if let Some(persist_priv) = config.cache.persist_private_bugs {
+        cache_policy.persist_private_bugs = persist_priv;
+    }
+
+    let cache_storage = match config.cache.storage.as_deref() {
+        Some(s) if s.eq_ignore_ascii_case("disk") => CacheStorage::Disk,
+        _ => CacheStorage::Memory,
+    };
 
     let cache_path =
         cache_dir(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))
@@ -355,6 +388,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         email,
         bz_api_key,
         bz_url: bz_cfg.url,
+        cache_storage,
         cache_policy,
         cache_path,
         annotations_path,
@@ -478,6 +512,27 @@ mod tests {
             cfg.cache_policy.build_ttl,
             std::time::Duration::from_secs(1200)
         );
+        assert_eq!(cfg.cache_storage, CacheStorage::Memory);
+        assert!(!cfg.cache_policy.persist_bugs);
+        assert!(!cfg.cache_policy.persist_private_bugs);
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn parses_cache_storage_and_privacy_options() {
+        let toml_str = r#"
+            [cache]
+            storage = "disk"
+            persist_bugs = true
+            persist_private_bugs = true
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_cache_privacy.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.cache_storage, CacheStorage::Disk);
+        assert!(cfg.cache_policy.persist_bugs);
+        assert!(cfg.cache_policy.persist_private_bugs);
         let _ = std::fs::remove_file(tmp);
     }
 

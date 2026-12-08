@@ -46,4 +46,9 @@ pub trait Cache: Send + Sync {
         key: &str,
         entry: CacheEntry,
     ) -> Result<(), AppError>;
+    /// Remove entries fetched before `cutoff`.
+    async fn prune(&self, cutoff: Timestamp) -> Result<(), AppError> {
+        let _ = cutoff;
+        Ok(())
+    }
 }

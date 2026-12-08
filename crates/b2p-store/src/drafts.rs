@@ -37,13 +37,30 @@ fn failure(reason: impl ToString) -> AppError {
     }
 }
 
+#[cfg(unix)]
+fn restrict_permissions(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(meta) = path.metadata() {
+        let mut perms = meta.permissions();
+        perms.set_mode(mode);
+        let _ = std::fs::set_permissions(path, perms);
+    }
+}
+
 fn write(path: &Path, text: &str) -> Result<(), AppError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(failure)?;
+        #[cfg(unix)]
+        restrict_permissions(dir, 0o700);
     }
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text).map_err(failure)?;
-    std::fs::rename(&tmp, path).map_err(failure)
+    #[cfg(unix)]
+    restrict_permissions(&tmp, 0o600);
+    std::fs::rename(&tmp, path).map_err(failure)?;
+    #[cfg(unix)]
+    restrict_permissions(path, 0o600);
+    Ok(())
 }
 
 #[async_trait]

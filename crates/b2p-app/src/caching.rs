@@ -17,7 +17,7 @@ use crate::ports::{
     PackageInfo, PackageSource, SearchHit, TrackerQuery,
 };
 
-/// Time-to-live settings for each kind of cached data.
+/// Time-to-live settings for each kind of cached data and privacy rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachePolicy {
     /// TTL for Bug details and Comments.
@@ -28,6 +28,10 @@ pub struct CachePolicy {
     pub build_ttl: Duration,
     /// TTL for Package versions and changelogs.
     pub package_ttl: Duration,
+    /// Whether to persist Bug details and Comments to the cache.
+    pub persist_bugs: bool,
+    /// Whether to persist Bugs containing private comments to the cache.
+    pub persist_private_bugs: bool,
 }
 
 impl Default for CachePolicy {
@@ -37,6 +41,8 @@ impl Default for CachePolicy {
             search_ttl: Duration::from_secs(240), // 4 minutes
             build_ttl: Duration::from_secs(1200), // 20 minutes
             package_ttl: Duration::from_secs(3600), // 1 hour
+            persist_bugs: false,
+            persist_private_bugs: false,
         }
     }
 }
@@ -105,7 +111,11 @@ impl CachingBugTracker {
         match self.inner.get_bug(id).await {
             Ok(mut fresh_bug) => {
                 fresh_bug.stale = false;
-                if let Ok(payload) = serde_json::to_vec(&fresh_bug) {
+                let should_cache = self.policy.persist_private_bugs
+                    || !fresh_bug.has_private_comments();
+                if should_cache
+                    && let Ok(payload) = serde_json::to_vec(&fresh_bug)
+                {
                     let _ = self
                         .cache
                         .put(
@@ -120,6 +130,7 @@ impl CachingBugTracker {
                 }
                 tracing::debug!(
                     id = %id,
+                    cached = should_cache,
                     "CachingBugTracker: cached fresh bug"
                 );
                 Ok(fresh_bug)
@@ -205,12 +216,12 @@ impl CachingBugTracker {
                             },
                         )
                         .await;
+                    tracing::debug!(
+                        key = %key,
+                        hits = fresh_hits.len(),
+                        "CachingBugTracker: cached fresh search hits"
+                    );
                 }
-                tracing::debug!(
-                    key = %key,
-                    hits = fresh_hits.len(),
-                    "CachingBugTracker: cached fresh search hits"
-                );
                 Ok(fresh_hits)
             }
             Err(err) => {
@@ -222,7 +233,8 @@ impl CachingBugTracker {
                         key = %key,
                         error = %err,
                         hits = stale_hits.len(),
-                        "CachingBugTracker: returning stale search hits on error"
+                        "CachingBugTracker: \
+                         returning stale search hits on error"
                     );
                     for hit in &mut stale_hits {
                         hit.bug.stale = true;
@@ -681,6 +693,13 @@ mod tests {
         )
     }
 
+    fn caching_policy() -> CachePolicy {
+        CachePolicy {
+            persist_bugs: true,
+            ..Default::default()
+        }
+    }
+
     #[tokio::test]
     async fn fresh_hit_returns_cached_without_calling_source() {
         let bug = sample_bug();
@@ -701,7 +720,7 @@ mod tests {
             .unwrap();
 
         let caching =
-            CachingBugTracker::with_default_policy(tracker.clone(), cache);
+            CachingBugTracker::new(tracker.clone(), cache, caching_policy());
         let res = caching.get_bug(&BugId::Bugzilla(1)).await.unwrap();
 
         assert_eq!(res.summary, "crash in curl");
@@ -732,9 +751,10 @@ mod tests {
             .await
             .unwrap();
 
-        let caching = CachingBugTracker::with_default_policy(
+        let caching = CachingBugTracker::new(
             tracker.clone(),
             cache.clone(),
+            caching_policy(),
         );
         let res = caching.get_bug(&BugId::Bugzilla(1)).await.unwrap();
 
@@ -768,7 +788,7 @@ mod tests {
             .unwrap();
 
         let caching =
-            CachingBugTracker::with_default_policy(tracker.clone(), cache);
+            CachingBugTracker::new(tracker.clone(), cache, caching_policy());
         let res = caching.get_bug(&BugId::Bugzilla(1)).await.unwrap();
 
         assert_eq!(res.summary, "crash in curl");
@@ -782,7 +802,7 @@ mod tests {
         let cache = Arc::new(MockCache::default());
 
         let caching =
-            CachingBugTracker::with_default_policy(tracker.clone(), cache);
+            CachingBugTracker::new(tracker.clone(), cache, caching_policy());
         let err = caching.get_bug(&BugId::Bugzilla(1)).await.unwrap_err();
 
         assert!(matches!(err, AppError::Unreachable { .. }));
@@ -812,7 +832,7 @@ mod tests {
             .unwrap();
 
         let caching =
-            CachingBugTracker::with_default_policy(tracker.clone(), cache);
+            CachingBugTracker::new(tracker.clone(), cache, caching_policy());
         let res = caching.get_bug_fresh(&BugId::Bugzilla(1)).await.unwrap();
 
         assert_eq!(res.summary, "upstream version");
@@ -980,5 +1000,148 @@ mod tests {
         assert_eq!(*service.source_calls.lock().unwrap(), 2);
         assert_eq!(*service.status_calls.lock().unwrap(), 0);
         assert_eq!(*service.request_calls.lock().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn caching_bug_tracker_caches_in_provided_cache() {
+        let bug = Bug::new(
+            BugId::Bugzilla(42),
+            "crash",
+            Status::new("NEW", Openness::Open),
+        );
+        let tracker = Arc::new(MockTracker::new(bug.clone()));
+        let cache = Arc::new(MockCache::default());
+        let caching = CachingBugTracker::with_default_policy(
+            tracker.clone(),
+            cache.clone(),
+        );
+
+        let res = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+
+        // Cached in provided cache
+        let key = bug.id.to_string();
+        let cached = cache.get(CacheKind::Bug, &key).await.unwrap();
+        assert!(cached.is_some());
+
+        // Next call hits cache
+        let res2 = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res2.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn caching_bug_tracker_caches_search_hits() {
+        let bug = sample_bug();
+        let tracker = Arc::new(MockTracker {
+            bug: Mutex::new(Ok(bug.clone())),
+            hits: Mutex::new(Ok(vec![SearchHit {
+                bug,
+                roles: Vec::new(),
+            }])),
+            calls: Mutex::new(0),
+        });
+        let cache = Arc::new(MockCache::default());
+        let caching = CachingBugTracker::with_default_policy(
+            tracker.clone(),
+            cache.clone(),
+        );
+
+        let query = TrackerQuery::Keywords("curl".into());
+        let res1 = caching.search(&query).await.unwrap();
+        assert_eq!(res1.len(), 1);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+
+        // Second search hits cache
+        let res2 = caching.search(&query).await.unwrap();
+        assert_eq!(res2.len(), 1);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn caching_bug_tracker_does_not_cache_bugs_with_private_comments() {
+        use b2p_domain::Comment;
+
+        let mut bug = Bug::new(
+            BugId::Bugzilla(99),
+            "confidential",
+            Status::new("NEW", Openness::Open),
+        );
+        bug.comments.push(Comment {
+            number: 1,
+            author: "dev@example.com".into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: "secret internal note".into(),
+            private: true,
+            replies_to: None,
+        });
+
+        let tracker = Arc::new(MockTracker::new(bug.clone()));
+        let cache = Arc::new(MockCache::default());
+        let policy = CachePolicy {
+            persist_bugs: true,
+            persist_private_bugs: false,
+            ..Default::default()
+        };
+        let caching =
+            CachingBugTracker::new(tracker.clone(), cache.clone(), policy);
+
+        let res = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+
+        // persist_private_bugs is false, so bug was not cached.
+        let key = bug.id.to_string();
+        let cached = cache.get(CacheKind::Bug, &key).await.unwrap();
+        assert!(cached.is_none());
+
+        // Second call still calls tracker
+        let res2 = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res2.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn caching_bug_tracker_caches_private_bugs_when_configured() {
+        use b2p_domain::Comment;
+
+        let mut bug = Bug::new(
+            BugId::Bugzilla(100),
+            "confidential",
+            Status::new("NEW", Openness::Open),
+        );
+        bug.comments.push(Comment {
+            number: 1,
+            author: "dev@example.com".into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: "secret internal note".into(),
+            private: true,
+            replies_to: None,
+        });
+
+        let tracker = Arc::new(MockTracker::new(bug.clone()));
+        let cache = Arc::new(MockCache::default());
+        let policy = CachePolicy {
+            persist_bugs: true,
+            persist_private_bugs: true,
+            ..Default::default()
+        };
+        let caching =
+            CachingBugTracker::new(tracker.clone(), cache.clone(), policy);
+
+        let res = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
+
+        // Now cached because persist_private_bugs is true
+        let key = bug.id.to_string();
+        let cached = cache.get(CacheKind::Bug, &key).await.unwrap();
+        assert!(cached.is_some());
+
+        // Second call hits cache
+        let res2 = caching.get_bug(&bug.id).await.unwrap();
+        assert_eq!(res2.id, bug.id);
+        assert_eq!(*tracker.calls.lock().unwrap(), 1);
     }
 }

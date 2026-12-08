@@ -129,6 +129,12 @@ impl Bug {
             stale: false,
         }
     }
+
+    /// Whether any comment on this Bug is marked private.
+    #[must_use]
+    pub fn has_private_comments(&self) -> bool {
+        self.comments.iter().any(|c| c.private)
+    }
 }
 
 #[cfg(test)]
@@ -170,5 +176,24 @@ mod tests {
             "status": {"native": "NEW", "openness": "open"}}"#;
         let err = serde_json::from_str::<Bug>(json).unwrap_err();
         assert!(err.to_string().contains("missing `#`"), "{err}");
+    }
+
+    #[test]
+    fn detects_presence_of_private_comments() {
+        let mut bug = Bug::new(
+            BugId::Bugzilla(1),
+            "crash",
+            Status::new("NEW", Openness::Open),
+        );
+        assert!(!bug.has_private_comments());
+        bug.comments.push(Comment {
+            number: 1,
+            author: "alice@example.com".into(),
+            date: Timestamp::UNIX_EPOCH,
+            text: "secret info".into(),
+            private: true,
+            replies_to: None,
+        });
+        assert!(bug.has_private_comments());
     }
 }

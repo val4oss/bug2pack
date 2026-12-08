@@ -66,12 +66,15 @@ api_key = "YOUR_BUGZILLA_API_KEY"
 email = "maintainer@example.com"
 search_default_role = "assignee"
 
-# Cache time-to-live settings (in seconds)
+# Cache settings and privacy controls
 [cache]
-bug_ttl = 600      # 10 minutes
-search_ttl = 240   # 4 minutes
-build_ttl = 1200   # 20 minutes
-package_ttl = 3600 # 1 hour
+storage = "memory"     # "memory" (default) or "disk"
+persist_bugs = false   # set to true to allow saving bugs & comments on disk
+persist_private_bugs = false # never persist bugs with private comments to disk
+bug_ttl = 600          # 10 minutes
+search_ttl = 240       # 4 minutes
+build_ttl = 1200       # 20 minutes
+package_ttl = 3600     # 1 hour
 
 # Custom Saved Searches
 [[saved_search]]
@@ -113,7 +116,9 @@ Environment variables override `config.toml` options:
 ### CLI Options
 
 ```sh
-b2p                     # Start normal interactive session
+b2p                     # Start interactive session (ephemeral in-memory cache)
+b2p --disk-cache        # Persist cached tracker and build data to disk
+b2p --clear-cache       # Wipe on-disk cache (cache.db) and exit
 b2p --mock              # Start with offline mock data (safe for demos)
 b2p --anonymous         # Start in read-only anonymous mode (writes disabled)
 b2p --config /path/cfg  # Load a specific configuration file

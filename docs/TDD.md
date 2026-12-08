@@ -146,14 +146,32 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   schema versions with `rusqlite_migration`.
 - Annotations and Cache are separate files so that clearing or rebuilding the
   cache can never destroy Annotations.
+- Strict POSIX file and directory permissions: storage directories are created
+  with mode `0700` (`rwx------`) and SQLite / draft files with mode `0600`
+  (`rw-------`) to prevent unauthorized local access to cached user data.
 
 ### Cache policy
 
 - Read-through cache with a TTL per kind of data (configurable defaults):
-  - Bug details and Comments: 5 min
-  - Search results: 2 min
-  - Build status: 10 min
+  - Bug details and Comments: 10 min
+  - Search results: 4 min
+  - Build status: 20 min
   - Package versions per Codestream, changelogs: 1 h
+- Storage options:
+  - `storage = "memory"` (default) or `"disk"`.
+  - Ephemeral in-memory cache is the default; no tracker or build data is
+    saved to disk unless the user explicitly opts in.
+  - CLI flag `--disk-cache`: opts into disk-backed caching (`cache.db`).
+  - CLI flag `--ephemeral`: forces memory-only cache.
+  - CLI flag `--clear-cache`: wipes on-disk cache (`cache.db`) and exits.
+- Privacy protections:
+  - `persist_bugs`: defaults to `false`. When `false`, Bug details, Comments
+    and searches are kept in RAM only (never written to disk even if disk
+    storage is enabled).
+  - `persist_private_bugs`: defaults to `false`. Bugs containing private
+    comments are excluded from the persistent disk cache.
+  - Expired cache entries are automatically pruned on exit when using disk
+    storage.
 - A refresh key forces a re-fetch of the current view.
 - When the TTL has expired and the source cannot be reached, stale data is
   shown, clearly marked as stale.
