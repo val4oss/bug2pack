@@ -552,6 +552,8 @@ Application layer details:
   single HTTP request to the tracker (combining roles via boolean charts
   such as `j_top=OR` when searching all roles, or querying the single field
   when a role filter is active) to avoid stream drops and server overload.
+  Before an email search is sent, `SearchBugs` checks whether the email is
+  a known user of the tracker (`find_user`), refusing unknown emails.
   A search returns `SearchHit`s: a Bug plus the Roles that matched (empty
   for keywords).
 - `SearchBugs` asks every registered Bug Tracker. If some fail, the others'

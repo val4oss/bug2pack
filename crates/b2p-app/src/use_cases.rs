@@ -101,6 +101,7 @@ impl SearchBugs {
     ///
     /// - [`AppError::InvalidInput`] for a blank input;
     /// - [`AppError::NoTrackerConfigured`] when there is nothing to ask;
+    /// - [`AppError::NotFound`] when an email or Bug ID is not found;
     /// - the first Bug Tracker error when every Bug Tracker fails (when only
     ///   some fail, they are listed in [`SearchHits::unavailable`]).
     pub async fn execute(
@@ -184,6 +185,7 @@ impl SearchBugs {
                 Ok(SearchOutcome::Bug(Box::new(bug)))
             }
             SearchQuery::Email(email) => {
+                self.verify_user(email).await?;
                 let tq = TrackerQuery::Email(email.clone());
                 self.fan_out(&tq, fresh).await
             }
@@ -192,6 +194,7 @@ impl SearchBugs {
                 email,
                 status,
             } => {
+                self.verify_user(email).await?;
                 let tq = TrackerQuery::Role {
                     role: *role,
                     email: email.clone(),
@@ -218,6 +221,52 @@ impl SearchBugs {
                 self.fan_out(&tq, fresh).await
             }
         }
+    }
+
+    /// Check whether `email` is known to at least one configured Bug Tracker
+    /// that supports looking users up.
+    ///
+    /// # Errors
+    ///
+    /// - [`AppError::NoTrackerConfigured`] when no Bug Tracker is registered;
+    /// - [`AppError::NotFound`] when the email is not known to any tracker;
+    /// - the first tracker error (e.g. [`AppError::Unreachable`]) when all
+    ///   trackers that support lookup fail.
+    async fn verify_user(&self, email: &str) -> Result<(), AppError> {
+        let email = email.trim();
+        if self.registry.is_empty() {
+            return Err(AppError::NoTrackerConfigured);
+        }
+        tracing::debug!(email = email, "SearchBugs: verifying user existence");
+        let mut any_known = false;
+        let mut any_checked = false;
+        let mut unavailable = Vec::new();
+        for (kind, tracker) in self.registry.iter() {
+            match tracker.find_user(email).await {
+                Ok(true) => {
+                    any_known = true;
+                    any_checked = true;
+                    break;
+                }
+                Ok(false) => {
+                    any_checked = true;
+                }
+                Err(AppError::Unsupported(_)) => {}
+                Err(e) => {
+                    unavailable.push((kind, e));
+                }
+            }
+        }
+        if any_known {
+            return Ok(());
+        }
+        if any_checked {
+            return Err(AppError::NotFound(email.to_string()));
+        }
+        if let Some((_, first)) = unavailable.first() {
+            return Err(first.clone());
+        }
+        Ok(())
     }
 
     /// Ask every Bug Tracker and merge the answers.

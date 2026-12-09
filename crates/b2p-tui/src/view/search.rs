@@ -213,6 +213,13 @@ fn render_input(model: &Model, frame: &mut Frame, area: Rect) {
 
 /// Tell the Maintainer how the current input is understood.
 fn detection_line(model: &Model) -> Line<'static> {
+    if is_email(model)
+        && let Some((ref err, until)) = model.search.inline_error
+        && tokio::time::Instant::now() < until
+    {
+        return Line::from(format!("  {err}"))
+            .style(Style::new().fg(Color::Red));
+    }
     let text = model.search.input.text();
     let kind = match SearchQuery::classify(text, model.default_tracker) {
         None => return Line::default(),
@@ -620,6 +627,33 @@ mod tests {
         let buffer = buffer_after(80, 24, |f| view(&model, f));
         assert_eq!(buffer[DETECTION].fg, INFO);
         assert_eq!(INFO, Color::Cyan);
+    }
+
+    #[test]
+    fn inline_error_is_red_and_reverts_when_expired() {
+        let mut model = typed("ghost@nowhere.example");
+        model.search.set_inline_error(
+            "Email address not known",
+            std::time::Duration::from_secs(4),
+        );
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[DETECTION].fg, Color::Red);
+        let row: String = (DETECTION.0..DETECTION.0 + 23)
+            .map(|x| buffer[(x, DETECTION.1)].symbol())
+            .collect();
+        assert_eq!(row, "Email address not known");
+
+        // Expired error reverts to cyan detection line
+        model.search.inline_error = Some((
+            "Email address not known".to_owned(),
+            tokio::time::Instant::now() - std::time::Duration::from_secs(1),
+        ));
+        let buffer = buffer_after(80, 24, |f| view(&model, f));
+        assert_eq!(buffer[DETECTION].fg, INFO);
+        let row: String = (DETECTION.0..DETECTION.0 + 26)
+            .map(|x| buffer[(x, DETECTION.1)].symbol())
+            .collect();
+        assert_eq!(row, "Email: Bugs where this per");
     }
 
     #[test]

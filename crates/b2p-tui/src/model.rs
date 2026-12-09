@@ -2,12 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::time::Duration;
 
 use b2p_app::domain::{
     Bug, BugId, Codestream, Package, Role, RoleFilter, StatusFilter, Tracker,
 };
 use b2p_app::{RequestId, SearchOutcome};
 use ratatui::layout::Rect;
+use tokio::time::Instant;
 
 use crate::input::TextInput;
 use crate::keymap::Keymap;
@@ -117,6 +119,25 @@ pub struct SearchState {
     pub pending_status: StatusFilter,
     /// What the search under way adds to the Recent Searches, if anything.
     pub pending_record: Option<String>,
+    /// Temporary inline error message and expiration instant shown below
+    /// the search input box.
+    pub inline_error: Option<(String, Instant)>,
+}
+
+impl SearchState {
+    /// Set a temporary inline error shown below the search box.
+    pub fn set_inline_error(
+        &mut self,
+        message: impl Into<String>,
+        duration: Duration,
+    ) {
+        self.inline_error = Some((message.into(), Instant::now() + duration));
+    }
+
+    /// Clear any inline error.
+    pub fn clear_inline_error(&mut self) {
+        self.inline_error = None;
+    }
 }
 
 /// Which box has focus on the details screen.
@@ -767,6 +788,15 @@ impl Model {
             || !self.bug_requests.is_empty()
             || self.groups.loading
             || !self.packages.pending.is_empty()
+    }
+
+    /// Whether the search screen has an active inline error.
+    #[must_use]
+    pub fn has_inline_error(&self) -> bool {
+        self.search
+            .inline_error
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() < *until)
     }
 
     /// Currently selected Bug ID across screens.

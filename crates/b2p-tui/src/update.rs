@@ -2,6 +2,8 @@
 //! architecture). A pure function: it does no I/O, it returns the
 //! [`Command`]s the caller must send to the application.
 
+use std::time::Duration;
+
 use b2p_app::domain::{
     Bug, BugId, Note, Package, PackageLink, RecentSearch, Role, RoleFilter,
     SearchQuery, StatusFilter, Tag,
@@ -38,6 +40,9 @@ pub enum Msg {
     Tick,
 }
 
+/// How long an inline error is shown under the search box (3 to 5 seconds).
+const INLINE_ERROR_DURATION: Duration = Duration::from_secs(4);
+
 /// Apply `msg` to the model; return the commands to send.
 pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
     match msg {
@@ -50,6 +55,11 @@ pub fn update(model: &mut Model, msg: Msg) -> Vec<Command> {
         Msg::Tick => {
             if model.is_loading() {
                 model.spinner = model.spinner.wrapping_add(1);
+            }
+            if let Some((_, until)) = model.search.inline_error
+                && tokio::time::Instant::now() >= until
+            {
+                model.search.clear_inline_error();
             }
             Vec::new()
         }
@@ -261,8 +271,12 @@ fn on_search_input_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                 model.search.focus = SearchFocus::Saved;
             }
         }
-        KeyCode::Char(c) if !ctrl && !alt => model.search.input.insert(c),
+        KeyCode::Char(c) if !ctrl && !alt => {
+            model.search.clear_inline_error();
+            model.search.input.insert(c);
+        }
         KeyCode::Char('u') if ctrl => {
+            model.search.clear_inline_error();
             model.search.input.clear();
             model.search.role_filter = model.search.default_role.into();
         }
@@ -273,12 +287,14 @@ fn on_search_input_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         KeyCode::Home => model.search.input.home(),
         KeyCode::End => model.search.input.end(),
         KeyCode::Backspace => {
+            model.search.clear_inline_error();
             model.search.input.backspace();
             if !is_email(model) {
                 model.search.role_filter = model.search.default_role.into();
             }
         }
         KeyCode::Delete => {
+            model.search.clear_inline_error();
             model.search.input.delete();
             if !is_email(model) {
                 model.search.role_filter = model.search.default_role.into();
@@ -965,6 +981,7 @@ fn submit_search(model: &mut Model) -> Vec<Command> {
     };
     let record_str = recent_search_for(model).to_query_string();
     model.search.focus = SearchFocus::Input;
+    model.search.clear_inline_error();
     model.search.last_query = Some(query.clone());
     let id = model.next_request_id();
     model.search.pending = Some(id);
@@ -1938,15 +1955,16 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             }
             model.search.pending = None;
             let record = model.search.pending_record.take();
-            if let Some(query_str) = record
-                && !query_str.is_empty()
-            {
-                model.search.recent.retain(|q| q != &query_str);
-                model.search.recent.insert(0, query_str);
-                model.search.recent.truncate(10);
-            }
             match result {
                 Ok(outcome) => {
+                    model.search.clear_inline_error();
+                    if let Some(query_str) = record
+                        && !query_str.is_empty()
+                    {
+                        model.search.recent.retain(|q| q != &query_str);
+                        model.search.recent.insert(0, query_str);
+                        model.search.recent.truncate(10);
+                    }
                     if let SearchOutcome::Hits(ref hits) = outcome {
                         model.offline_trackers =
                             hits.unavailable.iter().map(|(t, _)| *t).collect();
@@ -1955,6 +1973,12 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 }
                 Err(e) => {
                     model.notice = Some(Notice::error(e.to_string()));
+                    if is_email(model) {
+                        model.search.set_inline_error(
+                            "Email address not known",
+                            INLINE_ERROR_DURATION,
+                        );
+                    }
                     Vec::new()
                 }
             }
@@ -2495,6 +2519,42 @@ mod tests {
         assert_eq!(model.notice, Some(Notice::error("bsc#1000098 not found")));
         assert_eq!(text(&model), "bsc#1000098");
         assert_eq!(model.search.pending, None);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_email_shows_an_error_and_keeps_the_text() {
+        let mut model = typed("ghost@nowhere.example");
+        let command = update(&mut model, press(KeyCode::Enter)).remove(0);
+        answer(&mut model, command).await;
+
+        assert_eq!(
+            model.notice,
+            Some(Notice::error("ghost@nowhere.example not found"))
+        );
+        assert_eq!(text(&model), "ghost@nowhere.example");
+        assert_eq!(model.search.pending, None);
+        assert!(model.search.recent.is_empty());
+        assert!(model.has_inline_error());
+        assert_eq!(
+            model
+                .search
+                .inline_error
+                .as_ref()
+                .map(|(msg, _)| msg.as_str()),
+            Some("Email address not known")
+        );
+    }
+
+    #[tokio::test]
+    async fn inline_error_expires_on_tick() {
+        let mut model = typed("ghost@nowhere.example");
+        model.search.inline_error = Some((
+            "Email address not known".to_owned(),
+            tokio::time::Instant::now() - Duration::from_millis(1),
+        ));
+        assert!(!model.has_inline_error());
+        update(&mut model, Msg::Tick);
+        assert!(model.search.inline_error.is_none());
     }
 
     #[test]

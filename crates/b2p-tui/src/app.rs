@@ -165,7 +165,8 @@ pub(crate) async fn event_loop<B: Backend>(
                 Some(event) => Msg::App(event),
                 None => break,
             },
-            _ = ticker.tick(), if model.is_loading() => Msg::Tick,
+            _ = ticker.tick(),
+            if model.is_loading() || model.has_inline_error() => Msg::Tick,
         };
 
         for command in update(model, msg) {

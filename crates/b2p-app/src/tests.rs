@@ -15,6 +15,7 @@ struct Stub {
     hits: Vec<SearchHit>,
     fail: Option<AppError>,
     queries: Mutex<Vec<TrackerQuery>>,
+    known_users: Option<Vec<String>>,
 }
 
 impl Stub {
@@ -25,6 +26,7 @@ impl Stub {
             hits: Vec::new(),
             fail: None,
             queries: Mutex::new(Vec::new()),
+            known_users: None,
         }
     }
 }
@@ -55,6 +57,21 @@ impl BugTracker for Stub {
             .find(|b| &b.id == id)
             .cloned()
             .ok_or_else(|| AppError::NotFound(id.to_string()))
+    }
+
+    async fn find_user(&self, email: &str) -> Result<bool, AppError> {
+        if let Some(e) = &self.fail {
+            return Err(e.clone());
+        }
+        if let Some(users) = &self.known_users {
+            let email = email.trim();
+            Ok(users.iter().any(|u| u.eq_ignore_ascii_case(email)))
+        } else {
+            Err(AppError::Unsupported(format!(
+                "{} cannot look users up",
+                self.name
+            )))
+        }
     }
 }
 
@@ -186,6 +203,54 @@ async fn an_email_is_searched_with_its_roles() {
         *stub.queries.lock().unwrap(),
         [TrackerQuery::Email("jane@example.com".into())]
     );
+}
+
+#[tokio::test]
+async fn an_unknown_email_is_not_found_before_search() {
+    let mut stub = Stub::new("bugzilla");
+    stub.known_users = Some(vec!["alice@example.com".into()]);
+    let stub = Arc::new(stub);
+    let registry =
+        Arc::new(TrackerRegistry::new().with(Tracker::Bugzilla, stub.clone()));
+
+    let outcome = search(registry).execute("ghost@example.com").await;
+
+    assert_eq!(outcome, Err(AppError::NotFound("ghost@example.com".into())));
+    assert!(stub.queries.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_email_with_role_is_not_found() {
+    let mut stub = Stub::new("bugzilla");
+    stub.known_users = Some(vec!["alice@example.com".into()]);
+    let stub = Arc::new(stub);
+    let registry =
+        Arc::new(TrackerRegistry::new().with(Tracker::Bugzilla, stub.clone()));
+
+    let query = b2p_domain::SearchQuery::Role {
+        role: Role::Assignee,
+        email: "ghost@example.com".into(),
+        status: None,
+    };
+    let outcome = search(registry).execute_query(&query).await;
+
+    assert_eq!(outcome, Err(AppError::NotFound("ghost@example.com".into())));
+    assert!(stub.queries.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_tracker_on_user_check_stops_search() {
+    let mut stub = Stub::new("bugzilla");
+    stub.fail = Some(down("bugzilla"));
+    stub.known_users = Some(vec!["alice@example.com".into()]);
+    let stub = Arc::new(stub);
+    let registry =
+        Arc::new(TrackerRegistry::new().with(Tracker::Bugzilla, stub.clone()));
+
+    let outcome = search(registry).execute("alice@example.com").await;
+
+    assert_eq!(outcome, Err(down("bugzilla")));
+    assert!(stub.queries.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

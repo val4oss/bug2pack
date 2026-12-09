@@ -536,6 +536,47 @@ async fn a_bug_that_does_not_exist_is_an_error_in_the_bar() {
     insta::assert_snapshot!(screen(&model, 80, 24));
 }
 
+#[tokio::test]
+async fn an_unknown_email_is_an_error_in_the_bar() {
+    let mut model = searched("ghost@nowhere.example").await;
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(bar_text(&model), "Error: ghost@nowhere.example not found");
+    assert_eq!(model.search.input.text(), "ghost@nowhere.example");
+    assert!(model.search.recent.is_empty());
+    let shown = screen(&model, 80, 24);
+    assert!(shown.contains("Email address not known"));
+
+    // After the duration, the inline error expires and reverts to what was
+    // before.
+    model.search.inline_error = Some((
+        "Email address not known".to_owned(),
+        tokio::time::Instant::now() - std::time::Duration::from_millis(1),
+    ));
+    update(&mut model, Msg::Tick);
+    let reverted = screen(&model, 80, 24);
+    assert!(reverted.contains("Email: Bugs where this person is involved"));
+    assert!(!reverted.contains("Email address not known"));
+}
+
+#[tokio::test]
+async fn an_unknown_email_with_role_filter_is_an_error_in_the_bar() {
+    let mut model = Model::new();
+    drive(
+        &mut model,
+        typing("ghost@nowhere.example").into_iter().chain([
+            press(KeyCode::Down),
+            press(KeyCode::Down),
+            press(KeyCode::Right),
+            enter(),
+        ]),
+    )
+    .await;
+    check_invariants(&model);
+    assert_eq!(model.screen(), Screen::Search);
+    assert_eq!(bar_text(&model), "Error: ghost@nowhere.example not found");
+    assert!(model.search.recent.is_empty());
+}
+
 /// The left of the bar, without the right side (`F1 help`, ...).
 fn bar_text(model: &Model) -> String {
     let row = bar(model);
