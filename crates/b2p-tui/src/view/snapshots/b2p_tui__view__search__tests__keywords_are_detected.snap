@@ -1,13 +1,12 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
-assertion_line: 391
 expression: "screen(&typed(\"curl crash\"))"
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                    1-4 switch tab "
 "                                                                                "
 "                        ██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄                                    "
 "                        ██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack                         "
-"                        ██▀▀█▄  ▄█▀   ██       v0.3.0                           "
+"                        ██▀▀█▄  ▄█▀   ██       v0.4.0                           "
 "                        ██▄▄█▀ ██▄▄▄▄ ██                                        "
 "                                                                                "
 "           ╭ Search ────────────────────────────────────────────────╮           "

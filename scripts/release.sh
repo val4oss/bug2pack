@@ -55,14 +55,16 @@ cargo check --quiet || {
 INSTA_UPDATE=always cargo test --workspace >/dev/null 2>&1 || true
 for f in $(find . -name "*.snap.new"); do mv "$f" "${f%.new}"; done
 
-git add Cargo.toml Cargo.lock
+sed -i "s|^## \[Unreleased\]|## [Unreleased]\n\n## ${version}|" CHANGELOG.md
+
+git add Cargo.toml Cargo.lock CHANGELOG.md
+
 git status --porcelain | grep -E '\.snap$' | awk '{print $2}' | xargs -r git add
 git commit -m "chore: release ${version}" || {
     echo "Error: failed to commit version bump" >&2
     exit 1
 }
 
-sed -i "s|^## \[Unreleased\]|## [Unreleased]\n\n## ${version}|" CHANGELOG.md
 git tag -a "${tag}" -m "Release ${version}" || {
     echo "Error: failed to create tag ${tag}" >&2
     exit 1

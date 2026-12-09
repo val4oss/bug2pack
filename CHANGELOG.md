@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## 0.4.0
+
 ### Added
 
 - Ephemeral in-memory cache mode as the default storage setting, ensuring
