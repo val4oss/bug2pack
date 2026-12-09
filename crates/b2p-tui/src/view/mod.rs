@@ -58,6 +58,31 @@ pub(crate) const INFO: Color = Color::Cyan;
 /// Colour of a panel that does not have the focus.
 const UNFOCUSED: Color = Color::DarkGray;
 
+/// The date line of a Note: creation date in cyan prefixed by "created at" in
+/// grey, and if modified, followed by " · " "updated at" in grey and the
+/// updated date in cyan.
+pub(crate) fn note_header_line(note: &b2p_app::domain::Note) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled("created at ", Style::new().fg(Color::DarkGray)),
+        Span::styled(
+            note.created().strftime("%Y-%m-%d %H:%M").to_string(),
+            Style::new().fg(INFO),
+        ),
+    ];
+    if note.created() != note.updated() {
+        spans.push(Span::styled(" · ", Style::new().fg(Color::DarkGray)));
+        spans.push(Span::styled(
+            "updated at ",
+            Style::new().fg(Color::DarkGray),
+        ));
+        spans.push(Span::styled(
+            note.updated().strftime("%Y-%m-%d %H:%M").to_string(),
+            Style::new().fg(INFO),
+        ));
+    }
+    Line::from(spans)
+}
+
 /// A panel: rounded corners, and a title with a space on each side so it
 /// does not touch the border. The focused panel is drawn in [`PRIMARY`] with a
 /// bold title, the others in grey.
@@ -447,5 +472,58 @@ mod tests {
         for (w, h) in [(0, 0), (1, 1), (5, 2), (200, 1), (3, 40)] {
             render(w, h, |f| view(&model, f));
         }
+    }
+
+    #[test]
+    fn note_header_unmodified_shows_only_created_at() {
+        use b2p_app::domain::Note;
+        use jiff::Timestamp;
+
+        let created = Timestamp::from_second(1_700_000_000).unwrap();
+        let note = Note::from_parts(
+            "bsc#1".parse().unwrap(),
+            "content".into(),
+            created,
+            created,
+        );
+        let line = note_header_line(&note);
+        let text: String =
+            line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(text.starts_with("created at "));
+        assert!(!text.contains("updated at"));
+
+        assert_eq!(line.spans[0].content, "created at ");
+        assert_eq!(line.spans[0].style.fg, Some(Color::DarkGray));
+        assert_eq!(line.spans[1].style.fg, Some(INFO));
+    }
+
+    #[test]
+    fn note_header_modified_shows_created_and_updated_at() {
+        use b2p_app::domain::Note;
+        use jiff::Timestamp;
+
+        let created = Timestamp::from_second(1_700_000_000).unwrap();
+        let updated = Timestamp::from_second(1_700_100_000).unwrap();
+        let note = Note::from_parts(
+            "bsc#1".parse().unwrap(),
+            "content".into(),
+            created,
+            updated,
+        );
+        let line = note_header_line(&note);
+        let text: String =
+            line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(text.contains("created at "));
+        assert!(text.contains(" · "));
+        assert!(text.contains("updated at "));
+
+        assert_eq!(line.spans[0].content, "created at ");
+        assert_eq!(line.spans[0].style.fg, Some(Color::DarkGray));
+        assert_eq!(line.spans[1].style.fg, Some(INFO));
+        assert_eq!(line.spans[2].content, " · ");
+        assert_eq!(line.spans[2].style.fg, Some(Color::DarkGray));
+        assert_eq!(line.spans[3].content, "updated at ");
+        assert_eq!(line.spans[3].style.fg, Some(Color::DarkGray));
+        assert_eq!(line.spans[4].style.fg, Some(INFO));
     }
 }

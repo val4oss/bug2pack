@@ -2,14 +2,14 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, wrap};
-use super::{BoxFrame, PRIMARY, boxed_section};
+use super::{BoxFrame, PRIMARY, boxed_section, note_header_line};
 use crate::model::{DetailsFocus, Model, Zone};
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
@@ -118,13 +118,7 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             if i > 0 {
                 nlines.push(Line::default());
             }
-            nlines.push(
-                Line::from(format!(
-                    "── {}",
-                    note.created().strftime("%Y-%m-%d %H:%M")
-                ))
-                .style(Style::new().fg(Color::DarkGray)),
-            );
+            nlines.push(note_header_line(note));
             for text_line in note.text().lines() {
                 nlines.push(Line::from(format!("  {text_line}")));
             }

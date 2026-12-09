@@ -11,7 +11,7 @@ use ratatui::widgets::Paragraph;
 use super::badge::{priority_style, status_style};
 use super::results::role_name;
 use super::text::{one_line, sanitize, width as text_width, wrap};
-use super::{INFO, PRIMARY, panel, spinner};
+use super::{INFO, PRIMARY, note_header_line, panel, spinner};
 use crate::model::{Model, Zone};
 use crate::results::{Panel, ResultsState};
 
@@ -132,14 +132,11 @@ pub(super) fn bug_content(
             lines.push(
                 Line::from("Notes").style(Style::new().fg(PRIMARY).bold()),
             );
-            for note in &ann.notes {
-                lines.push(
-                    Line::from(format!(
-                        "── {}",
-                        note.created().strftime("%Y-%m-%d %H:%M")
-                    ))
-                    .style(Style::new().fg(Color::DarkGray)),
-                );
+            for (i, note) in ann.notes.iter().enumerate() {
+                if i > 0 {
+                    lines.push(Line::default());
+                }
+                lines.push(note_header_line(note));
                 for text_line in note.text().lines() {
                     lines.push(Line::from(format!("  {text_line}")));
                 }

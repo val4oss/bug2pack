@@ -1056,6 +1056,25 @@ async fn notes_can_be_added_and_saved_with_n_key() {
             n.text() == "check this bug carefully\nsecond line of note"
         })
     }));
+
+    // Open bug in Details screen to view notes box
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+    let shown = screen(&model, 100, 30);
+    assert!(shown.contains("created at"));
+    assert!(!shown.contains("updated at"));
+
+    // Edit the note: updated at should now appear
+    drive(&mut model, [press(KeyCode::Char('n'))]).await;
+    drive(
+        &mut model,
+        typing("\nthird line").into_iter().chain([ctrl_enter()]),
+    )
+    .await;
+    assert!(model.note_dialog.is_none());
+    let edited = screen(&model, 100, 30);
+    assert!(edited.contains("created at"));
+    assert!(edited.contains("updated at"));
 }
 
 #[tokio::test]

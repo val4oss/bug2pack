@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- Multi-line note editing in the Note dialog (`n`), allowing `Enter` to create
+  new lines, and `Ctrl-Enter` (or `Ctrl-S`) to save.
+- Display of both `created at` and `updated at` timestamps on Notes with
+  Activity-matching colors (grey label and cyan timestamp).
+- Verification of email existence via `find_user` before dispatching
+  email-based bug searches, reporting unknown user errors in the status line.
+- Timed inline error display in red (`Email address not known`) beneath the
+  search input for 4 seconds upon searching for an unknown email address.
+- Progressive keyboard enhancement flags (`DISAMBIGUATE_ESCAPE_CODES`) on
+  terminal startup for terminal modifier key disambiguation (`Ctrl-Enter`).
+
+### Changed
+
+- Excluded failed searches (such as unknown users or bugs) from being saved
+  to Recent Searches.
+- Updated Note dialog popup size with scrolling and row wrapping for
+  multi-line content.
+
 ## 0.4.0
 
 ### Added
