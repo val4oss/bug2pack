@@ -33,6 +33,10 @@ fn enter() -> Msg {
     press(KeyCode::Enter)
 }
 
+fn ctrl_enter() -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL))
+}
+
 fn esc() -> Msg {
     press(KeyCode::Esc)
 }
@@ -1036,19 +1040,21 @@ async fn notes_can_be_added_and_saved_with_n_key() {
     drive(&mut model, [press(KeyCode::Char('n'))]).await;
     assert!(model.note_dialog.is_some());
 
-    // Type note text and press Enter
+    // Enter inserts newline; Ctrl+Enter saves multi-line note
     drive(
         &mut model,
         typing("check this bug carefully")
             .into_iter()
-            .chain([enter()]),
+            .chain([enter()])
+            .chain(typing("second line of note"))
+            .chain([ctrl_enter()]),
     )
     .await;
     assert!(model.note_dialog.is_none());
     assert!(model.annotations.get(&bug_id).is_some_and(|a| {
-        a.notes
-            .iter()
-            .any(|n| n.text() == "check this bug carefully")
+        a.notes.iter().any(|n| {
+            n.text() == "check this bug carefully\nsecond line of note"
+        })
     }));
 }
 
@@ -1141,7 +1147,11 @@ async fn annotations_persist_after_returning_to_search_and_reloading() {
 
     // Add note
     drive(&mut model, [press(KeyCode::Char('n'))]).await;
-    drive(&mut model, typing("my note").into_iter().chain([enter()])).await;
+    drive(
+        &mut model,
+        typing("my note").into_iter().chain([ctrl_enter()]),
+    )
+    .await;
 
     // Add package link
     drive(&mut model, [press(KeyCode::Char('l'))]).await;

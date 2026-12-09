@@ -839,7 +839,13 @@ fn editing_key(
             let bug_id = dialog.base.id.clone();
             return (vec![Command::DiscardDraft { id, bug_id }], false);
         }
-        KeyCode::Char('s') | KeyCode::Enter if ctrl => {
+        KeyCode::Char('s')
+        | KeyCode::Enter
+        | KeyCode::Char('j')
+        | KeyCode::Char('\n')
+        | KeyCode::Char('\r')
+            if ctrl =>
+        {
             return (submit(model, dialog), true);
         }
         KeyCode::Char('p') if ctrl || dialog.input(dialog.field).is_none() => {

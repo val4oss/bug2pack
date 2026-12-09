@@ -9,6 +9,8 @@ use ratatui::Terminal;
 use ratatui::backend::Backend;
 use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event as TermEvent,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 use thiserror::Error;
@@ -55,11 +57,24 @@ pub fn run(
     if let Err(e) = execute!(io::stdout(), EnableMouseCapture) {
         tracing::warn!(error = %e, "mouse capture not enabled");
     }
+    // Enable keyboard enhancement so modifiers like Ctrl+Enter are reported.
+    if let Err(e) = execute!(
+        io::stdout(),
+        PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        )
+    ) {
+        tracing::warn!(error = %e, "keyboard enhancement not enabled");
+    }
     let mut model = Model::with_settings(settings);
     let result =
         runtime.block_on(event_loop(&mut terminal, input, handle, &mut model));
     // Nothing to do if it fails: the terminal is being restored anyway.
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    let _ = execute!(
+        io::stdout(),
+        DisableMouseCapture,
+        PopKeyboardEnhancementFlags
+    );
     ratatui::restore();
     result
 }
@@ -70,7 +85,11 @@ pub fn run(
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), DisableMouseCapture);
+        let _ = execute!(
+            io::stdout(),
+            DisableMouseCapture,
+            PopKeyboardEnhancementFlags
+        );
         ratatui::restore();
         previous(info);
     }));

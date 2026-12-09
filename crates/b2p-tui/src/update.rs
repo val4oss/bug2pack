@@ -1332,7 +1332,7 @@ fn open_note_dialog(model: &mut Model, bug_id: BugId) {
     } else {
         (None, String::new())
     };
-    let mut input = TextInput::new();
+    let mut input = TextInput::multiline();
     input.set_text(&text);
     model.note_dialog = Some(NoteDialogState {
         bug_id,
@@ -1437,12 +1437,19 @@ fn on_package_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 }
 
 fn on_note_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     match key.code {
         KeyCode::Esc => {
             model.note_dialog = None;
             Vec::new()
         }
-        KeyCode::Enter => {
+        KeyCode::Char('s')
+        | KeyCode::Enter
+        | KeyCode::Char('j')
+        | KeyCode::Char('\n')
+        | KeyCode::Char('\r')
+            if ctrl =>
+        {
             let Some(dlg) = model.note_dialog.take() else {
                 return Vec::new();
             };
@@ -2555,6 +2562,99 @@ mod tests {
         assert!(!model.has_inline_error());
         update(&mut model, Msg::Tick);
         assert!(model.search.inline_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn note_dialog_multiline_editing() {
+        let mut model = Model::new();
+        let bug_id: BugId = "bsc#1000001".parse().unwrap();
+        open_note_dialog(&mut model, bug_id.clone());
+
+        assert!(model.note_dialog.is_some());
+        assert!(model.note_dialog.as_ref().unwrap().input.is_multiline());
+
+        for c in "line one".chars() {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut model, press(KeyCode::Enter));
+        assert!(cmds.is_empty());
+        assert!(model.note_dialog.is_some());
+
+        for c in "line two".chars() {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+
+        assert_eq!(
+            model.note_dialog.as_ref().unwrap().input.text(),
+            "line one\nline two"
+        );
+
+        let ctrl_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL);
+        let cmds = update(&mut model, Msg::Key(ctrl_enter));
+        assert_eq!(cmds.len(), 1);
+        assert!(model.note_dialog.is_none());
+        let Command::SaveNote { note, .. } = &cmds[0] else {
+            panic!("expected SaveNote command");
+        };
+        assert_eq!(note.bug_id(), &bug_id);
+        assert_eq!(note.text(), "line one\nline two");
+    }
+
+    #[tokio::test]
+    async fn note_dialog_ctrl_s_saves() {
+        let mut model = Model::new();
+        let bug_id: BugId = "bsc#1000001".parse().unwrap();
+        open_note_dialog(&mut model, bug_id);
+
+        for c in "quick note".chars() {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+
+        let ctrl_s = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        let cmds = update(&mut model, Msg::Key(ctrl_s));
+        assert_eq!(cmds.len(), 1);
+        assert!(model.note_dialog.is_none());
+        let Command::SaveNote { note, .. } = &cmds[0] else {
+            panic!("expected SaveNote command");
+        };
+        assert_eq!(note.text(), "quick note");
+    }
+
+    #[tokio::test]
+    async fn note_dialog_ctrl_j_saves() {
+        let mut model = Model::new();
+        let bug_id: BugId = "bsc#1000001".parse().unwrap();
+        open_note_dialog(&mut model, bug_id);
+
+        for c in "terminal ctrl enter".chars() {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+
+        // Ctrl+J is emitted by terminals that map Ctrl+Enter to LF (^J)
+        let ctrl_j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL);
+        let cmds = update(&mut model, Msg::Key(ctrl_j));
+        assert_eq!(cmds.len(), 1);
+        assert!(model.note_dialog.is_none());
+        let Command::SaveNote { note, .. } = &cmds[0] else {
+            panic!("expected SaveNote command");
+        };
+        assert_eq!(note.text(), "terminal ctrl enter");
+    }
+
+    #[tokio::test]
+    async fn note_dialog_esc_cancels() {
+        let mut model = Model::new();
+        let bug_id: BugId = "bsc#1000001".parse().unwrap();
+        open_note_dialog(&mut model, bug_id);
+
+        for c in "discarded".chars() {
+            update(&mut model, press(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut model, press(KeyCode::Esc));
+        assert!(cmds.is_empty());
+        assert!(model.note_dialog.is_none());
     }
 
     #[test]

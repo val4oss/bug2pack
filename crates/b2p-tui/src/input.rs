@@ -357,7 +357,7 @@ impl TextInput {
             KeyCode::Delete => self.delete(),
             KeyCode::Left => self.left(),
             KeyCode::Right => self.right(),
-            KeyCode::Enter if self.multiline => self.newline(),
+            KeyCode::Enter if self.multiline && !ctrl => self.newline(),
             KeyCode::Up if self.multiline => self.up(),
             KeyCode::Down if self.multiline => self.down(),
             KeyCode::Home => self.home(),

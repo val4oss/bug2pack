@@ -591,11 +591,11 @@ or **Groups** screens.
 ### 2. Notes (`n`)
 
 - Press `n` to open the Note dialog.
-- Type free-form text. Arrow keys, Backspace, Delete, and editing shortcuts are
-  fully supported.
-- Press `Enter` to save the Note.
+- Type free-form multi-line text. `Enter` inserts a new line; `Ctrl-Enter`
+  (or `Ctrl-S`) saves the Note.
+- Arrow keys, Backspace, Delete, and editing shortcuts are fully supported.
 - To delete a Note, open the dialog, clear all text (`Ctrl-U`), and press
-  `Enter`.
+  `Ctrl-Enter`.
 - Bugs with Notes display a `[Note]` marker in lists and the complete note in
   the preview and details header.
 

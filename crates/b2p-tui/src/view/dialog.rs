@@ -158,7 +158,9 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         ];
         frame.render_widget(Paragraph::new(lines), inner);
     } else if let Some(note_dlg) = &model.note_dialog {
-        let popup = centered(area, 60.min(area.width), 7.min(area.height));
+        let width = 68.min(area.width.saturating_sub(2));
+        let height = 14.min(area.height.saturating_sub(2));
+        let popup = centered(area, width, height);
         frame.render_widget(Clear, popup);
 
         let block = Block::bordered()
@@ -173,24 +175,49 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             .annotations
             .get(&note_dlg.bug_id)
             .and_then(|a| a.notes.last())
-            .map(|n| n.text().to_owned())
+            .map(|n| {
+                let text = n.text();
+                if let Some((first, _)) = text.split_once('\n') {
+                    format!("{first}…")
+                } else {
+                    text.to_owned()
+                }
+            })
             .unwrap_or_else(|| "(none)".to_owned());
 
-        let mut input_line =
-            vec![Span::styled("Note: ", Style::new().fg(PRIMARY).bold())];
-        input_line.extend(note_dlg.input.spans(true));
-
-        let lines = vec![
+        let mut lines = vec![
             Line::from(vec![
                 Span::styled("Existing: ", Style::new().fg(Color::DarkGray)),
                 Span::styled(existing, Style::new().bold()),
             ]),
             Line::default(),
-            Line::from(input_line),
-            Line::default(),
-            Line::from("Type note and press Enter to save. Esc to cancel.")
-                .dim(),
         ];
+
+        // Wrap here so rendered rows and cursor navigation agree.
+        note_dlg
+            .input
+            .set_wrap_width(usize::from(inner.width).saturating_sub(4).max(1));
+        let shown = usize::from(inner.height.saturating_sub(4)).max(1);
+        let rows = note_dlg.input.lines(true);
+        let (cursor_row, _) = note_dlg.input.cursor_line_col();
+        let first = cursor_row.saturating_sub(shown - 1);
+        let start_len = lines.len();
+        for l in rows.into_iter().skip(first).take(shown) {
+            let mut spans = vec![Span::raw("  ")];
+            spans.extend(l.spans);
+            lines.push(Line::from(spans));
+        }
+        for _ in (lines.len() - start_len)..shown {
+            lines.push(Line::default());
+        }
+
+        lines.push(Line::default());
+        lines.push(
+            Line::from(
+                "Enter: new line · Ctrl+Enter / Ctrl+S: save · Esc: cancel",
+            )
+            .dim(),
+        );
         frame.render_widget(Paragraph::new(lines), inner);
     } else if let Some(grp_dlg) = &model.group_dialog {
         let popup_width = 68.min(area.width.saturating_sub(2));

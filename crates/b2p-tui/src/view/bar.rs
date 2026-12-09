@@ -128,7 +128,7 @@ fn hint(model: &Model) -> &'static str {
         return "type package · Enter toggle · Esc close";
     }
     if model.note_dialog.is_some() {
-        return "type note · Enter save · Esc cancel";
+        return "Enter newline · Ctrl-Enter / Ctrl-S save · Esc cancel";
     }
     if model.group_dialog.is_some() {
         return "Tab field · Enter save · Esc cancel";
