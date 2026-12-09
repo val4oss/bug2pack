@@ -129,17 +129,47 @@ mod tests {
 
     use super::*;
 
-    fn test_config() -> ResolvedConfig {
+    struct TestDir {
+        path: PathBuf,
+    }
+
+    impl TestDir {
+        fn new() -> Self {
+            static COUNTER: std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(0);
+            let id = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let pid = std::process::id();
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let path = std::env::temp_dir()
+                .join(format!("b2p_test_wiring_{pid}_{unique}_{id}"));
+            let _ = std::fs::create_dir_all(&path);
+            Self { path }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn test_config(dir: &TestDir) -> ResolvedConfig {
         ResolvedConfig {
             email: None,
             bz_api_key: None,
             bz_url: None,
             cache_storage: crate::config::CacheStorage::Memory,
             cache_policy: b2p_app::CachePolicy::default(),
-            cache_path: std::env::temp_dir().join("b2p_test_wiring.db"),
-            annotations_path: std::env::temp_dir()
-                .join("b2p_test_wiring_ann.db"),
-            drafts_dir: std::env::temp_dir().join("b2p_test_wiring_drafts"),
+            cache_path: dir.path().join("cache.db"),
+            annotations_path: dir.path().join("annotations.db"),
+            drafts_dir: dir.path().join("drafts"),
             search_default_role: None,
             saved_searches: Vec::new(),
             groups: Vec::new(),
@@ -151,14 +181,16 @@ mod tests {
 
     #[test]
     fn real_trackers_are_wired_when_mock_is_false() {
-        let cfg = test_config();
+        let dir = TestDir::new();
+        let cfg = test_config(&dir);
         let app = build(false, &cfg);
         assert!(app.is_ok());
     }
 
     #[test]
     fn memory_cache_storage_builds_without_disk_cache() {
-        let mut cfg = test_config();
+        let dir = TestDir::new();
+        let mut cfg = test_config(&dir);
         // Non-existent invalid path would fail if opened with SqliteCache::open
         cfg.cache_path = PathBuf::from("/proc/invalid/cannot_create/cache.db");
         let app = build(false, &cfg);
@@ -167,22 +199,18 @@ mod tests {
 
     #[test]
     fn disk_cache_storage_opens_sqlite_cache() {
-        let mut cfg = test_config();
+        let dir = TestDir::new();
+        let mut cfg = test_config(&dir);
         cfg.cache_storage = crate::config::CacheStorage::Disk;
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        cfg.cache_path =
-            std::env::temp_dir().join(format!("b2p_test_disk_{unique}.db"));
         let app = build(false, &cfg);
         assert!(app.is_ok());
-        let _ = std::fs::remove_file(&cfg.cache_path);
+        assert!(cfg.cache_path.exists());
     }
 
     #[tokio::test]
     async fn mock_mode_builds_an_app_on_fake_data() {
-        let cfg = test_config();
+        let dir = TestDir::new();
+        let cfg = test_config(&dir);
         let app = build(true, &cfg).unwrap();
         let bug = app
             .get_bug
@@ -195,7 +223,8 @@ mod tests {
     async fn memory_cache_caches_searches_in_ram() {
         use b2p_app::SearchOutcome;
 
-        let cfg = test_config();
+        let dir = TestDir::new();
+        let cfg = test_config(&dir);
         let app = build(true, &cfg).unwrap();
 
         let outcome1 = app.search.execute("curl").await.unwrap();
