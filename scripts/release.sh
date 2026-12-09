@@ -61,6 +61,8 @@ git commit -m "chore: release ${version}" || {
     echo "Error: failed to commit version bump" >&2
     exit 1
 }
+
+sed -i "s|^## \[Unreleased\]|## [Unreleased]\n\n## ${version}|" CHANGELOG.md
 git tag -a "${tag}" -m "Release ${version}" || {
     echo "Error: failed to create tag ${tag}" >&2
     exit 1
