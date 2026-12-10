@@ -275,6 +275,8 @@ pub struct GroupsState {
     pub scroll: Scroller,
     /// Whether groups are being populated.
     pub loading: bool,
+    /// Offset for table scrolling.
+    pub list_offset: Cell<usize>,
 }
 
 impl GroupsState {

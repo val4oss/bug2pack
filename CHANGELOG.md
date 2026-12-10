@@ -36,6 +36,8 @@
 
 ### Changed
 
+- Unified the bug list in the Groups view with the Results screen bug list,
+  reusing the same dynamic columns, cell styling, and selection marker.
 - Moved bug URL in Bug Details view to be a labeled field below the
   Summary and before Status with a grey label.
 - Unified box registration architecture across Bug Details and Package

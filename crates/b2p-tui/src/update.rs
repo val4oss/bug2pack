@@ -1057,6 +1057,7 @@ fn submit_recent_search(model: &mut Model) -> Vec<Command> {
 fn switch_to_groups(model: &mut Model) -> Vec<Command> {
     model.push(Screen::Groups);
     model.groups.loading = true;
+    model.groups.list_offset.set(0);
     let id = model.next_request_id();
     vec![Command::PopulateGroups {
         id,
@@ -1884,6 +1885,7 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                             (model.groups.selected_group + 1)
                                 .min(model.groups.groups.len() - 1);
                         model.groups.selected_bug = 0;
+                        model.groups.list_offset.set(0);
                     }
                 }
                 GroupsFocus::Bugs => {
@@ -1904,6 +1906,7 @@ fn on_groups_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                     model.groups.selected_group =
                         model.groups.selected_group.saturating_sub(1);
                     model.groups.selected_bug = 0;
+                    model.groups.list_offset.set(0);
                 }
                 GroupsFocus::Bugs => {
                     model.groups.selected_bug =

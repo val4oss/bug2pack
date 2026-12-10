@@ -2,14 +2,12 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Paragraph, Row, Table};
+use ratatui::widgets::Paragraph;
 
-use super::badge::status_style;
 use super::panel;
 use super::spinner;
-use super::text::one_line;
 use crate::model::{GroupsFocus, Model};
 
 /// Highlight background for the selected item in the focused panel.
@@ -116,47 +114,23 @@ fn render_group_bugs(model: &Model, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let tint = if focused {
-        SELECTED_BG
+    let show_roles = gb.hits.iter().any(|h| !h.roles.is_empty());
+    let selected = if focused || model.groups.selected_bug < gb.hits.len() {
+        Some(model.groups.selected_bug)
     } else {
-        SELECTED_BG_DIM
+        None
     };
 
-    let header = Row::new([
-        Cell::from("Bug"),
-        Cell::from("Status"),
-        Cell::from("Summary"),
-    ])
-    .style(Style::new().add_modifier(Modifier::BOLD));
-
-    let rows: Vec<Row> = gb
-        .hits
-        .iter()
-        .enumerate()
-        .map(|(i, hit)| {
-            let id_str = hit.bug.id.to_string();
-            let status_str = hit.bug.status.native();
-            let style = status_style(status_str).unwrap_or_default();
-            let summary = one_line(&hit.bug.summary);
-
-            let row = Row::new([
-                Cell::from(id_str),
-                Cell::from(format!(" {status_str} ")).style(style),
-                Cell::from(summary),
-            ]);
-            if i == model.groups.selected_bug {
-                row.style(Style::new().bg(tint).bold())
-            } else {
-                row
-            }
-        })
-        .collect();
-
-    let widths = [
-        Constraint::Length(14),
-        Constraint::Length(16),
-        Constraint::Fill(1),
-    ];
-    let table = Table::new(rows, widths).header(header);
-    frame.render_widget(table, inner);
+    super::results::render_bug_table(
+        frame,
+        inner,
+        &gb.hits,
+        super::results::BugTableOptions {
+            selected,
+            focused,
+            show_roles,
+            sort: None,
+            offset: &model.groups.list_offset,
+        },
+    );
 }
