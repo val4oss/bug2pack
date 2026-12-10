@@ -14,6 +14,7 @@ only tells you how to use them.
   them, stop and ask the user.
 - `docs/TDD.md` is the **Technical Design Document**, not "test-driven
   development".
+- Add in [CHANGELOG.md](CHANGELOG.md) changes entries.
 
 ## Sources of truth
 
