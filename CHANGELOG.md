@@ -6,6 +6,8 @@
 
 ### Added
 
+- Background prefetching and summary display for all linked bugs in the
+  Package Overview box, with inline loading and unavailable indicators.
 - Mouse text selection, copy-paste, and mouse wheel scrolling support
   across all package details boxes (Package Overview and Codestream
   project boxes).

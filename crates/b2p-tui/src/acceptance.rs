@@ -1983,3 +1983,61 @@ async fn tab_and_backtab_navigate_boxes_in_packages_view() {
     drive(&mut model, [press(KeyCode::BackTab)]).await;
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
 }
+
+#[tokio::test]
+async fn package_overview_fetches_and_renders_summaries_of_all_linked_bugs() {
+    let cs = b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    let settings = Settings {
+        codestreams: vec![cs],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    let pkg: b2p_app::domain::Package = "curl".parse().unwrap();
+    let bug1: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let bug2: b2p_app::domain::BugId = "bsc#1000002".parse().unwrap();
+
+    // Link both bugs to curl
+    let link1 = b2p_app::domain::PackageLink::new(
+        bug1.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    let link2 = b2p_app::domain::PackageLink::new(
+        bug2.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug1.clone())
+        .or_default()
+        .package_links
+        .push(link1);
+    model
+        .annotations
+        .entry(bug2.clone())
+        .or_default()
+        .package_links
+        .push(link2);
+
+    // Open bug1 into Bug Details
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // Switch to Tab 4 (Packages view)
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+
+    // Verify bug2 was fetched and both bug summaries appear in Overview
+    let shown = screen(&model, 120, 50);
+    assert!(shown.contains("Linked Bugs in bug2pack:"));
+    assert!(shown.contains("• bsc#1000001:"));
+    assert!(shown.contains("• bsc#1000002:"));
+    assert!(model.bugs.contains_key(&bug2));
+    let bug2_summary = &model.bugs[&bug2].summary;
+    assert!(shown.contains(bug2_summary));
+}

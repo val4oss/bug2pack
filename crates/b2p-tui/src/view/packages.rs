@@ -391,6 +391,16 @@ pub(crate) fn render_overview_box(
             ];
             if let Some(s) = summary {
                 bug_spans.push(Span::raw(format!(": {s}")));
+            } else if model.failed.contains_key(&bug_id) {
+                bug_spans.push(Span::styled(
+                    " (unavailable)",
+                    Style::new().fg(Color::DarkGray),
+                ));
+            } else {
+                bug_spans.push(Span::styled(
+                    format!(": {} loading…", super::spinner(model)),
+                    Style::new().fg(Color::Yellow),
+                ));
             }
             content.push(Line::from(bug_spans));
         }

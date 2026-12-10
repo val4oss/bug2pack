@@ -1084,12 +1084,49 @@ fn switch_to_packages_with(
     request_package_info(model, false)
 }
 
+pub(crate) fn prefetch_linked_bug_summaries(
+    model: &mut Model,
+    pkg: &b2p_app::domain::Package,
+    fresh: bool,
+) -> Vec<Command> {
+    let mut commands = Vec::new();
+    let mut bug_ids = Vec::new();
+    for (bug_id, ann) in &model.annotations {
+        if ann.package_links.iter().any(|l| &l.package == pkg) {
+            bug_ids.push(bug_id.clone());
+        }
+    }
+    for bug_id in bug_ids {
+        if fresh {
+            model.bugs.remove(&bug_id);
+            model.failed.remove(&bug_id);
+        }
+        let known = model.bugs.contains_key(&bug_id)
+            || model.failed.contains_key(&bug_id)
+            || model
+                .bug_requests
+                .values()
+                .any(|pending| *pending == bug_id);
+        if !known {
+            let id = model.next_request_id();
+            model.bug_requests.insert(id, bug_id.clone());
+            if fresh {
+                commands.push(Command::open_bug_fresh(id, bug_id));
+            } else {
+                commands.push(Command::open_bug(id, bug_id));
+            }
+        }
+    }
+    commands
+}
+
 pub(crate) fn request_versions_for_package(
     model: &mut Model,
     pkg: &b2p_app::domain::Package,
     fresh: bool,
 ) -> Vec<Command> {
     let mut commands = Vec::new();
+    commands.extend(prefetch_linked_bug_summaries(model, pkg, fresh));
     for cs in model.codestreams.clone() {
         let key = (pkg.clone(), cs.clone());
         if !fresh
@@ -1130,6 +1167,7 @@ pub(crate) fn request_info_for_package(
     fresh: bool,
 ) -> Vec<Command> {
     let mut commands = Vec::new();
+    commands.extend(prefetch_linked_bug_summaries(model, pkg, fresh));
     for cs in model.codestreams.clone() {
         let key = (pkg.clone(), cs.clone());
         if !fresh
@@ -2302,22 +2340,41 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
             Vec::new()
         }
         Event::AllAnnotationsLoaded { result, .. } => {
+            let mut cmds = Vec::new();
             if let Ok(all) = result {
                 model.annotations = all;
                 if let Some(results) = &mut model.results {
                     results.set_annotations(model.annotations.clone());
                 }
+                if let Some(details) = &model.details {
+                    let bug_id = details.bug_id.clone();
+                    cmds.extend(prefetch_package_info_for_bug(model, &bug_id));
+                } else if model.screen() == Screen::Packages
+                    && let Some(pkg) = model.packages.active_package.clone()
+                {
+                    cmds.extend(prefetch_linked_bug_summaries(
+                        model, &pkg, false,
+                    ));
+                }
             }
-            Vec::new()
+            cmds
         }
         Event::AnnotationsLoaded { bug_id, result, .. } => {
+            let mut cmds = Vec::new();
             if let Ok(ann) = result {
-                model.annotations.insert(bug_id, ann);
+                model.annotations.insert(bug_id, ann.clone());
                 if let Some(results) = &mut model.results {
                     results.set_annotations(model.annotations.clone());
                 }
+                for link in &ann.package_links {
+                    cmds.extend(prefetch_linked_bug_summaries(
+                        model,
+                        &link.package,
+                        false,
+                    ));
+                }
             }
-            Vec::new()
+            cmds
         }
         Event::TagAdded { result, .. } => {
             match result {
