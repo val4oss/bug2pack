@@ -38,9 +38,8 @@ pub fn parse_date(s: &str) -> Option<Date> {
 /// Determine whether a Bugzilla status denotes an open or closed Bug.
 pub fn derive_openness(status: &str, is_open: Option<bool>) -> Openness {
     match status.to_ascii_uppercase().as_str() {
-        "NEW" | "CONFIRMED" | "IN_PROGRESS" | "REOPENED" | "NEEDINFO" => {
-            Openness::Open
-        }
+        "NEW" | "CONFIRMED" | "IN_PROGRESS" | "REOPENED" | "NEEDINFO"
+        | "UNCONFIRMED" | "ASSIGNED" => Openness::Open,
         "RESOLVED" | "VERIFIED" | "CLOSED" => Openness::Closed,
         _ => {
             if is_open.unwrap_or(true) {
@@ -305,5 +304,17 @@ mod tests {
         assert_eq!(entries[0].field, "status");
         assert_eq!(entries[0].old, "NEW");
         assert_eq!(entries[0].new, "IN_PROGRESS");
+    }
+
+    #[test]
+    fn derives_openness_for_standard_and_legacy_statuses() {
+        assert_eq!(derive_openness("NEW", None), Openness::Open);
+        assert_eq!(derive_openness("CONFIRMED", None), Openness::Open);
+        assert_eq!(derive_openness("IN_PROGRESS", None), Openness::Open);
+        assert_eq!(derive_openness("ASSIGNED", None), Openness::Open);
+        assert_eq!(derive_openness("UNCONFIRMED", None), Openness::Open);
+        assert_eq!(derive_openness("RESOLVED", None), Openness::Closed);
+        assert_eq!(derive_openness("VERIFIED", None), Openness::Closed);
+        assert_eq!(derive_openness("CLOSED", None), Openness::Closed);
     }
 }

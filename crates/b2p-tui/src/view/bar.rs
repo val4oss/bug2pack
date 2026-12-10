@@ -86,7 +86,9 @@ fn right_line(model: &Model) -> Line<'static> {
         spans.push(Span::raw(" "));
     }
     // A search shows its own message on the left.
-    if !model.bug_requests.is_empty() && model.search.pending.is_none() {
+    if (!model.bug_requests.is_empty() || model.groups.loading)
+        && model.search.pending.is_none()
+    {
         spans.push(Span::styled(
             format!("{} loading", spinner(model)),
             Style::new().fg(Color::Yellow),

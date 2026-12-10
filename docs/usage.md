@@ -81,6 +81,12 @@ package_ttl = 3600     # 1 hour
 name = "Core Security"
 query = "curl openssh openssl"
 
+[[saved_search]]
+name = "Team Needinfo"
+query = "teammate@example.com"
+role = "needinfo"
+status = "open"
+
 # Dynamic Groups
 [[group]]
 name = "Open CVEs"
@@ -196,6 +202,10 @@ Below the search input are two selection panels:
     - *Reported by me*
     - *CC'd*
   - Custom searches declared via `[[saved_search]]` in `config.toml`.
+    A saved search requires `name` and `query` (a Bug ID, email, or
+    keywords). For email queries, `role` (`"assignee"`, `"reporter"`,
+    `"cc"`, `"needinfo"`, or `"all"`) and `status` (`"open"`, `"closed"`,
+    or `"all"`) can also be configured.
 - **Recent Searches**:
   - Session history of executed queries.
 

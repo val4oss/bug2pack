@@ -6,6 +6,9 @@
 
 ### Added
 
+- Configuration of `role` (`assignee`, `reporter`, `cc`, `needinfo`) and
+  `status` (`open`, `closed`) filters on `[[saved_search]]` entries in
+  `config.toml`.
 - Background prefetching and summary display for all linked bugs in the
   Package Overview box, with inline loading and unavailable indicators.
 - Mouse text selection, copy-paste, and mouse wheel scrolling support
@@ -44,6 +47,13 @@
   to Recent Searches.
 - Updated Note dialog popup size with scrolling and row wrapping for
   multi-line content.
+
+### Fixed
+
+- Support for empty collection comparisons (`= ""` and `!= ""`) on set
+  fields (`cve`, `tag`, `package`, `needinfo`) in Group rules.
+- Case-insensitive matching for `from` source saved search names in
+  Group configurations.
 
 ## 0.4.0
 

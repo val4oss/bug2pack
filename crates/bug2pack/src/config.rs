@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use b2p_app::domain::{Group, Role, Rule, SavedSearch, SearchQuery, Tracker};
+use b2p_app::domain::{
+    Group, Role, Rule, SavedSearch, SearchQuery, StatusFilter, Tracker,
+};
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +62,13 @@ pub struct SavedSearchConfig {
     pub name: String,
     /// The query string.
     pub query: String,
+    /// Optional role filter (for email queries): "assignee", "reporter",
+    /// "cc", "needinfo".
+    #[serde(default)]
+    pub role: Option<String>,
+    /// Optional status filter: "all", "open", "closed".
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 /// A Group entry in `config.toml`.
@@ -348,15 +357,100 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         .as_deref()
         .and_then(parse_role);
 
-    for s in config.saved_search {
-        if let Some(query) = SearchQuery::classify(&s.query, Tracker::Bugzilla)
-        {
-            saved_searches.push(SavedSearch::new(s.name, query));
-        }
-    }
-
     let mut groups = Vec::new();
     let mut group_errors = Vec::new();
+
+    for s in config.saved_search {
+        let name = s.name.trim();
+        if name.is_empty() {
+            let msg = "Saved search: name cannot be empty".to_string();
+            tracing::warn!("{msg}");
+            group_errors.push(msg);
+            continue;
+        }
+
+        let classified = SearchQuery::classify(&s.query, Tracker::Bugzilla);
+        let Some(classified) = classified else {
+            let msg = format!("Saved search \"{name}\": query cannot be empty");
+            tracing::warn!("{msg}");
+            group_errors.push(msg);
+            continue;
+        };
+
+        let role = if let Some(ref r) = s.role {
+            let r_trimmed = r.trim();
+            let parsed = parse_role(r_trimmed);
+            if parsed.is_none() && !r_trimmed.eq_ignore_ascii_case("all") {
+                let msg = format!(
+                    "Saved search \"{name}\": unknown role \"{r}\" \
+                     (expected assignee, reporter, cc, needinfo, all)"
+                );
+                tracing::warn!("{msg}");
+                group_errors.push(msg);
+            }
+            parsed
+        } else {
+            None
+        };
+
+        let status = if let Some(ref st) = s.status {
+            let st_trimmed = st.trim();
+            let parsed = parse_status(st_trimmed);
+            if parsed.is_none() {
+                let msg = format!(
+                    "Saved search \"{name}\": unknown status \"{st}\" \
+                     (expected all, open, closed)"
+                );
+                tracing::warn!("{msg}");
+                group_errors.push(msg);
+            }
+            parsed
+        } else {
+            None
+        };
+
+        if role.is_some() && !matches!(classified, SearchQuery::Email(_)) {
+            let msg = format!(
+                "Saved search \"{name}\": role filter is only supported \
+                 for email queries"
+            );
+            tracing::warn!("{msg}");
+            group_errors.push(msg);
+        }
+
+        let query = match (classified, role) {
+            (SearchQuery::Email(email), Some(role)) => SearchQuery::Role {
+                role,
+                email,
+                status: status.filter(|st| *st != StatusFilter::All),
+            },
+            (SearchQuery::Email(email), None) => {
+                if status.is_some_and(|st| st != StatusFilter::All) {
+                    let msg = format!(
+                        "Saved search \"{name}\": status filter for email \
+                         queries requires role to be set"
+                    );
+                    tracing::warn!("{msg}");
+                    group_errors.push(msg);
+                }
+                SearchQuery::Email(email)
+            }
+            (classified, _) => {
+                if status.is_some_and(|st| st != StatusFilter::All) {
+                    let msg = format!(
+                        "Saved search \"{name}\": status filter requires \
+                         an email query with role"
+                    );
+                    tracing::warn!("{msg}");
+                    group_errors.push(msg);
+                }
+                classified
+            }
+        };
+
+        saved_searches.push(SavedSearch::new(s.name, query));
+    }
+
     for g in config.group {
         match g.rule.parse::<Rule>() {
             Ok(rule) => {
@@ -409,6 +503,16 @@ fn parse_role(s: &str) -> Option<Role> {
         "reporter" => Some(Role::Reporter),
         "cc" => Some(Role::Cc),
         "needinfo" => Some(Role::Needinfo),
+        _ => None,
+    }
+}
+
+/// Parse a configured status filter string.
+fn parse_status(s: &str) -> Option<StatusFilter> {
+    match s.trim().to_lowercase().as_str() {
+        "open" => Some(StatusFilter::Open),
+        "closed" => Some(StatusFilter::Closed),
+        "all" => Some(StatusFilter::All),
         _ => None,
     }
 }
@@ -636,6 +740,116 @@ mod tests {
         assert_eq!(cfg.group_errors.len(), 1);
         assert!(cfg.group_errors[0].contains("Group \"Broken\""));
         assert!(cfg.group_errors[0].contains("column"));
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn parses_saved_search_with_role_and_status() {
+        let toml_str = r#"
+            [[saved_search]]
+            name = "Alice Open Assignee"
+            query = "alice@example.com"
+            role = "assignee"
+            status = "open"
+
+            [[saved_search]]
+            name = "Alice Closed Needinfo"
+            query = "alice@example.com"
+            role = "needinfo"
+            status = "closed"
+
+            [[saved_search]]
+            name = "Alice All Status Reporter"
+            query = "alice@example.com"
+            role = "reporter"
+            status = "all"
+
+            [[saved_search]]
+            name = "Alice CC Default Status"
+            query = "alice@example.com"
+            role = "cc"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_saved_role_status.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.saved_searches.len(), 4);
+
+        assert_eq!(cfg.saved_searches[0].name, "Alice Open Assignee");
+        assert_eq!(
+            cfg.saved_searches[0].query,
+            SearchQuery::Role {
+                role: Role::Assignee,
+                email: "alice@example.com".into(),
+                status: Some(StatusFilter::Open),
+            }
+        );
+
+        assert_eq!(cfg.saved_searches[1].name, "Alice Closed Needinfo");
+        assert_eq!(
+            cfg.saved_searches[1].query,
+            SearchQuery::Role {
+                role: Role::Needinfo,
+                email: "alice@example.com".into(),
+                status: Some(StatusFilter::Closed),
+            }
+        );
+
+        assert_eq!(cfg.saved_searches[2].name, "Alice All Status Reporter");
+        assert_eq!(
+            cfg.saved_searches[2].query,
+            SearchQuery::Role {
+                role: Role::Reporter,
+                email: "alice@example.com".into(),
+                status: None,
+            }
+        );
+
+        assert_eq!(cfg.saved_searches[3].name, "Alice CC Default Status");
+        assert_eq!(
+            cfg.saved_searches[3].query,
+            SearchQuery::Role {
+                role: Role::Cc,
+                email: "alice@example.com".into(),
+                status: None,
+            }
+        );
+        let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn validates_saved_search_errors() {
+        let toml_str = r#"
+            [[saved_search]]
+            name = "Invalid Role"
+            query = "alice@example.com"
+            role = "invalid"
+
+            [[saved_search]]
+            name = "Invalid Status"
+            query = "alice@example.com"
+            role = "assignee"
+            status = "pending"
+
+            [[saved_search]]
+            name = "Role On Keywords"
+            query = "curl"
+            role = "assignee"
+
+            [[saved_search]]
+            name = "Status On Email Without Role"
+            query = "alice@example.com"
+            status = "open"
+        "#;
+        let tmp = std::env::temp_dir().join("b2p_test_saved_errors.toml");
+        std::fs::write(&tmp, toml_str).unwrap();
+
+        let cfg = load_from(Some(&tmp)).unwrap();
+        assert_eq!(cfg.group_errors.len(), 4);
+        assert!(cfg.group_errors[0].contains("unknown role"));
+        assert!(cfg.group_errors[1].contains("unknown status"));
+        assert!(cfg.group_errors[2].contains("only supported for email"));
+        assert!(cfg.group_errors[3].contains("requires role to be set"));
         let _ = std::fs::remove_file(tmp);
     }
 }

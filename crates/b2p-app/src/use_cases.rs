@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use b2p_domain::{Bug, BugId, SearchQuery, Tracker};
+use b2p_domain::{Bug, BugId, SearchQuery, StatusFilter, Tracker};
 
 use crate::{
     AnnotationStore, AppError, SearchHit, TrackerQuery, TrackerRegistry,
@@ -205,11 +205,27 @@ impl SearchBugs {
                     SearchOutcome::Hits(mut found) => {
                         let before = found.hits.len();
                         found.hits.retain(|hit| hit.roles.contains(role));
+                        if let Some(s) = status {
+                            match s {
+                                StatusFilter::All => {}
+                                StatusFilter::Open => {
+                                    found
+                                        .hits
+                                        .retain(|h| h.bug.status.is_open());
+                                }
+                                StatusFilter::Closed => {
+                                    found
+                                        .hits
+                                        .retain(|h| !h.bug.status.is_open());
+                                }
+                            }
+                        }
                         tracing::debug!(
                             role = ?role,
+                            status = ?status,
                             before = before,
                             after = found.hits.len(),
-                            "SearchBugs: role filter applied"
+                            "SearchBugs: role and status filter applied"
                         );
                         Ok(SearchOutcome::Hits(found))
                     }

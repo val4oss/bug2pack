@@ -568,7 +568,12 @@ fn on_results_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             let hit_id = results.selected_hit().map(|h| h.bug.id.clone());
             let id = model.next_request_id();
             model.search.pending = Some(id);
-            model.search.pending_status = model.search.status_filter;
+            model.search.pending_status = match &model.search.last_query {
+                Some(SearchQuery::Role {
+                    status: Some(s), ..
+                }) => *s,
+                _ => model.search.status_filter,
+            };
             if let Some(hit_id) = hit_id {
                 model.bugs.remove(&hit_id);
                 model.failed.remove(&hit_id);
@@ -1021,7 +1026,12 @@ fn submit_saved_search(model: &mut Model) -> Vec<Command> {
     model.search.last_query = Some(saved.query.clone());
     let id = model.next_request_id();
     model.search.pending = Some(id);
-    model.search.pending_status = StatusFilter::All;
+    model.search.pending_status = match &saved.query {
+        SearchQuery::Role {
+            status: Some(s), ..
+        } => *s,
+        _ => StatusFilter::All,
+    };
     model.search.pending_record = None;
     vec![Command::search_query(id, saved.query)]
 }

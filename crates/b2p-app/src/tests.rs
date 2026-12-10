@@ -581,6 +581,53 @@ async fn role_query_filters_hits_to_requested_role() {
 }
 
 #[tokio::test]
+async fn role_query_filters_hits_to_requested_role_and_status() {
+    let mut stub = Stub::new("bugzilla");
+    let mut open_hit = hit(1, &[Role::Assignee]);
+    open_hit.bug.status = Status::new("NEW", Openness::Open);
+    let mut closed_hit = hit(2, &[Role::Assignee]);
+    closed_hit.bug.status = Status::new("RESOLVED", Openness::Closed);
+    stub.hits = vec![open_hit, closed_hit];
+
+    let registry = bugzilla(stub);
+    let uc = SearchBugs::new(registry, Tracker::Bugzilla);
+
+    let open_outcome = uc
+        .execute_query(&b2p_domain::SearchQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+            status: Some(b2p_domain::StatusFilter::Open),
+        })
+        .await
+        .expect("search succeeds");
+
+    match open_outcome {
+        SearchOutcome::Hits(found) => {
+            assert_eq!(found.hits.len(), 1);
+            assert_eq!(found.hits[0].bug.id, BugId::Bugzilla(1));
+        }
+        _ => panic!("expected hits"),
+    }
+
+    let closed_outcome = uc
+        .execute_query(&b2p_domain::SearchQuery::Role {
+            role: Role::Assignee,
+            email: "alice@example.com".into(),
+            status: Some(b2p_domain::StatusFilter::Closed),
+        })
+        .await
+        .expect("search succeeds");
+
+    match closed_outcome {
+        SearchOutcome::Hits(found) => {
+            assert_eq!(found.hits.len(), 1);
+            assert_eq!(found.hits[0].bug.id, BugId::Bugzilla(2));
+        }
+        _ => panic!("expected hits"),
+    }
+}
+
+#[tokio::test]
 async fn handle_answers_load_recent_searches() {
     let stub = Stub::new("bugzilla");
     let annotations = Arc::new(StubAnnotations::default());

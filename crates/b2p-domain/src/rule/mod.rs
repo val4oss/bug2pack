@@ -217,6 +217,8 @@ pub enum Rule {
         /// The pattern it must match.
         pattern: Pattern,
     },
+    /// `field = ""` (empty collection)
+    SetEmpty(SetField),
 }
 
 /// Everything a Rule can look at: a Bug and the Annotations on it.
@@ -285,6 +287,12 @@ impl Rule {
                     .iter()
                     .any(|n| pattern.regex.is_match(&n.requestee)),
             },
+            Self::SetEmpty(field) => match field {
+                SetField::Tag => candidate.tags.is_empty(),
+                SetField::Package => candidate.packages.is_empty(),
+                SetField::Cve => bug.cves.is_empty(),
+                SetField::Needinfo => bug.needinfo.is_empty(),
+            },
         }
     }
 }
@@ -345,6 +353,7 @@ impl std::fmt::Display for Rule {
             Self::SetMatches { field, pattern } => {
                 write!(f, "{field} ~= {:?}", pattern.source())
             }
+            Self::SetEmpty(field) => write!(f, "{field} = \"\""),
         }
     }
 }

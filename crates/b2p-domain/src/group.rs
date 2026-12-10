@@ -28,9 +28,9 @@ impl Group {
     /// May Bugs found by the Saved Search `name` feed this Group?
     #[must_use]
     pub fn accepts_source(&self, name: &str) -> bool {
-        self.from
-            .as_ref()
-            .is_none_or(|from| from.iter().any(|f| f == name))
+        self.from.as_ref().is_none_or(|from| {
+            from.iter().any(|f| f.eq_ignore_ascii_case(name))
+        })
     }
 }
 
@@ -71,6 +71,7 @@ mod tests {
         assert!(group(None).accepts_source("anything"));
         let g = group(Some(vec!["Assigned to me"]));
         assert!(g.accepts_source("Assigned to me"));
+        assert!(g.accepts_source("assigned to me"));
         assert!(!g.accepts_source("CC'd"));
     }
 }

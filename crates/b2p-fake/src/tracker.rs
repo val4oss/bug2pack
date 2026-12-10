@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use b2p_domain::{
     Bug, BugId, BugUpdate, Comment, NeedinfoRequest, Openness, Role, Status,
+    StatusFilter,
 };
 use jiff::Timestamp;
 
@@ -154,9 +155,14 @@ impl BugTracker for FakeBugTracker {
             TrackerQuery::Role {
                 role,
                 email,
-                status: _,
+                status,
             } => crate::lock(&self.bugs)
                 .iter()
+                .filter(|bug| match status {
+                    Some(StatusFilter::Open) => bug.status.is_open(),
+                    Some(StatusFilter::Closed) => !bug.status.is_open(),
+                    _ => true,
+                })
                 .filter_map(|bug| {
                     let roles = roles_of(bug, email.trim());
                     roles.contains(role).then(|| SearchHit {

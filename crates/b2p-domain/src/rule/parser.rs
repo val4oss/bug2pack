@@ -239,14 +239,24 @@ impl Parser {
             Kind::Eq => {
                 self.next();
                 let (value, column) = self.string()?;
-                let value = self.normalise_set_value(field, &value, column)?;
-                Ok(Rule::Has { field, value })
+                if value.trim().is_empty() {
+                    Ok(Rule::SetEmpty(field))
+                } else {
+                    let value =
+                        self.normalise_set_value(field, &value, column)?;
+                    Ok(Rule::Has { field, value })
+                }
             }
             Kind::Ne => {
                 self.next();
                 let (value, column) = self.string()?;
-                let value = self.normalise_set_value(field, &value, column)?;
-                Ok(Rule::Not(Box::new(Rule::Has { field, value })))
+                if value.trim().is_empty() {
+                    Ok(Rule::Not(Box::new(Rule::SetEmpty(field))))
+                } else {
+                    let value =
+                        self.normalise_set_value(field, &value, column)?;
+                    Ok(Rule::Not(Box::new(Rule::Has { field, value })))
+                }
             }
             Kind::Tilde => {
                 self.next();

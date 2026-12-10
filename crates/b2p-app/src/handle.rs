@@ -997,32 +997,86 @@ impl App {
         let mut candidates: HashMap<BugId, (Bug, Vec<Role>, HashSet<String>)> =
             HashMap::new();
 
+        tracing::debug!(
+            groups_count = groups.len(),
+            saved_count = saved_searches.len(),
+            "AppHandle: populate_groups starting"
+        );
+
+        let needed_sources: Option<HashSet<String>> =
+            if groups.iter().any(|g| g.from.is_none()) {
+                None
+            } else {
+                let mut needed = HashSet::new();
+                for g in groups {
+                    if let Some(from) = &g.from {
+                        for s in from {
+                            needed.insert(s.to_lowercase());
+                        }
+                    }
+                }
+                Some(needed)
+            };
+
         for saved in saved_searches {
+            if let Some(needed) = &needed_sources
+                && !needed.contains(&saved.name.to_lowercase())
+            {
+                tracing::debug!(
+                    saved_name = %saved.name,
+                    "AppHandle: skipping saved search not referenced by any \
+                     group"
+                );
+                continue;
+            }
+            tracing::debug!(
+                saved_name = %saved.name,
+                query = ?saved.query,
+                "AppHandle: running saved search for groups"
+            );
             let outcome = if bypass_cache {
                 self.search.execute_query_fresh(&saved.query).await
             } else {
                 self.search.execute_query(&saved.query).await
             };
-            if let Ok(outcome) = outcome {
-                let hits = match outcome {
-                    SearchOutcome::Hits(h) => h.hits,
-                    SearchOutcome::Bug(b) => vec![SearchHit {
-                        bug: *b,
-                        roles: Vec::new(),
-                    }],
-                };
-                for hit in hits {
-                    let entry = candidates
-                        .entry(hit.bug.id.clone())
-                        .or_insert_with(|| {
-                            (hit.bug.clone(), hit.roles.clone(), HashSet::new())
-                        });
-                    entry.2.insert(saved.name.clone());
-                    for role in hit.roles {
-                        if !entry.1.contains(&role) {
-                            entry.1.push(role);
+            match outcome {
+                Ok(outcome) => {
+                    let hits = match outcome {
+                        SearchOutcome::Hits(h) => h.hits,
+                        SearchOutcome::Bug(b) => vec![SearchHit {
+                            bug: *b,
+                            roles: Vec::new(),
+                        }],
+                    };
+                    tracing::debug!(
+                        saved_name = %saved.name,
+                        hits_count = hits.len(),
+                        "AppHandle: saved search returned hits"
+                    );
+                    for hit in hits {
+                        let entry = candidates
+                            .entry(hit.bug.id.clone())
+                            .or_insert_with(|| {
+                                (
+                                    hit.bug.clone(),
+                                    hit.roles.clone(),
+                                    HashSet::new(),
+                                )
+                            });
+                        entry.2.insert(saved.name.clone());
+                        for role in hit.roles {
+                            if !entry.1.contains(&role) {
+                                entry.1.push(role);
+                            }
                         }
                     }
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        saved_name = %saved.name,
+                        error = %err,
+                        "AppHandle: saved search failed during group population"
+                    );
                 }
             }
         }
@@ -1071,14 +1125,21 @@ impl App {
             };
 
             for (i, group) in groups.iter().enumerate() {
-                let source_allowed = match &group.from {
-                    Some(from_list) => {
-                        !ann.is_empty()
-                            || sources.iter().any(|s| from_list.contains(s))
-                    }
-                    None => true,
-                };
-                if source_allowed && group.matches(&cand) {
+                let source_allowed = !ann.is_empty()
+                    || sources.iter().any(|s| group.accepts_source(s));
+                let matches = group.matches(&cand);
+                tracing::debug!(
+                    group = %group.name,
+                    bug_id = %id,
+                    source_allowed = source_allowed,
+                    matches = matches,
+                    open = bug.status.is_open(),
+                    status = bug.status.native(),
+                    cves = ?bug.cves,
+                    sources = ?sources,
+                    "AppHandle: candidate evaluated for group"
+                );
+                if source_allowed && matches {
                     group_hits[i].push(SearchHit {
                         bug: bug.clone(),
                         roles: roles.clone(),
@@ -1089,6 +1150,11 @@ impl App {
 
         let mut result = Vec::new();
         for (i, group) in groups.iter().enumerate() {
+            tracing::info!(
+                group = %group.name,
+                hits_count = group_hits[i].len(),
+                "AppHandle: group populated"
+            );
             result.push(GroupBugs {
                 group: group.clone(),
                 hits: group_hits[i].clone(),

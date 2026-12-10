@@ -216,3 +216,23 @@ fn unquoted_values_parse() {
     assert!(eval("tags = urgent", &b));
     assert!(eval("packages = curl", &b));
 }
+
+#[test]
+fn set_field_empty_and_not_empty() {
+    let mut b = bug();
+    assert!(eval(r#"cve != "" & open"#, &b));
+    assert!(eval(r#"cve != """#, &b));
+    assert!(!eval(r#"cve = """#, &b));
+
+    b.cves.clear();
+    assert!(!eval(r#"cve != """#, &b));
+    assert!(eval(r#"cve = """#, &b));
+    assert!(!eval(r#"cve != "" & open"#, &b));
+
+    assert!(eval(r#"tags != """#, &b));
+    assert!(!eval(r#"tags = """#, &b));
+    assert!(eval(r#"packages != """#, &b));
+    assert!(!eval(r#"packages = """#, &b));
+    assert!(eval(r#"needinfo != """#, &b));
+    assert!(!eval(r#"needinfo = """#, &b));
+}

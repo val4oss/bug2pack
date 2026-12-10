@@ -173,6 +173,46 @@ async fn saved_searches_run_and_filter_roles() {
 }
 
 #[tokio::test]
+async fn saved_searches_filter_by_role_and_status() {
+    let settings = Settings {
+        mock: true,
+        anonymous: false,
+        saved_searches: vec![SavedSearch::new(
+            "Open Assignee",
+            SearchQuery::Role {
+                role: Role::Assignee,
+                email: "alice@example.com".into(),
+                status: Some(StatusFilter::Open),
+            },
+        )],
+        search_default_role: None,
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.search.focus, SearchFocus::Saved);
+
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Results);
+    let results = model.results.as_ref().expect("results");
+    assert!(!results.rows().collect::<Vec<_>>().is_empty());
+    assert!(
+        results.rows().all(
+            |h| h.roles.contains(&Role::Assignee) && h.bug.status.is_open()
+        )
+    );
+
+    // Refresh should preserve the status filter
+    drive(&mut model, [press(KeyCode::Char('r'))]).await;
+    let results = model.results.as_ref().expect("results after refresh");
+    assert!(
+        results.rows().all(
+            |h| h.roles.contains(&Role::Assignee) && h.bug.status.is_open()
+        )
+    );
+}
+
+#[tokio::test]
 async fn recent_searches_run_from_panel() {
     let mut model = Model::new();
     drive(&mut model, typing("curl").into_iter().chain([enter()])).await;

@@ -3,11 +3,12 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 use super::badge::status_style;
 use super::panel;
+use super::spinner;
 use super::text::one_line;
 use crate::model::{GroupsFocus, Model};
 
@@ -56,10 +57,17 @@ fn render_groups_list(model: &Model, frame: &mut Frame, area: Rect) {
 
     let mut lines = Vec::new();
     for (i, gb) in model.groups.groups.iter().enumerate() {
-        let count = gb.hits.len();
         let name = &gb.group.name;
-        let text = format!("  {name} ({count})");
-        let mut line = Line::from(text);
+        let mut line = if model.groups.loading && gb.hits.is_empty() {
+            Line::from(vec![
+                Span::raw(format!("  {name} (")),
+                Span::styled(spinner(model), Style::new().fg(Color::Yellow)),
+                Span::raw(" …)"),
+            ])
+        } else {
+            let count = gb.hits.len();
+            Line::from(format!("  {name} ({count})"))
+        };
         if i == model.groups.selected_group {
             line = line.bg(tint).bold();
         }
@@ -89,6 +97,18 @@ fn render_group_bugs(model: &Model, frame: &mut Frame, area: Rect) {
         frame.render_widget(Paragraph::new(msg), inner);
         return;
     };
+
+    if model.groups.loading && gb.hits.is_empty() {
+        let msg = Line::from(vec![
+            Span::styled(
+                format!("{} ", spinner(model)),
+                Style::new().fg(Color::Yellow),
+            ),
+            Span::styled("Loading…", Style::new().fg(Color::Yellow)),
+        ]);
+        frame.render_widget(Paragraph::new(msg), inner);
+        return;
+    }
 
     if gb.hits.is_empty() {
         let msg = Line::from("No Bugs in this Group").dim();
