@@ -33,6 +33,8 @@
 
 ### Changed
 
+- Moved bug URL in Bug Details view to be a labeled field below the
+  Summary and before Status with a grey label.
 - Unified box registration architecture across Bug Details and Package
   Details, removing redundant outer panel borders and standardizing
   selection behavior.

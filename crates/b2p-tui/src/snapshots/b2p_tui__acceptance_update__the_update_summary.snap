@@ -5,9 +5,9 @@ expression: screen(&model)
 ---
 " 1 Search  │ 2 Bugs  │ 3 Groups  │ 4 Packages                                        1-4 switch tab "
 "╭ Bug bsc#1000001 ─────────────────────────────────────────────────────────────────────────────────╮"
-"│https://bu╭ Update bsc#1000001 ────────────────────────────────────────────────────────╮          │"
-"│curl: cras│curl: crash on HTTP/2 upgrade with an empty Host header                     │          │"
-"│          │                                                                            │          │"
+"│curl: cras╭ Update bsc#1000001 ────────────────────────────────────────────────────────╮          │"
+"│          │curl: crash on HTTP/2 upgrade with an empty Host header                     │          │"
+"│URL       │                                                                            │          │"
 "│Status    │This will be written to the Bug Tracker:                                    │          │"
 "│Priority  │  • priority: P3 - Medium → P1 - Urgent                                     │          │"
 "│Severity  │                                                                            │          │"

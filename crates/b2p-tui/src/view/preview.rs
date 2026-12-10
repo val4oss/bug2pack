@@ -190,6 +190,10 @@ pub(super) fn fields(
     };
     let mut rows: Vec<(&str, Value)> = Vec::new();
 
+    if detailed {
+        rows.push(("URL", plain(bug.id.url())));
+    }
+
     let openness = match bug.status.openness() {
         Openness::Open => "open",
         Openness::Closed => "closed",

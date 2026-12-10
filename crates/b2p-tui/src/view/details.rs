@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, wrap};
-use super::{BoxFrame, PRIMARY, boxed_section, note_header_line};
+use super::{BoxFrame, boxed_section, note_header_line};
 use crate::model::{DetailsFocus, Model, Zone};
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
@@ -53,7 +53,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         );
         details_content.push(Line::default());
     }
-    details_content.push(Line::from(id.url()).fg(PRIMARY).bold());
     for row in wrap(&one_line(&bug.summary), inner_width) {
         details_content.push(Line::from(row).bold());
     }
@@ -268,7 +267,7 @@ mod tests {
     use super::*;
     use crate::testing::{answer_all, press, render, searched};
     use crate::update::{Msg, update};
-    use crate::view::view;
+    use crate::view::{PRIMARY, view};
 
     fn screen(model: &Model, w: u16, h: u16) -> String {
         render(w, h, |f| view(model, f))
