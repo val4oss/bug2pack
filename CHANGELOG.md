@@ -6,6 +6,13 @@
 
 ### Added
 
+- Mouse text selection, copy-paste, and mouse wheel scrolling support
+  across all package details boxes (Package Overview and Codestream
+  project boxes).
+- Multi-threaded Tokio runtime for `b2p`, executing background tasks
+  independently of the TUI event loop.
+- Input-biased event loop selection prioritizing keyboard and mouse
+  events over background tasks and timer ticks.
 - Two-phase lazy package fetching, retrieving only package versions in
   the Bug Details view and deferring build and changelog data until
   entering the Packages view.
@@ -24,6 +31,11 @@
 
 ### Changed
 
+- Unified box registration architecture across Bug Details and Package
+  Details, removing redundant outer panel borders and standardizing
+  selection behavior.
+- Resilient box focus cycling and dynamic viewport scrolling when
+  package details expand upon fetch completion.
 - Excluded failed searches (such as unknown users or bugs) from being saved
   to Recent Searches.
 - Updated Note dialog popup size with scrolling and row wrapping for

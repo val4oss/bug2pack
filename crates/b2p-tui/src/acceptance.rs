@@ -1826,3 +1826,160 @@ async fn two_phase_lazy_package_fetching_details_then_packages() {
     assert!(shown_pkg.contains("Build status:"));
     assert!(shown_pkg.contains("Changelog:"));
 }
+
+#[tokio::test]
+async fn package_details_boxes_are_selectable_with_mouse() {
+    let cs = b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    let settings = Settings {
+        codestreams: vec![cs],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    let pkg: b2p_app::domain::Package = "curl".parse().unwrap();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id.clone())
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open bug details, then switch to Tab 4 (Packages)
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+
+    let whole = screen(&model, 120, 50);
+    let line = |needle: &str| {
+        let y = whole.lines().position(|l| l.contains(needle)).unwrap();
+        u16::try_from(y).unwrap()
+    };
+
+    // 1. Select text inside the Package Overview box
+    let y_ver = line("Codestreams & Versions:");
+    let overview_sel = select(&mut model, (120, 50), (29, y_ver), (80, y_ver));
+    assert!(overview_sel.is_some());
+    let (label, text) = overview_sel.unwrap();
+    assert_eq!(label, "Package overview");
+    assert!(text.contains("Codestreams & Versions:"));
+
+    // 2. Select text inside the Project box left column (details)
+    let y_proj = line("Version: ");
+    let proj_sel = select(&mut model, (120, 50), (29, y_proj), (60, y_proj));
+    assert!(proj_sel.is_some());
+    let (label2, text2) = proj_sel.unwrap();
+    assert_eq!(label2, "openSUSE:Factory project details");
+    assert!(text2.contains("Version:"));
+    assert!(!text2.contains('│'));
+    assert!(!text2.contains("Referenced in Changelog"));
+
+    // 3. Select text inside the Project box right column (references)
+    let y_ref = line("Referenced in Changelog:");
+    let right_x = 29 + ((120 - 28 - 2) * 55 / 100) + 3;
+    let ref_sel = select(
+        &mut model,
+        (120, 50),
+        (right_x, y_ref),
+        (right_x + 30, y_ref),
+    );
+    assert!(ref_sel.is_some());
+    let (label3, text3) = ref_sel.unwrap();
+    assert_eq!(label3, "openSUSE:Factory project references");
+    assert!(text3.contains("Referenced in Changelog:"));
+    assert!(!text3.contains('│'));
+    assert!(!text3.contains("Version:"));
+
+    // 4. Mouse wheel scrolling over Zone::Packages
+    let initial_scroll = model.packages.scroll.offset();
+    update(&mut model, mouse(MouseEventKind::ScrollDown, 40, y_proj));
+    assert_eq!(model.packages.scroll.offset(), initial_scroll + 3);
+    update(&mut model, mouse(MouseEventKind::ScrollUp, 40, y_proj));
+    assert_eq!(model.packages.scroll.offset(), initial_scroll);
+}
+
+#[tokio::test]
+async fn tab_and_backtab_navigate_boxes_in_packages_view() {
+    let cs1 = b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    let cs2 = b2p_app::domain::Codestream::new("ibs", "SUSE:SLE-15-SP6:Update");
+    let settings = Settings {
+        codestreams: vec![cs1.clone(), cs2.clone()],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    let pkg: b2p_app::domain::Package = "curl".parse().unwrap();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id.clone())
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open bug details and switch to Packages view
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+
+    // Initial focus is List
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+
+    // Tab -> Overview
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+
+    // Tab -> Project(cs1)
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(cs1.clone())
+    );
+
+    // Tab -> Project(cs2)
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(cs2.clone())
+    );
+
+    // Tab -> wraps back to List
+    drive(&mut model, [press(KeyCode::Tab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+
+    // BackTab (Shift-Tab) -> Project(cs2)
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(cs2.clone())
+    );
+
+    // BackTab -> Project(cs1)
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(
+        model.packages.focus,
+        crate::model::PackagesFocus::Project(cs1.clone())
+    );
+
+    // BackTab -> Overview
+    drive(&mut model, [press(KeyCode::BackTab)]).await;
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+}

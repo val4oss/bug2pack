@@ -1109,8 +1109,8 @@ pub enum SendError {
     Stopped,
 }
 
-const COMMAND_CAPACITY: usize = 32;
-const EVENT_CAPACITY: usize = 64;
+const COMMAND_CAPACITY: usize = 128;
+const EVENT_CAPACITY: usize = 256;
 
 /// The TUI's side of the channels.
 pub struct AppHandle {

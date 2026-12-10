@@ -213,62 +213,50 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         details_area,
     );
 
-    register_box(
+    super::register_box(
         model,
         details_area,
         b1_start + 1,
         b1_end - 1,
         scroll,
         "Bug fields",
+        Zone::Details,
     );
-    register_box(
+    super::register_box(
         model,
         details_area,
         b2_start + 1,
         b2_end - 1,
         scroll,
         "Comments",
+        Zone::Details,
     );
     if let (Some(s), Some(e)) = (b3_start, b3_end) {
-        register_box(model, details_area, s + 1, e - 1, scroll, "Notes");
+        super::register_box(
+            model,
+            details_area,
+            s + 1,
+            e - 1,
+            scroll,
+            "Notes",
+            Zone::Details,
+        );
     }
     if let (Some(s), Some(e)) = (b4_start, b4_end) {
-        register_box(model, details_area, s + 1, e - 1, scroll, "Activity");
+        super::register_box(
+            model,
+            details_area,
+            s + 1,
+            e - 1,
+            scroll,
+            "Activity",
+            Zone::Details,
+        );
     }
 
     if let Some(p_area) = preview_area {
         super::render_package_preview(model, details, frame, p_area);
     }
-}
-
-/// Register the interior content of a box for mouse text selection.
-pub(super) fn register_box(
-    model: &Model,
-    area: Rect,
-    content_start: usize,
-    content_end: usize,
-    scroll: u16,
-    label: &str,
-) {
-    if content_start >= content_end || area.width < 3 {
-        return;
-    }
-    let first = usize::from(scroll);
-    let last = first + usize::from(area.height);
-    let from = content_start.max(first);
-    let to = content_end.min(last);
-    if from >= to {
-        return;
-    }
-    let y = area.y + u16::try_from(from - first).unwrap_or(0);
-    let height = u16::try_from(to - from).unwrap_or(0);
-    let inner_rect = Rect::new(
-        area.x.saturating_add(1),
-        y,
-        area.width.saturating_sub(2),
-        height,
-    );
-    model.register(inner_rect, label, Zone::Details);
 }
 
 #[cfg(test)]

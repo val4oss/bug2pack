@@ -172,6 +172,8 @@ pub(crate) async fn event_loop<B: Backend>(
         }
 
         let msg = tokio::select! {
+            biased;
+
             event = input.recv() => match event {
                 Some(Ok(TermEvent::Key(key))) => Msg::Key(key),
                 Some(Ok(TermEvent::Mouse(mouse))) => Msg::Mouse(mouse),

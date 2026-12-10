@@ -2,9 +2,7 @@
 //! changelogs per Codestream for Packages carrying a Package Link.
 
 use b2p_app::BuildStatus;
-use b2p_app::domain::{
-    Codestream, Package, extract_changelog_references, extract_references,
-};
+use b2p_app::domain::{Codestream, Package, extract_references};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
@@ -190,6 +188,81 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
     let scroll_y = model.packages.scroll.fit(all_lines.len(), area.height);
     let p = Paragraph::new(all_lines).scroll((scroll_y, 0));
     frame.render_widget(p, area);
+
+    // Register Overview box for mouse text selection
+    super::register_box(
+        model,
+        area,
+        1,
+        overview_len.saturating_sub(1),
+        scroll_y,
+        "Package overview",
+        crate::model::Zone::Packages,
+    );
+
+    // Register each project box for mouse text selection
+    let inner_width = area.width.saturating_sub(2);
+    let use_two_columns = inner_width >= 60;
+    let (left_w, right_w) = if use_two_columns {
+        let lw = (usize::from(inner_width) * 55) / 100;
+        let rw = usize::from(inner_width).saturating_sub(lw + 3);
+        (lw, rw)
+    } else {
+        (usize::from(inner_width), usize::from(inner_width))
+    };
+
+    for (cs, &(start, end)) in sorted.iter().zip(project_ranges.iter()) {
+        if use_two_columns {
+            // Left column (details, build status, changelog)
+            let left_rect = Rect::new(
+                area.x.saturating_add(1),
+                area.y,
+                u16::try_from(left_w).unwrap_or(0),
+                area.height,
+            );
+            super::register_box_column(
+                model,
+                left_rect,
+                start + 1,
+                end.saturating_sub(1),
+                scroll_y,
+                &format!("{} project details", cs.project),
+                crate::model::Zone::Packages,
+            );
+
+            // Right column (references: CVEs, Bugzilla)
+            let right_x = area
+                .x
+                .saturating_add(1)
+                .saturating_add(u16::try_from(left_w).unwrap_or(0))
+                .saturating_add(3);
+            let right_rect = Rect::new(
+                right_x,
+                area.y,
+                u16::try_from(right_w).unwrap_or(0),
+                area.height,
+            );
+            super::register_box_column(
+                model,
+                right_rect,
+                start + 1,
+                end.saturating_sub(1),
+                scroll_y,
+                &format!("{} project references", cs.project),
+                crate::model::Zone::Packages,
+            );
+        } else {
+            super::register_box(
+                model,
+                area,
+                start + 1,
+                end.saturating_sub(1),
+                scroll_y,
+                &format!("{} project", cs.project),
+                crate::model::Zone::Packages,
+            );
+        }
+    }
 }
 
 pub(crate) fn render_overview_box(
@@ -469,7 +542,12 @@ fn render_codestream_box(
     }
 
     // Column 2: Right (Referenced in Changelog)
-    let (cves, bugs) = extract_changelog_references(&info.changelog);
+    static EMPTY_REFS: (
+        Vec<b2p_app::domain::Cve>,
+        Vec<b2p_app::domain::BugId>,
+    ) = (Vec::new(), Vec::new());
+    let (cves, bugs) =
+        model.packages.references.get(&key).unwrap_or(&EMPTY_REFS);
     let is_expanded = model.packages.expanded_projects.contains(cs);
     let mut right_lines = Vec::new();
     right_lines.push(Line::styled(
@@ -500,7 +578,7 @@ fn render_codestream_box(
             Style::new().fg(Color::Yellow),
         )]));
     } else {
-        for cve in &cves {
+        for cve in cves {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
                 Span::raw(cve.to_string()),
@@ -539,7 +617,7 @@ fn render_codestream_box(
             Style::new().fg(Color::Yellow),
         )]));
     } else {
-        for bug in &bugs {
+        for bug in bugs {
             right_lines.push(Line::from(vec![
                 Span::styled("    • ", Style::new().fg(PRIMARY)),
                 Span::raw(bug.to_string()),

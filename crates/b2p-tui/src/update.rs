@@ -133,6 +133,12 @@ fn wheel(model: &mut Model, col: u16, row: u16, down: bool) {
                 });
             }
         }
+        Zone::Packages => {
+            let action = if down { Action::Down } else { Action::Up };
+            for _ in 0..WHEEL_LINES {
+                model.packages.scroll.apply(action);
+            }
+        }
         Zone::Plain => {}
     }
 }
@@ -2139,6 +2145,10 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     model.packages.errors.remove(&key);
                     model.packages.not_found.remove(&key);
                     model.packages.details_loaded.insert(key.clone());
+                    let refs = b2p_app::domain::extract_changelog_references(
+                        &info.changelog,
+                    );
+                    model.packages.references.insert(key.clone(), refs);
                     model.packages.package_info.insert(key, *info);
                 }
                 Err(
@@ -2241,6 +2251,10 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     model.packages.errors.remove(&key);
                     model.packages.not_found.remove(&key);
                     model.packages.details_loaded.insert(key.clone());
+                    let refs = b2p_app::domain::extract_changelog_references(
+                        &details.changelog,
+                    );
+                    model.packages.references.insert(key.clone(), refs);
                     let entry =
                         model.packages.package_info.entry(key).or_insert_with(
                             || b2p_app::PackageInfo::empty(package, codestream),
@@ -2248,6 +2262,11 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     entry.changelog = details.changelog;
                     entry.build_status = details.build_status;
                     entry.open_requests = details.open_requests;
+                    if model.screen() == Screen::Packages
+                        && model.packages.focus != PackagesFocus::List
+                    {
+                        model.packages.ensure_visible.set(true);
+                    }
                 }
                 Err(
                     b2p_app::AppError::Unreachable { .. }

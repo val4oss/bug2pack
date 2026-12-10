@@ -179,6 +179,63 @@ pub(crate) fn spinner(model: &Model) -> &'static str {
     SPINNER[model.spinner % SPINNER.len()]
 }
 
+/// Register the interior content of a box for mouse text selection.
+pub(crate) fn register_box(
+    model: &Model,
+    area: Rect,
+    content_start: usize,
+    content_end: usize,
+    scroll: u16,
+    label: &str,
+    zone: crate::model::Zone,
+) {
+    if content_start >= content_end || area.width < 3 {
+        return;
+    }
+    let first = usize::from(scroll);
+    let last = first + usize::from(area.height);
+    let from = content_start.max(first);
+    let to = content_end.min(last);
+    if from >= to {
+        return;
+    }
+    let y = area.y + u16::try_from(from - first).unwrap_or(0);
+    let height = u16::try_from(to - from).unwrap_or(0);
+    let inner_rect = Rect::new(
+        area.x.saturating_add(1),
+        y,
+        area.width.saturating_sub(2),
+        height,
+    );
+    model.register(inner_rect, label, zone);
+}
+
+/// Register an interior column of a box for mouse text selection.
+pub(crate) fn register_box_column(
+    model: &Model,
+    rect: Rect,
+    content_start: usize,
+    content_end: usize,
+    scroll: u16,
+    label: &str,
+    zone: crate::model::Zone,
+) {
+    if content_start >= content_end || rect.width == 0 {
+        return;
+    }
+    let first = usize::from(scroll);
+    let last = first + usize::from(rect.height);
+    let from = content_start.max(first);
+    let to = content_end.min(last);
+    if from >= to {
+        return;
+    }
+    let y = rect.y + u16::try_from(from - first).unwrap_or(0);
+    let height = u16::try_from(to - from).unwrap_or(0);
+    let col_rect = Rect::new(rect.x, y, rect.width, height);
+    model.register(col_rect, label, zone);
+}
+
 /// Render the package preview area on the details screen.
 pub(super) fn render_package_preview(
     model: &Model,
@@ -253,13 +310,14 @@ pub(super) fn render_package_preview(
 
     let p_scroll = details.preview_scroll.fit(all_lines.len(), area.height);
     frame.render_widget(Paragraph::new(all_lines).scroll((p_scroll, 0)), area);
-    details::register_box(
+    register_box(
         model,
         area,
         1,
         usize::from(area.height),
         p_scroll,
         "Package preview",
+        crate::model::Zone::Details,
     );
 }
 

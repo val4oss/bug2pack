@@ -394,15 +394,37 @@ pub struct PackagesState {
     /// Packages and codestreams whose full details (builds, changelog,
     /// requests) have been loaded.
     pub details_loaded: std::collections::HashSet<(Package, Codestream)>,
+    /// Pre-extracted changelog references (CVEs, Bugzilla bugs) per
+    /// package and codestream.
+    pub references: HashMap<
+        (Package, Codestream),
+        (Vec<b2p_app::domain::Cve>, Vec<b2p_app::domain::BugId>),
+    >,
 }
 
 impl PackagesState {
+    /// Return the list of currently visible/available boxes on Packages.
+    #[must_use]
+    pub fn available_boxes(
+        &self,
+        codestreams: &[Codestream],
+    ) -> Vec<PackagesFocus> {
+        let mut boxes = vec![PackagesFocus::List];
+        if self.active_package.is_some() {
+            boxes.push(PackagesFocus::Overview);
+            for cs in codestreams {
+                boxes.push(PackagesFocus::Project(cs.clone()));
+            }
+        }
+        boxes
+    }
+
     /// Cycle focus between the package list, overview box, and project
     /// boxes, in the display order of `codestreams`.
     pub fn cycle_focus(&mut self, codestreams: &[Codestream], forward: bool) {
-        let mut boxes = vec![PackagesFocus::List, PackagesFocus::Overview];
-        for cs in codestreams {
-            boxes.push(PackagesFocus::Project(cs.clone()));
+        let boxes = self.available_boxes(codestreams);
+        if boxes.is_empty() {
+            return;
         }
         let current_idx =
             boxes.iter().position(|b| b == &self.focus).unwrap_or(0);
@@ -411,7 +433,7 @@ impl PackagesState {
         } else {
             (current_idx + boxes.len() - 1) % boxes.len()
         };
-        self.focus = boxes.swap_remove(next_idx);
+        self.focus = boxes[next_idx].clone();
         self.ensure_visible.set(true);
     }
 
@@ -572,6 +594,8 @@ pub enum Zone {
     Preview,
     /// Part of the details screen.
     Details,
+    /// Part of the package details screen.
+    Packages,
 }
 
 /// A box or element the last draw made selectable with the mouse.

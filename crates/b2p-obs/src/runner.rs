@@ -118,6 +118,7 @@ impl OscRunner for ProcessOscRunner {
             .arg(api)
             .arg("api")
             .arg(path)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)

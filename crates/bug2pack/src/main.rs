@@ -83,7 +83,7 @@ fn main() -> Result<()> {
     );
 
     let app = wiring::build(cli.mock, &cfg)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     // The application task is spawned on the runtime, so enter it first.
