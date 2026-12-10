@@ -134,6 +134,50 @@ async fn open_requests_reads_request_ids() {
 }
 
 #[tokio::test]
+async fn package_version_only_fetches_version_and_devel_project() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner.clone());
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let version = adapter
+        .package_version(&pkg, &cs)
+        .await
+        .expect("package version");
+
+    assert_eq!(version.version, "8.23.0");
+    assert_eq!(
+        version.devel_project.as_deref(),
+        Some("devel:libraries:c_c++")
+    );
+
+    // Verify .changes was NOT called!
+    let calls = lock(&runner.calls);
+    assert!(calls.iter().any(|(_, p)| p.contains("view=info")));
+    assert!(calls.iter().any(|(_, p)| p.contains("_meta")));
+    assert!(!calls.iter().any(|(_, p)| p.contains(".changes")));
+}
+
+#[tokio::test]
+async fn package_details_reads_changelog_builds_and_requests() {
+    let runner = Arc::new(fixture_runner());
+    let adapter = ObsAdapter::default_obs(runner.clone());
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let details = adapter
+        .package_details(&pkg, &cs)
+        .await
+        .expect("package details");
+
+    assert_eq!(details.package, pkg);
+    assert_eq!(details.codestream, cs);
+    assert_eq!(details.changelog.len(), 3);
+    assert_eq!(details.build_status.len(), 3);
+    assert_eq!(details.open_requests, vec!["1001"]);
+}
+
+#[tokio::test]
 async fn package_info_combines_source_status_and_requests() {
     let runner = Arc::new(fixture_runner());
     let adapter = ObsAdapter::default_obs(runner);

@@ -733,7 +733,9 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                     })
                     .unwrap_or_default();
                 for pkg in pkgs {
-                    cmds.extend(request_info_for_package(model, &pkg, true));
+                    cmds.extend(request_versions_for_package(
+                        model, &pkg, true,
+                    ));
                 }
                 return cmds;
             }
@@ -745,7 +747,8 @@ fn on_details_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                         < DetailsState::MIN_PREVIEW_WIDTH
                 {
                     model.notice = Some(Notice::info(format!(
-                        "Window too narrow for package preview (minimum {} columns)",
+                        "Window too narrow for package preview \
+                         (minimum {} columns)",
                         DetailsState::MIN_PREVIEW_WIDTH
                     )));
                 } else {
@@ -1075,6 +1078,46 @@ fn switch_to_packages_with(
     request_package_info(model, false)
 }
 
+pub(crate) fn request_versions_for_package(
+    model: &mut Model,
+    pkg: &b2p_app::domain::Package,
+    fresh: bool,
+) -> Vec<Command> {
+    let mut commands = Vec::new();
+    for cs in model.codestreams.clone() {
+        let key = (pkg.clone(), cs.clone());
+        if !fresh
+            && (model
+                .packages
+                .package_info
+                .get(&key)
+                .is_some_and(|i| !i.version.is_empty())
+                || model.packages.not_found.contains(&key))
+        {
+            continue;
+        }
+        if fresh {
+            model.packages.not_found.remove(&key);
+            model.packages.errors.remove(&key);
+        }
+        model.packages.package_info.entry(key).or_insert_with(|| {
+            b2p_app::PackageInfo::empty(pkg.clone(), cs.clone())
+        });
+        let id = model.next_request_id();
+        model.packages.pending.insert(id);
+        if fresh {
+            commands.push(Command::load_package_version_fresh(
+                id,
+                pkg.clone(),
+                cs,
+            ));
+        } else {
+            commands.push(Command::load_package_version(id, pkg.clone(), cs));
+        }
+    }
+    commands
+}
+
 pub(crate) fn request_info_for_package(
     model: &mut Model,
     pkg: &b2p_app::domain::Package,
@@ -1084,7 +1127,7 @@ pub(crate) fn request_info_for_package(
     for cs in model.codestreams.clone() {
         let key = (pkg.clone(), cs.clone());
         if !fresh
-            && (model.packages.package_info.contains_key(&key)
+            && (model.packages.details_loaded.contains(&key)
                 || model.packages.not_found.contains(&key))
         {
             continue;
@@ -1092,17 +1135,45 @@ pub(crate) fn request_info_for_package(
         if fresh {
             model.packages.not_found.remove(&key);
             model.packages.errors.remove(&key);
+            model.packages.details_loaded.remove(&key);
         }
+
+        let has_version = model
+            .packages
+            .package_info
+            .get(&key)
+            .is_some_and(|i| !i.version.is_empty());
+
         let id = model.next_request_id();
         model.packages.pending.insert(id);
-        if fresh {
-            commands.push(Command::load_package_info_fresh(
-                id,
-                pkg.clone(),
-                cs,
-            ));
+
+        if has_version {
+            if fresh {
+                commands.push(Command::load_package_details_fresh(
+                    id,
+                    pkg.clone(),
+                    cs,
+                ));
+            } else {
+                commands.push(Command::load_package_details(
+                    id,
+                    pkg.clone(),
+                    cs,
+                ));
+            }
         } else {
-            commands.push(Command::load_package_info(id, pkg.clone(), cs));
+            model.packages.package_info.entry(key).or_insert_with(|| {
+                b2p_app::PackageInfo::empty(pkg.clone(), cs.clone())
+            });
+            if fresh {
+                commands.push(Command::load_package_info_fresh(
+                    id,
+                    pkg.clone(),
+                    cs,
+                ));
+            } else {
+                commands.push(Command::load_package_info(id, pkg.clone(), cs));
+            }
         }
     }
     commands
@@ -1126,7 +1197,7 @@ fn prefetch_package_info_for_bug(
         .map(|a| a.package_links.iter().map(|l| l.package.clone()).collect())
         .unwrap_or_default();
     for pkg in pkgs {
-        commands.extend(request_info_for_package(model, &pkg, false));
+        commands.extend(request_versions_for_package(model, &pkg, false));
     }
     commands
 }
@@ -1156,7 +1227,7 @@ fn accept_suggestion(model: &mut Model) -> Vec<Command> {
     model.notice = Some(Notice::info(format!("Linked Package `{pkg}`")));
     let id = model.next_request_id();
     let mut cmds = vec![Command::AddPackageLink { id, link }];
-    cmds.extend(request_info_for_package(model, &pkg, false));
+    cmds.extend(request_versions_for_package(model, &pkg, false));
     cmds
 }
 
@@ -1423,7 +1494,9 @@ fn on_package_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
                     Timestamp::now(),
                 );
                 let mut cmds = vec![Command::AddPackageLink { id, link }];
-                cmds.extend(request_info_for_package(model, &package, false));
+                cmds.extend(request_versions_for_package(
+                    model, &package, false,
+                ));
                 cmds
             }
         }
@@ -2065,7 +2138,116 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                     model.offline_build_services.remove(&codestream.instance);
                     model.packages.errors.remove(&key);
                     model.packages.not_found.remove(&key);
+                    model.packages.details_loaded.insert(key.clone());
                     model.packages.package_info.insert(key, *info);
+                }
+                Err(
+                    b2p_app::AppError::Unreachable { .. }
+                    | b2p_app::AppError::Unauthorised(_),
+                ) => {
+                    model
+                        .offline_build_services
+                        .insert(codestream.instance.clone());
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, "unavailable".to_owned());
+                }
+                Err(b2p_app::AppError::NotFound(msg)) => {
+                    let lower = msg.to_ascii_lowercase();
+                    if lower.contains("project not found") {
+                        model.packages.not_found.remove(&key);
+                        model.packages.errors.insert(
+                            key,
+                            format!(
+                                "project `{}` not found",
+                                codestream.project
+                            ),
+                        );
+                    } else {
+                        model.packages.errors.remove(&key);
+                        model.packages.not_found.insert(key);
+                    }
+                }
+                Err(e) => {
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, e.to_string());
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageVersionLoaded {
+            id,
+            package,
+            codestream,
+            result,
+        } => {
+            model.packages.pending.remove(&id);
+            let key = (package.clone(), codestream.clone());
+            match result {
+                Ok(ver) => {
+                    model.offline_build_services.remove(&codestream.instance);
+                    model.packages.errors.remove(&key);
+                    model.packages.not_found.remove(&key);
+                    let entry =
+                        model.packages.package_info.entry(key).or_insert_with(
+                            || b2p_app::PackageInfo::empty(package, codestream),
+                        );
+                    entry.version = ver.version;
+                    entry.devel_project = ver.devel_project;
+                }
+                Err(
+                    b2p_app::AppError::Unreachable { .. }
+                    | b2p_app::AppError::Unauthorised(_),
+                ) => {
+                    model
+                        .offline_build_services
+                        .insert(codestream.instance.clone());
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, "unavailable".to_owned());
+                }
+                Err(b2p_app::AppError::NotFound(msg)) => {
+                    let lower = msg.to_ascii_lowercase();
+                    if lower.contains("project not found") {
+                        model.packages.not_found.remove(&key);
+                        model.packages.errors.insert(
+                            key,
+                            format!(
+                                "project `{}` not found",
+                                codestream.project
+                            ),
+                        );
+                    } else {
+                        model.packages.errors.remove(&key);
+                        model.packages.not_found.insert(key);
+                    }
+                }
+                Err(e) => {
+                    model.packages.not_found.remove(&key);
+                    model.packages.errors.insert(key, e.to_string());
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageDetailsLoaded {
+            id,
+            package,
+            codestream,
+            result,
+        } => {
+            model.packages.pending.remove(&id);
+            let key = (package.clone(), codestream.clone());
+            match result {
+                Ok(details) => {
+                    model.offline_build_services.remove(&codestream.instance);
+                    model.packages.errors.remove(&key);
+                    model.packages.not_found.remove(&key);
+                    model.packages.details_loaded.insert(key.clone());
+                    let entry =
+                        model.packages.package_info.entry(key).or_insert_with(
+                            || b2p_app::PackageInfo::empty(package, codestream),
+                        );
+                    entry.changelog = details.changelog;
+                    entry.build_status = details.build_status;
+                    entry.open_requests = details.open_requests;
                 }
                 Err(
                     b2p_app::AppError::Unreachable { .. }

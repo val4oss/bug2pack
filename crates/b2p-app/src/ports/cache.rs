@@ -18,6 +18,12 @@ pub enum CacheKind {
     OpenRequests,
     /// Combined Package information.
     PackageInfo,
+    /// Package version and devel project.
+    PackageVersion,
+    /// Package changelog.
+    PackageChangelog,
+    /// Package details (changelog, build status, open requests).
+    PackageDetails,
 }
 
 /// A cached value and when it was fetched from its source.

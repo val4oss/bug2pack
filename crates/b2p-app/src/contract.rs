@@ -267,6 +267,21 @@ pub async fn check_build_service(
     assert_eq!(source.codestream, e.codestream);
     assert!(!source.version.is_empty(), "contract: empty source version");
 
+    let ver = ok(
+        service.package_version(&e.package, &e.codestream).await,
+        "package version",
+    );
+    assert_eq!(ver.package, e.package);
+    assert_eq!(ver.codestream, e.codestream);
+    assert!(!ver.version.is_empty(), "contract: empty package_version");
+
+    let details = ok(
+        service.package_details(&e.package, &e.codestream).await,
+        "package details",
+    );
+    assert_eq!(details.package, e.package);
+    assert_eq!(details.codestream, e.codestream);
+
     let status = ok(
         service.build_status(&e.package, &e.codestream).await,
         "build status",

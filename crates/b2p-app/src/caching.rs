@@ -14,7 +14,8 @@ use jiff::{Span, Timestamp};
 use crate::AppError;
 use crate::ports::{
     BugTracker, BuildService, BuildStatus, Cache, CacheEntry, CacheKind,
-    PackageInfo, PackageSource, SearchHit, TrackerQuery,
+    ChangelogEntry, PackageDetails, PackageInfo, PackageSource, PackageVersion,
+    SearchHit, TrackerQuery,
 };
 
 /// Time-to-live settings for each kind of cached data and privacy rules.
@@ -532,12 +533,279 @@ impl CachingBuildService {
             }
         }
     }
+
+    async fn package_version_internal(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+        bypass_cache: bool,
+    ) -> Result<PackageVersion, AppError> {
+        let key = format!(
+            "{}:{}:{}",
+            self.inner.name(),
+            package.as_str(),
+            codestream.project
+        );
+        let cached = self
+            .cache
+            .get(CacheKind::PackageVersion, &key)
+            .await
+            .ok()
+            .flatten();
+        let now = Timestamp::now();
+
+        if !bypass_cache
+            && let Some(entry) = &cached
+            && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
+        {
+            if let Ok(opt) =
+                serde_json::from_slice::<Option<PackageVersion>>(&entry.payload)
+            {
+                match opt {
+                    Some(ver) => return Ok(ver),
+                    None => {
+                        return Err(AppError::NotFound(format!(
+                            "Package not found: {}/{}",
+                            codestream.project, package
+                        )));
+                    }
+                }
+            } else if let Ok(ver) =
+                serde_json::from_slice::<PackageVersion>(&entry.payload)
+            {
+                return Ok(ver);
+            }
+        }
+
+        let cached_source = self
+            .cache
+            .get(CacheKind::PackageSource, &key)
+            .await
+            .ok()
+            .flatten();
+        if !bypass_cache
+            && let Some(entry) = &cached_source
+            && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
+        {
+            if let Ok(Some(src)) =
+                serde_json::from_slice::<Option<PackageSource>>(&entry.payload)
+            {
+                return Ok(PackageVersion {
+                    package: src.package,
+                    codestream: src.codestream,
+                    version: src.version,
+                    devel_project: src.devel_project,
+                });
+            } else if let Ok(src) =
+                serde_json::from_slice::<PackageSource>(&entry.payload)
+            {
+                return Ok(PackageVersion {
+                    package: src.package,
+                    codestream: src.codestream,
+                    version: src.version,
+                    devel_project: src.devel_project,
+                });
+            }
+        }
+
+        match self.inner.package_version(package, codestream).await {
+            Ok(fresh_version) => {
+                if let Ok(payload) = serde_json::to_vec(&Some(&fresh_version)) {
+                    let _ = self
+                        .cache
+                        .put(
+                            CacheKind::PackageVersion,
+                            &key,
+                            CacheEntry {
+                                payload,
+                                fetched_at: now,
+                            },
+                        )
+                        .await;
+                }
+                Ok(fresh_version)
+            }
+            Err(err) => {
+                if let AppError::NotFound(ref msg) = err {
+                    let lower = msg.to_ascii_lowercase();
+                    if !lower.contains("project not found")
+                        && let Ok(payload) =
+                            serde_json::to_vec(&Option::<PackageVersion>::None)
+                    {
+                        let _ = self
+                            .cache
+                            .put(
+                                CacheKind::PackageVersion,
+                                &key,
+                                CacheEntry {
+                                    payload,
+                                    fetched_at: now,
+                                },
+                            )
+                            .await;
+                    }
+                } else if let Some(entry) = cached {
+                    if let Ok(Some(stale)) =
+                        serde_json::from_slice::<Option<PackageVersion>>(
+                            &entry.payload,
+                        )
+                    {
+                        return Ok(stale);
+                    } else if let Ok(stale) =
+                        serde_json::from_slice::<PackageVersion>(&entry.payload)
+                    {
+                        return Ok(stale);
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn package_changelog_internal(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+        bypass_cache: bool,
+    ) -> Result<Vec<ChangelogEntry>, AppError> {
+        let key = format!(
+            "{}:{}:{}",
+            self.inner.name(),
+            package.as_str(),
+            codestream.project
+        );
+        let cached = self
+            .cache
+            .get(CacheKind::PackageChangelog, &key)
+            .await
+            .ok()
+            .flatten();
+        let now = Timestamp::now();
+
+        if !bypass_cache
+            && let Some(entry) = &cached
+            && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
+            && let Ok(changelog) =
+                serde_json::from_slice::<Vec<ChangelogEntry>>(&entry.payload)
+        {
+            return Ok(changelog);
+        }
+
+        let cached_source = self
+            .cache
+            .get(CacheKind::PackageSource, &key)
+            .await
+            .ok()
+            .flatten();
+        if !bypass_cache
+            && let Some(entry) = &cached_source
+            && is_fresh(entry.fetched_at, self.policy.package_ttl, now)
+        {
+            if let Ok(Some(src)) =
+                serde_json::from_slice::<Option<PackageSource>>(&entry.payload)
+            {
+                return Ok(src.changelog);
+            } else if let Ok(src) =
+                serde_json::from_slice::<PackageSource>(&entry.payload)
+            {
+                return Ok(src.changelog);
+            }
+        }
+
+        match self.inner.package_changelog(package, codestream).await {
+            Ok(fresh_changelog) => {
+                if let Ok(payload) = serde_json::to_vec(&fresh_changelog) {
+                    let _ = self
+                        .cache
+                        .put(
+                            CacheKind::PackageChangelog,
+                            &key,
+                            CacheEntry {
+                                payload,
+                                fetched_at: now,
+                            },
+                        )
+                        .await;
+                }
+                Ok(fresh_changelog)
+            }
+            Err(err) => {
+                if let Some(entry) = cached
+                    && let Ok(stale) = serde_json::from_slice::<
+                        Vec<ChangelogEntry>,
+                    >(&entry.payload)
+                {
+                    return Ok(stale);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn package_details_internal(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+        bypass_cache: bool,
+    ) -> Result<PackageDetails, AppError> {
+        let (changelog, (build_status, open_requests)) = tokio::try_join!(
+            self.package_changelog_internal(package, codestream, bypass_cache),
+            async {
+                tokio::try_join!(
+                    self.build_status_internal(
+                        package,
+                        codestream,
+                        bypass_cache
+                    ),
+                    self.open_requests_internal(
+                        package,
+                        codestream,
+                        bypass_cache
+                    ),
+                )
+            }
+        )?;
+        Ok(PackageDetails::new(
+            package.clone(),
+            codestream.clone(),
+            changelog,
+            build_status,
+            open_requests,
+        ))
+    }
 }
 
 #[async_trait]
 impl BuildService for CachingBuildService {
     fn name(&self) -> &str {
         self.inner.name()
+    }
+
+    async fn package_version(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageVersion, AppError> {
+        self.package_version_internal(package, codestream, false)
+            .await
+    }
+
+    async fn package_version_fresh(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageVersion, AppError> {
+        self.package_version_internal(package, codestream, true)
+            .await
+    }
+
+    async fn package_changelog(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<ChangelogEntry>, AppError> {
+        self.package_changelog_internal(package, codestream, false)
+            .await
     }
 
     async fn package_source(
@@ -563,6 +831,24 @@ impl BuildService for CachingBuildService {
         codestream: &Codestream,
     ) -> Result<Vec<String>, AppError> {
         self.open_requests_internal(package, codestream, false)
+            .await
+    }
+
+    async fn package_details(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageDetails, AppError> {
+        self.package_details_internal(package, codestream, false)
+            .await
+    }
+
+    async fn package_details_fresh(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageDetails, AppError> {
+        self.package_details_internal(package, codestream, true)
             .await
     }
 
@@ -920,6 +1206,19 @@ mod tests {
         // Fresh call bypasses cache
         let info3 = caching.package_info_fresh(&pkg, &cs).await.unwrap();
         assert_eq!(info3.version, "1.0.0");
+        assert_eq!(*service.source_calls.lock().unwrap(), 2);
+        assert_eq!(*service.status_calls.lock().unwrap(), 2);
+        assert_eq!(*service.request_calls.lock().unwrap(), 2);
+
+        // package_version hits cached source without extra calls
+        let ver = caching.package_version(&pkg, &cs).await.unwrap();
+        assert_eq!(ver.version, "1.0.0");
+        assert_eq!(*service.source_calls.lock().unwrap(), 2);
+
+        // package_details hits cached changelog, status, and requests
+        let details = caching.package_details(&pkg, &cs).await.unwrap();
+        assert_eq!(details.build_status.len(), 1);
+        assert_eq!(details.open_requests, vec!["1001"]);
         assert_eq!(*service.source_calls.lock().unwrap(), 2);
         assert_eq!(*service.status_calls.lock().unwrap(), 2);
         assert_eq!(*service.request_calls.lock().unwrap(), 2);

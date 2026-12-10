@@ -21,6 +21,73 @@ pub struct PackageSource {
     pub changelog: Vec<ChangelogEntry>,
 }
 
+/// Version information for a Package in a Codestream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageVersion {
+    /// The Package.
+    pub package: Package,
+    /// The Codestream it was read from.
+    pub codestream: Codestream,
+    /// Current version.
+    pub version: String,
+    /// Project where the Package is developed, if known.
+    pub devel_project: Option<String>,
+}
+
+impl PackageVersion {
+    /// Create a new [`PackageVersion`].
+    #[must_use]
+    pub fn new(
+        package: Package,
+        codestream: Codestream,
+        version: impl Into<String>,
+        devel_project: Option<String>,
+    ) -> Self {
+        Self {
+            package,
+            codestream,
+            version: version.into(),
+            devel_project,
+        }
+    }
+}
+
+/// Details of a Package in a Codestream (changelog, build status, open
+/// requests).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageDetails {
+    /// The Package.
+    pub package: Package,
+    /// The Codestream it was read from.
+    pub codestream: Codestream,
+    /// Changelog entries, newest first.
+    pub changelog: Vec<ChangelogEntry>,
+    /// Build state per repository and architecture.
+    pub build_status: Vec<BuildStatus>,
+    /// Identifiers of open requests against the Package.
+    pub open_requests: Vec<String>,
+}
+
+impl PackageDetails {
+    /// Create a new [`PackageDetails`].
+    #[must_use]
+    pub fn new(
+        package: Package,
+        codestream: Codestream,
+        changelog: Vec<ChangelogEntry>,
+        build_status: Vec<BuildStatus>,
+        open_requests: Vec<String>,
+    ) -> Self {
+        Self {
+            package,
+            codestream,
+            changelog,
+            build_status,
+            open_requests,
+        }
+    }
+}
+
 /// Build state of a Package in one repository and architecture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildStatus {
@@ -93,6 +160,20 @@ impl PackageInfo {
             open_requests,
         }
     }
+
+    /// Create an empty [`PackageInfo`] stub for initialization.
+    #[must_use]
+    pub fn empty(package: Package, codestream: Codestream) -> Self {
+        Self {
+            package,
+            codestream,
+            version: String::new(),
+            changelog: Vec::new(),
+            devel_project: None,
+            build_status: Vec::new(),
+            open_requests: Vec::new(),
+        }
+    }
 }
 
 /// A Build Service instance (OBS or IBS).
@@ -100,6 +181,40 @@ impl PackageInfo {
 pub trait BuildService: Send + Sync {
     /// Name of this instance (`obs`, `ibs`); matches `Codestream::instance`.
     fn name(&self) -> &str;
+
+    /// Read the Package version and devel project.
+    async fn package_version(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageVersion, AppError> {
+        let source = self.package_source(package, codestream).await?;
+        Ok(PackageVersion {
+            package: source.package,
+            codestream: source.codestream,
+            version: source.version,
+            devel_project: source.devel_project,
+        })
+    }
+
+    /// Read the Package version and devel project, bypassing any cache.
+    async fn package_version_fresh(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageVersion, AppError> {
+        self.package_version(package, codestream).await
+    }
+
+    /// Read the changelog of a Package.
+    async fn package_changelog(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<ChangelogEntry>, AppError> {
+        let source = self.package_source(package, codestream).await?;
+        Ok(source.changelog)
+    }
 
     /// Read the Package source: version, devel project, and changelog.
     async fn package_source(
@@ -121,6 +236,39 @@ pub trait BuildService: Send + Sync {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<Vec<String>, AppError>;
+
+    /// Read the Package details (changelog, build status, open requests).
+    async fn package_details(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageDetails, AppError> {
+        let (changelog, (build_status, open_requests)) = tokio::try_join!(
+            self.package_changelog(package, codestream),
+            async {
+                tokio::try_join!(
+                    self.build_status(package, codestream),
+                    self.open_requests(package, codestream),
+                )
+            }
+        )?;
+        Ok(PackageDetails::new(
+            package.clone(),
+            codestream.clone(),
+            changelog,
+            build_status,
+            open_requests,
+        ))
+    }
+
+    /// Read the Package details, bypassing any cache.
+    async fn package_details_fresh(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageDetails, AppError> {
+        self.package_details(package, codestream).await
+    }
 
     /// Read the full [`PackageInfo`] by combining source, status, and
     /// requests.

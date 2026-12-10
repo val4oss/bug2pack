@@ -192,7 +192,7 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
     frame.render_widget(p, area);
 }
 
-fn render_overview_box(
+pub(crate) fn render_overview_box(
     model: &Model,
     pkg: &Package,
     frame: BoxFrame,
@@ -247,7 +247,21 @@ fn render_overview_box(
             let ver_span = if let Some(info) =
                 model.packages.package_info.get(&key)
             {
-                Span::raw(info.version.clone())
+                if !info.version.is_empty() {
+                    Span::raw(info.version.clone())
+                } else if model.packages.not_found.contains(&key) {
+                    Span::styled("not found", Style::new().fg(Color::DarkGray))
+                } else if let Some(err) = model.packages.errors.get(&key) {
+                    Span::styled(
+                        format!("✗ {err}"),
+                        Style::new().fg(Color::Red),
+                    )
+                } else {
+                    Span::styled(
+                        format!("{} loading…", super::spinner(model)),
+                        Style::new().fg(Color::Yellow),
+                    )
+                }
             } else if model.packages.not_found.contains(&key) {
                 Span::styled("not found", Style::new().fg(Color::DarkGray))
             } else if let Some(err) = model.packages.errors.get(&key) {
@@ -323,33 +337,36 @@ fn render_codestream_box(
     let title = format!("{} ({})", cs.project, cs.instance.to_uppercase());
 
     let key = (pkg.clone(), cs.clone());
-    let Some(info) = model.packages.package_info.get(&key) else {
-        let content = if model.packages.not_found.contains(&key) {
-            vec![
-                Line::default(),
-                Line::from(vec![Span::styled(
-                    "  not found in this codestream",
-                    Style::new().fg(Color::DarkGray),
-                )]),
-            ]
-        } else if let Some(err) = model.packages.errors.get(&key) {
-            vec![
-                Line::default(),
-                Line::from(vec![
-                    Span::styled("  ✗ ", Style::new().fg(Color::Red)),
-                    Span::styled(err.clone(), Style::new().fg(Color::Red)),
-                ]),
-            ]
-        } else {
-            vec![
-                Line::default(),
-                Line::from(vec![Span::styled(
-                    format!("  {} loading…", super::spinner(model)),
-                    Style::new().fg(Color::Yellow),
-                )]),
-            ]
-        };
-        return boxed_section(&title, content, frame);
+    let info = match model.packages.package_info.get(&key) {
+        Some(i) if !i.version.is_empty() => i,
+        _ => {
+            let content = if model.packages.not_found.contains(&key) {
+                vec![
+                    Line::default(),
+                    Line::from(vec![Span::styled(
+                        "  not found in this codestream",
+                        Style::new().fg(Color::DarkGray),
+                    )]),
+                ]
+            } else if let Some(err) = model.packages.errors.get(&key) {
+                vec![
+                    Line::default(),
+                    Line::from(vec![
+                        Span::styled("  ✗ ", Style::new().fg(Color::Red)),
+                        Span::styled(err.clone(), Style::new().fg(Color::Red)),
+                    ]),
+                ]
+            } else {
+                vec![
+                    Line::default(),
+                    Line::from(vec![Span::styled(
+                        format!("  {} loading…", super::spinner(model)),
+                        Style::new().fg(Color::Yellow),
+                    )]),
+                ]
+            };
+            return boxed_section(&title, content, frame);
+        }
     };
 
     let use_two_columns = inner_width >= 60;
@@ -376,31 +393,61 @@ fn render_codestream_box(
     left_lines.push(Line::from(ver_spans));
     left_lines.push(Line::default());
 
-    let req_text = if info.open_requests.is_empty() {
-        "none".to_owned()
+    let details_loading = !model.packages.details_loaded.contains(&key)
+        && !model.packages.not_found.contains(&key)
+        && !model.packages.errors.contains_key(&key);
+
+    let req_spans = if details_loading {
+        vec![
+            Span::styled("Open requests: ", Style::new().bold()),
+            Span::styled(
+                format!("{} loading…", super::spinner(model)),
+                Style::new().fg(Color::Yellow),
+            ),
+        ]
     } else {
-        info.open_requests.join(", ")
+        let req_text = if info.open_requests.is_empty() {
+            "none".to_owned()
+        } else {
+            info.open_requests.join(", ")
+        };
+        vec![
+            Span::styled("Open requests: ", Style::new().bold()),
+            Span::raw(req_text),
+        ]
     };
-    left_lines.push(Line::from(vec![
-        Span::styled("Open requests: ", Style::new().bold()),
-        Span::raw(req_text),
-    ]));
+    left_lines.push(Line::from(req_spans));
     left_lines.push(Line::default());
 
-    let active_builds: Vec<&BuildStatus> = info
-        .build_status
-        .iter()
-        .filter(|bs| bs.is_active())
-        .collect();
-    if !active_builds.is_empty() {
+    if details_loading {
         left_lines.push(Line::styled("Build status:", Style::new().bold()));
-        for bs in active_builds {
-            left_lines.push(render_build_status_line(bs));
-        }
+        left_lines.push(Line::from(vec![Span::styled(
+            format!("  {} loading…", super::spinner(model)),
+            Style::new().fg(Color::Yellow),
+        )]));
         left_lines.push(Line::default());
+    } else {
+        let active_builds: Vec<&BuildStatus> = info
+            .build_status
+            .iter()
+            .filter(|bs| bs.is_active())
+            .collect();
+        if !active_builds.is_empty() {
+            left_lines.push(Line::styled("Build status:", Style::new().bold()));
+            for bs in active_builds {
+                left_lines.push(render_build_status_line(bs));
+            }
+            left_lines.push(Line::default());
+        }
     }
 
-    if !info.changelog.is_empty() {
+    if details_loading {
+        left_lines.push(Line::styled("Changelog:", Style::new().bold()));
+        left_lines.push(Line::from(vec![Span::styled(
+            format!("  {} loading…", super::spinner(model)),
+            Style::new().fg(Color::Yellow),
+        )]));
+    } else if !info.changelog.is_empty() {
         left_lines.push(Line::styled("Changelog:", Style::new().bold()));
         for entry in info.changelog.iter().take(3) {
             left_lines.push(Line::from(vec![
@@ -432,7 +479,12 @@ fn render_codestream_box(
 
     // CVEs section
     right_lines.push(Line::styled("  CVEs:", Style::new().bold()));
-    if cves.is_empty() {
+    if details_loading {
+        right_lines.push(Line::from(vec![Span::styled(
+            format!("    {} loading…", super::spinner(model)),
+            Style::new().fg(Color::Yellow),
+        )]));
+    } else if cves.is_empty() {
         right_lines
             .push(Line::styled("    (none)", Style::new().fg(Color::DarkGray)));
     } else if !is_expanded && cves.len() > 5 {
@@ -466,7 +518,12 @@ fn render_codestream_box(
 
     // Bugzilla section
     right_lines.push(Line::styled("  Bugzilla:", Style::new().bold()));
-    if bugs.is_empty() {
+    if details_loading {
+        right_lines.push(Line::from(vec![Span::styled(
+            format!("    {} loading…", super::spinner(model)),
+            Style::new().fg(Color::Yellow),
+        )]));
+    } else if bugs.is_empty() {
         right_lines
             .push(Line::styled("    (none)", Style::new().fg(Color::DarkGray)));
     } else if !is_expanded && bugs.len() > 5 {

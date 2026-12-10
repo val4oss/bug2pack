@@ -1505,21 +1505,23 @@ async fn details_screen_shows_package_preview_when_wide_and_toggles_with_p() {
 
     // On narrow terminal (< 110), preview is hidden
     let narrow = screen(&model, 100, 30);
-    assert!(!narrow.contains("Package: curl"));
+    assert!(!narrow.contains("Package Overview · curl"));
 
     // On wide terminal (>= 110), preview is shown
     let wide = screen(&model, 120, 30);
-    assert!(wide.contains("Package: curl"));
+    assert!(wide.contains("Package Overview · curl"));
+    assert!(wide.contains("Devel project (OBS):"));
+    assert!(wide.contains("Codestreams & Versions:"));
 
     // Press 'p' to toggle preview off
     drive(&mut model, [press(KeyCode::Char('p'))]).await;
     let wide_hidden = screen(&model, 120, 30);
-    assert!(!wide_hidden.contains("Package: curl"));
+    assert!(!wide_hidden.contains("Package Overview · curl"));
 
     // Press 'p' again to toggle preview back on
     drive(&mut model, [press(KeyCode::Char('p'))]).await;
     let wide_visible = screen(&model, 120, 30);
-    assert!(wide_visible.contains("Package: curl"));
+    assert!(wide_visible.contains("Package Overview · curl"));
 }
 
 #[tokio::test]
@@ -1549,8 +1551,8 @@ async fn package_preview_stacks_multiple_linked_packages() {
 
     // On wide terminal, both packages are shown in stacked cards
     let wide = screen(&model, 130, 35);
-    assert!(wide.contains("Package: curl"));
-    assert!(wide.contains("Package: openssl"));
+    assert!(wide.contains("Package Overview · curl"));
+    assert!(wide.contains("Package Overview · openssl"));
 }
 
 #[tokio::test]
@@ -1750,4 +1752,77 @@ async fn packages_screen_not_found_package_vs_project_error() {
             .not_found
             .contains(&(pkg.clone(), cs_factory.clone()))
     );
+}
+
+#[tokio::test]
+async fn two_phase_lazy_package_fetching_details_then_packages() {
+    let cs = b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
+    let settings = Settings {
+        codestreams: vec![cs.clone()],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    let pkg: b2p_app::domain::Package = "curl".parse().unwrap();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let key = (pkg.clone(), cs.clone());
+
+    let link = b2p_app::domain::PackageLink::new(
+        bug_id.clone(),
+        pkg.clone(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug_id.clone())
+        .or_default()
+        .package_links
+        .push(link);
+
+    // Open bug details
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    assert_eq!(model.screen(), Screen::Details);
+
+    // In Bug Details: versions are loaded, but details are NOT loaded!
+    assert!(model.packages.package_info.contains_key(&key));
+    let ver_info = &model.packages.package_info[&key];
+    assert!(!ver_info.version.is_empty());
+    assert!(!model.packages.details_loaded.contains(&key));
+
+    // Overview box renders versions
+    let shown_details = screen(&model, 120, 30);
+    assert!(shown_details.contains("Package Overview · curl"));
+    assert!(shown_details.contains("Codestreams & Versions:"));
+
+    // 2. Switch to Packages view (Tab 4)
+    // request_info_for_package sends LoadPackageDetails (not LoadPackageInfo)
+    let cmds = crate::update::request_info_for_package(&mut model, &pkg, false);
+    assert!(cmds.iter().any(|c| matches!(
+        c,
+        b2p_app::Command::LoadPackageDetails { codestream, .. }
+        if codestream == &cs
+    )));
+    assert!(!cmds.iter().any(|c| matches!(
+        c,
+        b2p_app::Command::LoadPackageInfo { codestream, .. }
+        if codestream == &cs
+    )));
+
+    // Drive into packages screen
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+
+    // Now full details are loaded!
+    assert!(model.packages.details_loaded.contains(&key));
+    let full_info = &model.packages.package_info[&key];
+    assert!(!full_info.changelog.is_empty());
+    assert!(!full_info.build_status.is_empty());
+
+    let shown_pkg = screen(&model, 120, 40);
+    assert!(shown_pkg.contains("openSUSE:Factory (OBS)"));
+    assert!(shown_pkg.contains("Build status:"));
+    assert!(shown_pkg.contains("Changelog:"));
 }

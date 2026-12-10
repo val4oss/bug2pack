@@ -282,14 +282,11 @@ Opened by pressing `Enter` on any Bug in Results or Groups.
 ### Package Preview Panel (Wide Terminals)
 
 On terminals with at least 110 columns, a package preview pane appears on the
-right-hand side of the Bug Details view. It displays live Build Service
-information for every linked Package across configured Codestreams:
-- Package version and development project.
-- Active build status per repository and architecture (`succeeded`, `failed`,
-  `building`). Inactive targets (`excluded`, `disabled`) are hidden.
-- Active submit and maintenance requests.
-- Changelog status indicating whether the current Bug ID or its CVEs are
-  already mentioned.
+right-hand side of the Bug Details view. It displays the Package Overview box
+for every linked Package:
+- Upstream development project in OBS.
+- Configured Codestreams and package versions.
+- Linked Bugs in bug2pack.
 
 Press `p` to toggle the preview pane on or off. On narrow terminals (< 110
 columns), the preview is hidden by default to keep the bug details legible.

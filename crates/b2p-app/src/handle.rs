@@ -14,8 +14,9 @@ use tokio::sync::mpsc;
 
 use crate::{
     AnnotationStore, AppError, Approval, DraftStore, EmailCheck, GetBug,
-    GroupStore, NoDraftStore, NoGroupStore, PackageInfo, SearchBugs, SearchHit,
-    SearchOutcome, TrackerRegistry, UpdateBug, UpdateOutcome,
+    GroupStore, NoDraftStore, NoGroupStore, PackageDetails, PackageInfo,
+    PackageVersion, SearchBugs, SearchHit, SearchOutcome, TrackerRegistry,
+    UpdateBug, UpdateOutcome,
 };
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
@@ -211,6 +212,29 @@ pub enum Command {
         /// Whether to bypass any cache.
         bypass_cache: bool,
     },
+    /// Read only the version of a Package in a Codestream.
+    LoadPackageVersion {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package to read.
+        package: Package,
+        /// The Codestream to read from.
+        codestream: Codestream,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
+    },
+    /// Read the details (builds, changelog, requests) of a Package in a
+    /// Codestream.
+    LoadPackageDetails {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package to read.
+        package: Package,
+        /// The Codestream to read from.
+        codestream: Codestream,
+        /// Whether to bypass any cache.
+        bypass_cache: bool,
+    },
 }
 
 impl Command {
@@ -237,6 +261,66 @@ impl Command {
         codestream: Codestream,
     ) -> Self {
         Self::LoadPackageInfo {
+            id,
+            package,
+            codestream,
+            bypass_cache: true,
+        }
+    }
+
+    /// Read only the version of a Package in a Codestream.
+    #[must_use]
+    pub const fn load_package_version(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageVersion {
+            id,
+            package,
+            codestream,
+            bypass_cache: false,
+        }
+    }
+
+    /// Read only the version of a Package in a Codestream, bypassing cache.
+    #[must_use]
+    pub const fn load_package_version_fresh(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageVersion {
+            id,
+            package,
+            codestream,
+            bypass_cache: true,
+        }
+    }
+
+    /// Read details of a Package in a Codestream.
+    #[must_use]
+    pub const fn load_package_details(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageDetails {
+            id,
+            package,
+            codestream,
+            bypass_cache: false,
+        }
+    }
+
+    /// Read details of a Package in a Codestream, bypassing cache.
+    #[must_use]
+    pub const fn load_package_details_fresh(
+        id: RequestId,
+        package: Package,
+        codestream: Codestream,
+    ) -> Self {
+        Self::LoadPackageDetails {
             id,
             package,
             codestream,
@@ -500,6 +584,28 @@ pub enum Event {
         codestream: Codestream,
         /// The result from the Build Service.
         result: Result<Box<PackageInfo>, AppError>,
+    },
+    /// A [`Command::LoadPackageVersion`] finished.
+    PackageVersionLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Package requested.
+        package: Package,
+        /// The Codestream requested.
+        codestream: Codestream,
+        /// The result from the Build Service.
+        result: Result<PackageVersion, AppError>,
+    },
+    /// A [`Command::LoadPackageDetails`] finished.
+    PackageDetailsLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Package requested.
+        package: Package,
+        /// The Codestream requested.
+        codestream: Codestream,
+        /// The result from the Build Service.
+        result: Result<Box<PackageDetails>, AppError>,
     },
 }
 
@@ -815,6 +921,62 @@ impl App {
                     Err(e) => Err(e),
                 };
                 Event::PackageInfoLoaded {
+                    id,
+                    package,
+                    codestream,
+                    result,
+                }
+            }
+            Command::LoadPackageVersion {
+                id,
+                package,
+                codestream,
+                bypass_cache,
+            } => {
+                let result = match self.build_services.get(&codestream.instance)
+                {
+                    Ok(service) => {
+                        if bypass_cache {
+                            service
+                                .package_version_fresh(&package, &codestream)
+                                .await
+                        } else {
+                            service.package_version(&package, &codestream).await
+                        }
+                    }
+                    Err(e) => Err(e),
+                };
+                Event::PackageVersionLoaded {
+                    id,
+                    package,
+                    codestream,
+                    result,
+                }
+            }
+            Command::LoadPackageDetails {
+                id,
+                package,
+                codestream,
+                bypass_cache,
+            } => {
+                let result = match self.build_services.get(&codestream.instance)
+                {
+                    Ok(service) => {
+                        if bypass_cache {
+                            service
+                                .package_details_fresh(&package, &codestream)
+                                .await
+                                .map(Box::new)
+                        } else {
+                            service
+                                .package_details(&package, &codestream)
+                                .await
+                                .map(Box::new)
+                        }
+                    }
+                    Err(e) => Err(e),
+                };
+                Event::PackageDetailsLoaded {
                     id,
                     package,
                     codestream,

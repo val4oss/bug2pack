@@ -6,6 +6,11 @@
 
 ### Added
 
+- Two-phase lazy package fetching, retrieving only package versions in
+  the Bug Details view and deferring build and changelog data until
+  entering the Packages view.
+- Unified Package Overview box in Bug Details matching the Packages
+  view format.
 - Multi-line note editing in the Note dialog (`n`), allowing `Enter` to create
   new lines, and `Ctrl-Enter` (or `Ctrl-S`) to save.
 - Display of both `created at` and `updated at` timestamps on Notes with

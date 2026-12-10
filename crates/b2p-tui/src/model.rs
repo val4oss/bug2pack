@@ -391,6 +391,9 @@ pub struct PackagesState {
     pub ensure_visible: Cell<bool>,
     /// Projects whose changelog references are expanded.
     pub expanded_projects: std::collections::HashSet<Codestream>,
+    /// Packages and codestreams whose full details (builds, changelog,
+    /// requests) have been loaded.
+    pub details_loaded: std::collections::HashSet<(Package, Codestream)>,
 }
 
 impl PackagesState {

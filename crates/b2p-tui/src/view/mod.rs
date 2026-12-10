@@ -20,7 +20,6 @@ mod text;
 pub(crate) use packages::sorted_codestreams;
 pub(crate) use search::is_email;
 
-use b2p_app::domain::extract_references;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
@@ -179,41 +178,8 @@ const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 pub(crate) fn spinner(model: &Model) -> &'static str {
     SPINNER[model.spinner % SPINNER.len()]
 }
-fn render_preview_build_status(
-    bs: &b2p_app::BuildStatus,
-    inner_width: usize,
-) -> Line<'static> {
-    let state_style = match bs.state.as_str() {
-        "succeeded" => Style::new().fg(PRIMARY).bold(),
-        "failed" | "broken" | "unresolvable" => {
-            Style::new().fg(Color::Red).bold()
-        }
-        "building" | "scheduled" => Style::new().fg(Color::Yellow),
-        _ => Style::new().fg(Color::DarkGray),
-    };
 
-    let target = format!("{}:{}", bs.repository, bs.arch);
-    let state_w = bs.state.len();
-    let max_target = inner_width.saturating_sub(state_w + 6);
-    let shown_target = if target.len() > max_target && max_target > 4 {
-        format!("{}…", &target[..max_target - 1])
-    } else {
-        target
-    };
-    Line::from(vec![
-        Span::raw("    "),
-        Span::raw(format!(
-            "{:<width$} ",
-            shown_target,
-            width = max_target.min(20)
-        )),
-        Span::styled(bs.state.clone(), state_style),
-    ])
-}
-
-/// Render the package preview area shared by the packages and details
-/// screens.
-#[allow(clippy::too_many_lines)]
+/// Render the package preview area on the details screen.
 pub(super) fn render_package_preview(
     model: &Model,
     details: &crate::model::DetailsState,
@@ -224,7 +190,6 @@ pub(super) fn render_package_preview(
         return;
     }
     let box_width = usize::from(area.width);
-    let inner_width = box_width.saturating_sub(2);
     let bug_id = &details.bug_id;
     let bug = model.bugs.get(bug_id).unwrap_or(&details.fallback);
 
@@ -272,140 +237,11 @@ pub(super) fn render_package_preview(
             if idx > 0 {
                 all_lines.push(Line::default());
             }
-            let title = format!("Package: {pkg}");
-            let mut content = Vec::new();
-
-            let sorted = sorted_codestreams(&model.codestreams);
-            if sorted.is_empty() {
-                content.push(Line::styled(
-                    "No Codestreams configured.",
-                    Style::new().dim(),
-                ));
-            } else {
-                for (cs_idx, cs) in sorted.iter().enumerate() {
-                    if cs_idx > 0 {
-                        content.push(Line::default());
-                    }
-                    content.push(Line::from(vec![
-                        Span::styled("• ", Style::new().fg(PRIMARY).bold()),
-                        Span::styled(cs.project.clone(), Style::new().bold()),
-                        Span::styled(
-                            format!(" ({})", cs.instance.to_uppercase()),
-                            Style::new().fg(Color::DarkGray),
-                        ),
-                    ]));
-
-                    let key = (pkg.clone(), cs.clone());
-                    if let Some(info) = model.packages.package_info.get(&key) {
-                        let mut ver_spans = vec![
-                            Span::styled("  Version: ", Style::new().bold()),
-                            Span::raw(info.version.clone()),
-                        ];
-                        if let Some(dev) = &info.devel_project {
-                            ver_spans.push(Span::styled(
-                                format!(" (devel: {dev})"),
-                                Style::new().fg(Color::DarkGray),
-                            ));
-                        }
-                        content.push(Line::from(ver_spans));
-
-                        let active_builds: Vec<&b2p_app::BuildStatus> = info
-                            .build_status
-                            .iter()
-                            .filter(|bs| bs.is_active())
-                            .collect();
-                        if !active_builds.is_empty() {
-                            content.push(Line::styled(
-                                "  Build status:",
-                                Style::new().bold(),
-                            ));
-                            for bs in active_builds {
-                                content.push(render_preview_build_status(
-                                    bs,
-                                    inner_width,
-                                ));
-                            }
-                        }
-
-                        if !info.open_requests.is_empty() {
-                            content.push(Line::from(vec![
-                                Span::styled(
-                                    "  Requests: ",
-                                    Style::new().bold(),
-                                ),
-                                Span::raw(info.open_requests.join(", ")),
-                            ]));
-                        }
-
-                        let bug_target = b2p_app::domain::ReferenceTarget::Bug(
-                            bug_id.clone(),
-                        );
-                        let mut matched_dates = Vec::new();
-                        for entry in &info.changelog {
-                            let refs = extract_references(&entry.text);
-                            let has_bug = refs.iter().any(|r| r == &bug_target);
-                            let has_cve = bug.cves.iter().any(|cve| {
-                                let cve_t =
-                                    b2p_app::domain::ReferenceTarget::Cve(
-                                        cve.clone(),
-                                    );
-                                refs.iter().any(|r| r == &cve_t)
-                            });
-                            if has_bug || has_cve {
-                                matched_dates.push(
-                                    entry.date.strftime("%Y-%m-%d").to_string(),
-                                );
-                            }
-                        }
-                        if !matched_dates.is_empty() {
-                            content.push(Line::from(vec![
-                                Span::styled(
-                                    "  ✓ Changelog: ",
-                                    Style::new().fg(PRIMARY).bold(),
-                                ),
-                                Span::styled(
-                                    format!(
-                                        "mentioned in {}",
-                                        matched_dates[0]
-                                    ),
-                                    Style::new().fg(PRIMARY),
-                                ),
-                            ]));
-                        } else {
-                            content.push(Line::from(vec![
-                                Span::styled(
-                                    "  - Changelog: ",
-                                    Style::new().fg(Color::DarkGray),
-                                ),
-                                Span::styled(
-                                    "not mentioned yet",
-                                    Style::new().fg(Color::DarkGray),
-                                ),
-                            ]));
-                        }
-                    } else if model.packages.not_found.contains(&key) {
-                        content.push(Line::from(vec![Span::styled(
-                            "  not found in this codestream",
-                            Style::new().fg(Color::DarkGray),
-                        )]));
-                    } else if let Some(err) = model.packages.errors.get(&key) {
-                        content.push(Line::from(vec![
-                            Span::styled("  ✗ ", Style::new().fg(Color::Red)),
-                            Span::styled(
-                                err.clone(),
-                                Style::new().fg(Color::Red),
-                            ),
-                        ]));
-                    } else {
-                        content.push(Line::from(vec![Span::styled(
-                            format!("  {} loading…", spinner(model)),
-                            Style::new().fg(Color::Yellow),
-                        )]));
-                    }
-                }
-            }
-
-            all_lines.extend(boxed_section(&title, content, preview_frame));
+            all_lines.extend(packages::render_overview_box(
+                model,
+                pkg,
+                preview_frame,
+            ));
         }
 
         all_lines.push(Line::default());

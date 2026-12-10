@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use b2p_app::{AppError, BuildService, BuildStatus, PackageSource};
+use b2p_app::{
+    AppError, BuildService, BuildStatus, ChangelogEntry, PackageSource,
+    PackageVersion,
+};
 use b2p_domain::{Codestream, Package, parse_changes};
 
 use crate::dto::{CollectionDto, PackageMetaDto, ResultListDto, SourceInfoDto};
@@ -57,11 +60,11 @@ impl BuildService for ObsAdapter {
         &self.name
     }
 
-    async fn package_source(
+    async fn package_version(
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<PackageSource, AppError> {
+    ) -> Result<PackageVersion, AppError> {
         let prj = &codestream.project;
         let pkg = package.as_str();
 
@@ -99,21 +102,44 @@ impl BuildService for ObsAdapter {
                 Err(e) => return Err(e),
             };
 
-        // 3. Changelog from <package>.changes?expand=1 (optional, ignore 404)
-        let changes_path =
-            format!("/source/{prj}/{pkg}/{pkg}.changes?expand=1");
-        let changelog =
-            match self.runner.run(&self.api_url, &changes_path).await {
-                Ok(text) => parse_changes(&text),
-                Err(AppError::NotFound(_)) => Vec::new(),
-                Err(e) => return Err(e),
-            };
-
-        Ok(PackageSource {
+        Ok(PackageVersion {
             package: package.clone(),
             codestream: codestream.clone(),
             version,
             devel_project,
+        })
+    }
+
+    async fn package_changelog(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<ChangelogEntry>, AppError> {
+        let prj = &codestream.project;
+        let pkg = package.as_str();
+        let changes_path =
+            format!("/source/{prj}/{pkg}/{pkg}.changes?expand=1");
+        match self.runner.run(&self.api_url, &changes_path).await {
+            Ok(text) => Ok(parse_changes(&text)),
+            Err(AppError::NotFound(_)) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn package_source(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageSource, AppError> {
+        let (version_info, changelog) = tokio::try_join!(
+            self.package_version(package, codestream),
+            self.package_changelog(package, codestream),
+        )?;
+        Ok(PackageSource {
+            package: version_info.package,
+            codestream: version_info.codestream,
+            version: version_info.version,
+            devel_project: version_info.devel_project,
             changelog,
         })
     }

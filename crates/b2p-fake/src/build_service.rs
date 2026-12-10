@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use b2p_app::{
-    AppError, BuildService, BuildStatus, PackageInfo, PackageSource,
+    AppError, BuildService, BuildStatus, ChangelogEntry, PackageInfo,
+    PackageSource, PackageVersion,
 };
 use b2p_domain::{Codestream, Package};
 
@@ -64,6 +65,49 @@ impl FakeBuildService {
 impl BuildService for FakeBuildService {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    async fn package_version(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<PackageVersion, AppError> {
+        self.faults.gate().await?;
+        let p = self
+            .packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "Package not found: {package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })?;
+        Ok(PackageVersion {
+            package: p.package.clone(),
+            codestream: p.codestream.clone(),
+            version: p.version.clone(),
+            devel_project: p.devel_project.clone(),
+        })
+    }
+
+    async fn package_changelog(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<ChangelogEntry>, AppError> {
+        self.faults.gate().await?;
+        let p = self
+            .packages
+            .iter()
+            .find(|p| &p.package == package && &p.codestream == codestream)
+            .ok_or_else(|| {
+                AppError::NotFound(format!(
+                    "Package not found: {package} in {}:{}",
+                    codestream.instance, codestream.project
+                ))
+            })?;
+        Ok(p.changelog.clone())
     }
 
     async fn package_source(
