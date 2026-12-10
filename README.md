@@ -2,9 +2,9 @@
 
 <div align="center">
   <img 
-    src="docs/img/logo.png"
+    src="docs/img/logo-full.png"
     alt="bug2pack project logo"
-    width="128" height="128"
+    width="256" height="256"
   >
   <p align="center">
     Bur repport to Package.
