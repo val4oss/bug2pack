@@ -190,9 +190,7 @@ pub(super) fn fields(
     };
     let mut rows: Vec<(&str, Value)> = Vec::new();
 
-    if detailed {
-        rows.push(("URL", plain(bug.id.url())));
-    }
+    rows.push(("URL", plain(bug.id.url())));
 
     let openness = match bug.status.openness() {
         Openness::Open => "open",
@@ -677,11 +675,25 @@ mod tests {
         };
         for width in [14, 20, 24, 40] {
             let rows = plain(&fields(&hit.roles, &bug, width, false, None));
-            let status: Vec<&String> = rows.iter().take(2).collect();
+            let start = rows.iter().position(|r| r.contains("Status")).unwrap();
+            let status: Vec<&String> =
+                rows.iter().skip(start).take(2).collect();
             let joined = status.iter().map(|r| r.trim()).collect::<Vec<_>>();
             let text = joined.join(" ");
             assert!(text.contains("NEW"), "width {width}: {rows:?}");
             assert!(text.contains("(open)"), "width {width}: {rows:?}");
+        }
+    }
+
+    #[test]
+    fn url_is_shown_in_preview_and_details() {
+        let bug = bug_with(Vec::new());
+        for detailed in [false, true] {
+            let rows = plain(&fields(&[], &bug, 80, detailed, None));
+            let has_url = rows
+                .iter()
+                .any(|r| r.contains("URL") && r.contains(&bug.id.url()));
+            assert!(has_url, "detailed {detailed}: {rows:?}");
         }
     }
 

@@ -36,6 +36,8 @@
 
 ### Changed
 
+- Added bug URL to the Bug Preview fields list below Summary and before
+  Status with a grey label, matching the Bug Details view.
 - Unified the bug list in the Groups view with the Results screen bug list,
   reusing the same dynamic columns, cell styling, and selection marker.
 - Moved bug URL in Bug Details view to be a labeled field below the
