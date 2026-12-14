@@ -1074,12 +1074,7 @@ fn switch_to_groups(model: &mut Model) -> Vec<Command> {
 
 fn switch_to_packages(model: &mut Model) -> Vec<Command> {
     model.push(Screen::Packages);
-    let linked = model.linked_packages();
-    if model.packages.active_package.is_none() && !linked.is_empty() {
-        let idx = model.packages.selected.min(linked.len() - 1);
-        model.packages.active_package = Some(linked[idx].0.clone());
-    }
-    request_package_info(model, false)
+    Vec::new()
 }
 
 fn switch_to_packages_with(
@@ -1341,49 +1336,97 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             }
             Vec::new()
         }
-        Some(Action::Open) => {
-            if let PackagesFocus::Project(ref cs) = model.packages.focus {
+        Some(Action::Open) => match model.packages.focus {
+            PackagesFocus::List => {
+                let linked = model.linked_packages();
+                if !linked.is_empty() {
+                    let idx = model.packages.selected.min(linked.len() - 1);
+                    let pkg = linked[idx].0.clone();
+                    model.packages.active_package = Some(pkg);
+                    model.packages.selected_bug = 0;
+                    model.packages.focus = PackagesFocus::Overview;
+                    request_package_info(model, false)
+                } else {
+                    Vec::new()
+                }
+            }
+            PackagesFocus::Overview => {
+                if let Some(pkg) = &model.packages.active_package {
+                    let linked_bugs = model.linked_bugs_for_package(pkg);
+                    let idx = model.packages.selected_bug;
+                    if let Some(bug_id) = linked_bugs.get(idx).cloned() {
+                        let fallback =
+                            model.bugs.get(&bug_id).cloned().unwrap_or_else(
+                                || {
+                                    Bug::new(
+                                        bug_id.clone(),
+                                        String::new(),
+                                        b2p_app::domain::Status::new(
+                                            "UNKNOWN",
+                                            b2p_app::domain::Openness::Open,
+                                        ),
+                                    )
+                                },
+                            );
+                        model.details =
+                            Some(DetailsState::new_popup(fallback, Vec::new()));
+                        model.push(Screen::Details);
+                        let request_id = model.next_request_id();
+                        model.bug_requests.insert(request_id, bug_id.clone());
+                        vec![
+                            Command::open_bug(request_id, bug_id.clone()),
+                            Command::LoadAnnotations {
+                                id: model.next_request_id(),
+                                bug_id,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                }
+            }
+            PackagesFocus::Project(ref cs) => {
                 if model.packages.expanded_projects.contains(cs) {
                     model.packages.expanded_projects.remove(cs);
                 } else {
                     model.packages.expanded_projects.insert(cs.clone());
                 }
-            } else if model.packages.focus == PackagesFocus::List {
-                cycle_packages_focus(model, true);
+                Vec::new()
+            }
+        },
+        Some(Action::Up) => {
+            match model.packages.focus {
+                PackagesFocus::List => {
+                    model.packages.up();
+                }
+                PackagesFocus::Overview => {
+                    model.packages.bug_up();
+                }
+                PackagesFocus::Project(_) => {
+                    model.packages.scroll.apply(Action::Up);
+                }
             }
             Vec::new()
         }
-        Some(Action::Up) => {
-            if model.packages.focus != PackagesFocus::List {
-                model.packages.scroll.apply(Action::Up);
-                Vec::new()
-            } else {
-                let linked = model.linked_packages();
-                model.packages.up();
-                if !linked.is_empty() {
-                    let idx = model.packages.selected.min(linked.len() - 1);
-                    model.packages.active_package = Some(linked[idx].0.clone());
-                    request_package_info(model, false)
-                } else {
-                    Vec::new()
-                }
-            }
-        }
         Some(Action::Down) => {
-            if model.packages.focus != PackagesFocus::List {
-                model.packages.scroll.apply(Action::Down);
-                Vec::new()
-            } else {
-                let linked = model.linked_packages();
-                model.packages.down(linked.len());
-                if !linked.is_empty() {
-                    let idx = model.packages.selected.min(linked.len() - 1);
-                    model.packages.active_package = Some(linked[idx].0.clone());
-                    request_package_info(model, false)
-                } else {
-                    Vec::new()
+            match model.packages.focus {
+                PackagesFocus::List => {
+                    let total = model.linked_packages().len();
+                    model.packages.down(total);
+                }
+                PackagesFocus::Overview => {
+                    if let Some(pkg) = &model.packages.active_package {
+                        let total = model.linked_bugs_for_package(pkg).len();
+                        model.packages.bug_down(total);
+                    }
+                }
+                PackagesFocus::Project(_) => {
+                    model.packages.scroll.apply(Action::Down);
                 }
             }
+            Vec::new()
         }
         Some(Action::PageUp) => {
             model.packages.scroll.apply(Action::PageUp);
@@ -1394,19 +1437,34 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             Vec::new()
         }
         Some(Action::Top) => {
-            if model.packages.focus != PackagesFocus::List {
-                model.packages.scroll.apply(Action::Top);
-            } else {
-                model.packages.selected = 0;
+            match model.packages.focus {
+                PackagesFocus::List => {
+                    model.packages.selected = 0;
+                }
+                PackagesFocus::Overview => {
+                    model.packages.selected_bug = 0;
+                }
+                PackagesFocus::Project(_) => {
+                    model.packages.scroll.apply(Action::Top);
+                }
             }
             Vec::new()
         }
         Some(Action::Bottom) => {
-            if model.packages.focus != PackagesFocus::List {
-                model.packages.scroll.apply(Action::Bottom);
-            } else {
-                let linked = model.linked_packages();
-                model.packages.selected = linked.len().saturating_sub(1);
+            match model.packages.focus {
+                PackagesFocus::List => {
+                    let linked = model.linked_packages();
+                    model.packages.selected = linked.len().saturating_sub(1);
+                }
+                PackagesFocus::Overview => {
+                    if let Some(pkg) = &model.packages.active_package {
+                        let total = model.linked_bugs_for_package(pkg).len();
+                        model.packages.selected_bug = total.saturating_sub(1);
+                    }
+                }
+                PackagesFocus::Project(_) => {
+                    model.packages.scroll.apply(Action::Bottom);
+                }
             }
             Vec::new()
         }
@@ -1433,7 +1491,12 @@ fn selected_bug(model: &Model) -> Option<Bug> {
             Screen::Details => {
                 model.details.as_ref().map(|d| d.fallback.clone())
             }
-            Screen::Search | Screen::Packages => None,
+            Screen::Packages => model
+                .results
+                .as_ref()
+                .and_then(|r| r.rows().find(|h| h.bug.id == id))
+                .map(|h| h.bug.clone()),
+            Screen::Search => None,
         })
 }
 

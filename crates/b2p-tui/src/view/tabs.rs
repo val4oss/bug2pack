@@ -20,7 +20,14 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
 
     let active_tab = match model.screen() {
         Screen::Search => 1,
-        Screen::Results | Screen::Details => 2,
+        Screen::Results => 2,
+        Screen::Details => {
+            if model.details.as_ref().is_some_and(|d| d.as_popup) {
+                4
+            } else {
+                2
+            }
+        }
         Screen::Groups => 3,
         Screen::Packages => 4,
     };

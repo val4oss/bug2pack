@@ -321,6 +321,19 @@ pub(super) fn render_package_preview(
     );
 }
 
+/// A `width` by `height` rectangle centered inside `area`.
+pub(crate) fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let [row] = area.layout(
+        &Layout::vertical([Constraint::Length(height)])
+            .flex(ratatui::layout::Flex::Center),
+    );
+    let [popup] = row.layout(
+        &Layout::horizontal([Constraint::Length(width)])
+            .flex(ratatui::layout::Flex::Center),
+    );
+    popup
+}
+
 /// Draw the visible screen, the top tabs, bottom bar, and overlays.
 pub fn view(model: &Model, frame: &mut Frame) {
     model.clear_regions();
@@ -335,7 +348,15 @@ pub fn view(model: &Model, frame: &mut Frame) {
         match model.screen() {
             Screen::Search => search::render(model, frame, body),
             Screen::Results => results::render(model, frame, body),
-            Screen::Details => details::render(model, frame, body),
+            Screen::Details => {
+                if model.details.as_ref().is_some_and(|d| d.as_popup) {
+                    packages::render(model, frame, body);
+                    model.clear_regions();
+                    details::render_popup(model, frame, body);
+                } else {
+                    details::render(model, frame, body);
+                }
+            }
             Screen::Groups => groups::render(model, frame, body),
             Screen::Packages => packages::render(model, frame, body),
         }
@@ -347,7 +368,15 @@ pub fn view(model: &Model, frame: &mut Frame) {
         match model.screen() {
             Screen::Search => search::render(model, frame, frame.area()),
             Screen::Results => results::render(model, frame, frame.area()),
-            Screen::Details => details::render(model, frame, frame.area()),
+            Screen::Details => {
+                if model.details.as_ref().is_some_and(|d| d.as_popup) {
+                    packages::render(model, frame, frame.area());
+                    model.clear_regions();
+                    details::render_popup(model, frame, frame.area());
+                } else {
+                    details::render(model, frame, frame.area());
+                }
+            }
             Screen::Groups => groups::render(model, frame, frame.area()),
             Screen::Packages => packages::render(model, frame, frame.area()),
         }

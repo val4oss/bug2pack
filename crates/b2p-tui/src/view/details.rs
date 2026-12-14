@@ -2,15 +2,35 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Style, Stylize};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
 use super::preview::{activity_lines, comment_threads, fields};
 use super::spinner;
 use super::text::{one_line, wrap};
 use super::{BoxFrame, boxed_section, note_header_line};
 use crate::model::{DetailsFocus, Model, Zone};
+
+/// Draw the Bug details inside a centered floating popup overlay.
+pub(super) fn render_popup(model: &Model, frame: &mut Frame, area: Rect) {
+    if area.width < 10 || area.height < 4 {
+        return;
+    }
+    let margin_x = if area.width >= 100 { 3 } else { 1 };
+    let margin_y = if area.height >= 20 { 1 } else { 0 };
+    let width = area.width.saturating_sub(margin_x * 2).max(10);
+    let height = area.height.saturating_sub(margin_y * 2).max(4);
+    let popup = super::centered(area, width, height);
+    frame.render_widget(Clear, popup);
+
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(Color::DarkGray));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    render(model, frame, inner);
+}
 
 pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let Some(details) = model.details.as_ref() else {

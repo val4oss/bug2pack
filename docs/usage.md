@@ -457,9 +457,10 @@ and IBS) across configured Codestreams.
 
 - Displays every source Package carrying at least one Package Link in your
   local Annotations, sorted alphabetically with linked Bug counts.
-- `j` / `k` or `Down` / `Up`: Move the selection cursor to another Package.
-  Selecting a Package automatically loads its data across all configured
-  Codestreams.
+- `j` / `k` or `Down` / `Up`: Move the selection cursor to another Package
+  without loading or fetching data.
+- `Enter`: Load the selected Package across all configured Codestreams and
+  move focus to the Package Overview box.
 
 ### Right Panel: Package Overview and Project Boxes
 
@@ -471,7 +472,9 @@ rounded boxes:
    - **Codestreams & Versions**: A table of configured Codestreams starting
      with `openSUSE:Factory`, displaying the package version for each.
    - **Linked Bugs in bug2pack**: Every Bug carrying a Package Link to this
-     Package, with its Bug ID and summary.
+     Package, with its Bug ID and summary. Bugs in this list are selectable
+     using `j` / `k` or `Down` / `Up`. Pressing `Enter` opens the Bug Details
+     in a floating popup modal.
 
 2. **Project Boxes (per Codestream)**:
    Each configured Codestream has its own box with a 2-column layout:
@@ -490,13 +493,20 @@ rounded boxes:
 
 - `Tab` / `Shift-Tab`: Cycle focus through boxes one by one (Package list,
   Package Overview, and each Codestream project box).
-- `Enter`: When focused on a Project box, expand or collapse the list of
-  referenced CVEs and Bugzilla bugs (showing up to 5 by default).
-- `j` / `k` or `Down` / `Up`: Move package selection (when list is focused) or
-  scroll details (when a details box is focused).
+- `Enter`:
+  - On the Package list: fetch and load the chosen Package.
+  - On the Package Overview: open the selected linked Bug in a floating
+    Bug Details popup overlay (without package preview pane).
+  - On a Project box: expand or collapse the list of referenced CVEs and
+    Bugzilla bugs (showing up to 5 by default).
+- `j` / `k` or `Down` / `Up`:
+  - On the Package list: move cursor selection without fetching.
+  - On Package Overview: navigate through the linked Bugs list.
+  - On a Project box: scroll package details and changelogs.
 - `PageUp` / `PageDown`: Scroll through package details and changelogs.
 - `r`: Refresh package info across all Codestreams, bypassing cached data.
-- `Esc`: Return focus to list (if on details) or return to previous screen.
+- `Esc`: Return focus to list (if on details) or return to previous screen
+  (or close floating popup).
 
 ---
 

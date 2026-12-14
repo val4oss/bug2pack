@@ -378,6 +378,10 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   - Tab 4 lists the Packages that carry a Package Link, with the number of
     Bugs linked to each; `Enter` opens one. A Package Link in the details
     of a Bug opens the same view; `Esc` goes back where it came from.
+  - In the Package Overview box, linked Bugs are selectable with arrow
+    keys; `Enter` opens the Bug details in a floating popup overlay without
+    the package preview pane, allowing comments, replies, and field
+    edits. `Esc` closes the popup and returns to the Packages view.
   - One section per Codestream: version, devel project, build status per
     repository and architecture, open requests, then the last changelog
     entries with their Changelog References highlighted. A Codestream

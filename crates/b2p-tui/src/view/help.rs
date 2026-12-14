@@ -1,7 +1,7 @@
 //! The help overlay: the keys of the screen underneath, in a popup.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
@@ -27,7 +27,7 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         .unwrap_or(u16::MAX)
         .saturating_add(2)
         .min(area.height);
-    let popup = centered(area, MAX_WIDTH.min(area.width), height);
+    let popup = super::centered(area, MAX_WIDTH.min(area.width), height);
 
     frame.render_widget(Clear, popup);
     let block = panel("Help", true);
@@ -36,19 +36,6 @@ pub(super) fn render(model: &Model, frame: &mut Frame, area: Rect) {
 
     let scroll = help.scroll.fit(lines.len(), inner.height);
     frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
-}
-
-/// A `width` by `height` rectangle in the middle of `area`.
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let [row] = area.layout(
-        &Layout::vertical([Constraint::Length(height)])
-            .flex(ratatui::layout::Flex::Center),
-    );
-    let [popup] = row.layout(
-        &Layout::horizontal([Constraint::Length(width)])
-            .flex(ratatui::layout::Flex::Center),
-    );
-    popup
 }
 
 fn content(model: &Model) -> Vec<Line<'static>> {

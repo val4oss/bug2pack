@@ -69,9 +69,20 @@ fn render_package_list(
 
     for (i, (pkg, count)) in linked.iter().enumerate() {
         let is_selected = i == selected_idx;
-        let prefix = if is_selected { "▶ " } else { "  " };
-        let style = if is_selected {
+        let is_active = model.packages.active_package.as_ref() == Some(pkg);
+        let prefix = if is_selected {
+            "▶ "
+        } else if is_active {
+            "● "
+        } else {
+            "  "
+        };
+        let style = if is_selected && is_focused {
             Style::new().fg(super::PRIMARY).bold()
+        } else if is_selected {
+            Style::new().fg(super::PRIMARY)
+        } else if is_active {
+            Style::new().fg(Color::White).bold()
         } else {
             Style::new().fg(Color::Gray)
         };
@@ -128,7 +139,7 @@ fn render_package_details(model: &Model, frame: &mut Frame, area: Rect) {
         let lines = vec![
             Line::default(),
             Line::styled(
-                "  Select a Package from the list on the left.",
+                "  Select a Package from the list on the left and press Enter.",
                 Style::new().dim(),
             ),
         ];
@@ -362,36 +373,59 @@ pub(crate) fn render_overview_box(
         "Linked Bugs in bug2pack:",
         Style::new().bold(),
     ));
-    let mut linked_bugs: Vec<b2p_app::domain::BugId> = Vec::new();
-    for (bug_id, ann) in &model.annotations {
-        if ann.package_links.iter().any(|l| &l.package == pkg) {
-            linked_bugs.push(bug_id.clone());
-        }
-    }
-    linked_bugs.sort();
+    let linked_bugs = model.linked_bugs_for_package(pkg);
 
     if linked_bugs.is_empty() {
         content
             .push(Line::styled("  (none)", Style::new().fg(Color::DarkGray)));
     } else {
-        for bug_id in linked_bugs {
-            let summary =
-                model.bugs.get(&bug_id).map(|b| b.summary.as_str()).or_else(
-                    || {
-                        model
-                            .results
-                            .as_ref()
-                            .and_then(|r| r.rows().find(|h| h.bug.id == bug_id))
-                            .map(|h| h.bug.summary.as_str())
-                    },
-                );
+        let is_overview_focused =
+            model.packages.focus == crate::model::PackagesFocus::Overview;
+        let selected_bug_idx = model
+            .packages
+            .selected_bug
+            .min(linked_bugs.len().saturating_sub(1));
+
+        for (i, bug_id) in linked_bugs.iter().enumerate() {
+            let is_selected = i == selected_bug_idx;
+            let summary = model
+                .bugs
+                .get(bug_id)
+                .map(|b| b.summary.as_str())
+                .or_else(|| {
+                    model
+                        .results
+                        .as_ref()
+                        .and_then(|r| r.rows().find(|h| &h.bug.id == bug_id))
+                        .map(|h| h.bug.summary.as_str())
+                });
+            let prefix = if is_selected { "▶ " } else { "  " };
+            let prefix_style = if is_selected && is_overview_focused {
+                Style::new().fg(PRIMARY).bold()
+            } else if is_selected {
+                Style::new().fg(Color::DarkGray).bold()
+            } else {
+                Style::new().fg(Color::DarkGray)
+            };
+            let id_style = if is_selected && is_overview_focused {
+                Style::new().fg(PRIMARY).bold()
+            } else if is_selected {
+                Style::new().bold()
+            } else {
+                Style::new().fg(Color::Gray)
+            };
             let mut bug_spans = vec![
-                Span::styled("  • ", Style::new().fg(PRIMARY)),
-                Span::styled(bug_id.to_string(), Style::new().bold()),
+                Span::styled(prefix, prefix_style),
+                Span::styled(bug_id.to_string(), id_style),
             ];
             if let Some(s) = summary {
-                bug_spans.push(Span::raw(format!(": {s}")));
-            } else if model.failed.contains_key(&bug_id) {
+                let summary_style = if is_selected && is_overview_focused {
+                    Style::new().bold()
+                } else {
+                    Style::new().fg(Color::Gray)
+                };
+                bug_spans.push(Span::styled(format!(": {s}"), summary_style));
+            } else if model.failed.contains_key(bug_id) {
                 bug_spans.push(Span::styled(
                     " (unavailable)",
                     Style::new().fg(Color::DarkGray),

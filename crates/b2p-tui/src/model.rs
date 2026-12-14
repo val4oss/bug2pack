@@ -178,6 +178,8 @@ pub struct DetailsState {
     pub terminal_width: Cell<u16>,
     /// Scroll offset for the package preview pane.
     pub preview_scroll: Scroller,
+    /// Whether the details are shown as a popup overlay.
+    pub as_popup: bool,
 }
 
 impl DetailsState {
@@ -197,13 +199,24 @@ impl DetailsState {
             show_package_preview: true,
             terminal_width: Cell::new(0),
             preview_scroll: Scroller::new(),
+            as_popup: false,
         }
+    }
+
+    /// The details of `fallback` in a floating popup (no package preview).
+    #[must_use]
+    pub fn new_popup(fallback: Bug, roles: Vec<Role>) -> Self {
+        let mut details = Self::new(fallback, roles);
+        details.as_popup = true;
+        details.show_package_preview = false;
+        details
     }
 
     /// Whether the package preview pane is currently visible.
     #[must_use]
     pub fn is_preview_visible(&self) -> bool {
-        self.show_package_preview
+        !self.as_popup
+            && self.show_package_preview
             && self.terminal_width.get() >= Self::MIN_PREVIEW_WIDTH
     }
 
@@ -375,6 +388,8 @@ pub enum PackagesFocus {
 pub struct PackagesState {
     /// Index of the selected package in the list of linked packages.
     pub selected: usize,
+    /// Index of the selected bug in the linked bugs list.
+    pub selected_bug: usize,
     /// Currently focused package, if any.
     pub active_package: Option<Package>,
     /// Package information loaded per Codestream.
@@ -411,9 +426,8 @@ impl PackagesState {
         &self,
         codestreams: &[Codestream],
     ) -> Vec<PackagesFocus> {
-        let mut boxes = vec![PackagesFocus::List];
+        let mut boxes = vec![PackagesFocus::List, PackagesFocus::Overview];
         if self.active_package.is_some() {
-            boxes.push(PackagesFocus::Overview);
             for cs in codestreams {
                 boxes.push(PackagesFocus::Project(cs.clone()));
             }
@@ -454,6 +468,20 @@ impl PackagesState {
             self.selected += 1;
             self.scroll.reset();
             self.focus = PackagesFocus::List;
+        }
+    }
+
+    /// Move bug selection up one in the linked bugs list.
+    pub fn bug_up(&mut self) {
+        if self.selected_bug > 0 {
+            self.selected_bug -= 1;
+        }
+    }
+
+    /// Move bug selection down one in the linked bugs list.
+    pub fn bug_down(&mut self, total: usize) {
+        if total > 0 && self.selected_bug + 1 < total {
+            self.selected_bug += 1;
         }
     }
 }
@@ -841,8 +869,29 @@ impl Model {
             Screen::Groups => {
                 self.groups.selected_hit().map(|h| h.bug.id.clone())
             }
-            Screen::Search | Screen::Packages => None,
+            Screen::Packages => {
+                self.packages.active_package.as_ref().and_then(|pkg| {
+                    let bugs = self.linked_bugs_for_package(pkg);
+                    bugs.get(self.packages.selected_bug).cloned()
+                })
+            }
+            Screen::Search => None,
         }
+    }
+
+    /// Bug IDs linked to a Package in local annotations, sorted.
+    #[must_use]
+    pub fn linked_bugs_for_package(&self, pkg: &Package) -> Vec<BugId> {
+        let mut bugs: Vec<BugId> = self
+            .annotations
+            .iter()
+            .filter(|(_, ann)| {
+                ann.package_links.iter().any(|l| &l.package == pkg)
+            })
+            .map(|(bug_id, _)| bug_id.clone())
+            .collect();
+        bugs.sort();
+        bugs
     }
 
     /// Unique Packages carrying at least one Package Link, with their count.

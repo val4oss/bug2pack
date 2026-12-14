@@ -6,6 +6,11 @@
 
 ### Added
 
+- Selectable linked bugs list in the Package Overview box, navigable with
+  arrow keys.
+- Floating Bug Details popup modal opened with `Enter` from the linked bugs list
+  in Package Overview, displaying full bug fields, comment threads, notes, and
+  activity without the redundant package preview pane.
 - Configuration of `role` (`assignee`, `reporter`, `cc`, `needinfo`) and
   `status` (`open`, `closed`) filters on `[[saved_search]]` entries in
   `config.toml`.
@@ -36,6 +41,10 @@
 
 ### Changed
 
+- Arrow key navigation in the left packages list no longer initiates automatic
+  network fetching; pressing `Enter` explicitly loads the selected package.
+- Initial entry into the Packages view does not trigger background network
+  reloads.
 - Added bug URL to the Bug Preview fields list below Summary and before
   Status with a grey label, matching the Bug Details view.
 - Unified the bug list in the Groups view with the Results screen bug list,

@@ -1624,10 +1624,10 @@ async fn packages_screen_overview_and_project_boxes() {
         .package_links
         .push(link);
 
-    // Open Details, then press 4 to switch to Packages screen
+    // Open Details, then press 4 to switch to Packages screen and Enter to load
     drive(&mut model, [enter()]).await;
     assert_eq!(model.screen(), Screen::Details);
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     let shown = screen(&model, 120, 45);
@@ -1651,7 +1651,8 @@ async fn packages_screen_overview_and_project_boxes() {
     assert!(shown.contains("Bugzilla:"));
 
     // Box-by-box focus navigation with Tab
-    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+    model.packages.focus = crate::model::PackagesFocus::List;
 
     // Tab to Overview
     drive(&mut model, [press(KeyCode::Tab)]).await;
@@ -1851,8 +1852,8 @@ async fn two_phase_lazy_package_fetching_details_then_packages() {
         if codestream == &cs
     )));
 
-    // Drive into packages screen
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    // Drive into packages screen and press Enter to load the package
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     // Now full details are loaded!
@@ -1890,13 +1891,13 @@ async fn package_details_boxes_are_selectable_with_mouse() {
         .package_links
         .push(link);
 
-    // Open bug details, then switch to Tab 4 (Packages)
+    // Open bug details, then switch to Tab 4 (Packages) and press Enter to load
     drive(
         &mut model,
         typing("bsc#1000001").into_iter().chain([enter()]),
     )
     .await;
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     let whole = screen(&model, 120, 50);
@@ -1971,17 +1972,18 @@ async fn tab_and_backtab_navigate_boxes_in_packages_view() {
         .package_links
         .push(link);
 
-    // Open bug details and switch to Packages view
+    // Open bug details and switch to Packages view, then press Enter to load
     drive(
         &mut model,
         typing("bsc#1000001").into_iter().chain([enter()]),
     )
     .await;
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
-    // Initial focus is List
-    assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
+    // Initial focus after Enter is Overview; switch focus back to List to
+    // test Tab navigation.
+    model.packages.focus = crate::model::PackagesFocus::List;
 
     // Tab -> Overview
     drive(&mut model, [press(KeyCode::Tab)]).await;
@@ -2068,16 +2070,133 @@ async fn package_overview_fetches_and_renders_summaries_of_all_linked_bugs() {
     .await;
     assert_eq!(model.screen(), Screen::Details);
 
-    // Switch to Tab 4 (Packages view)
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    // Switch to Tab 4 (Packages view) and press Enter to load package
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     // Verify bug2 was fetched and both bug summaries appear in Overview
     let shown = screen(&model, 120, 50);
     assert!(shown.contains("Linked Bugs in bug2pack:"));
-    assert!(shown.contains("• bsc#1000001:"));
-    assert!(shown.contains("• bsc#1000002:"));
+    assert!(shown.contains("bsc#1000001:"));
+    assert!(shown.contains("bsc#1000002:"));
     assert!(model.bugs.contains_key(&bug2));
     let bug2_summary = &model.bugs[&bug2].summary;
     assert!(shown.contains(bug2_summary));
+}
+
+#[tokio::test]
+async fn packages_list_arrow_navigation_does_not_fetch_until_enter() {
+    let mut model = Model::new();
+    let bug1: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let bug2: b2p_app::domain::BugId = "bsc#1000002".parse().unwrap();
+    let link1 = b2p_app::domain::PackageLink::new(
+        bug1.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    let link2 = b2p_app::domain::PackageLink::new(
+        bug2.clone(),
+        "git".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug1)
+        .or_default()
+        .package_links
+        .push(link1);
+    model
+        .annotations
+        .entry(bug2)
+        .or_default()
+        .package_links
+        .push(link2);
+
+    // Switch to Packages tab (Tab 4)
+    model.push(Screen::Packages);
+    assert_eq!(model.screen(), Screen::Packages);
+    // Nothing loaded initially
+    assert!(model.packages.active_package.is_none());
+    assert_eq!(model.packages.selected, 0);
+
+    // Navigate with Down arrow: moves selection to 'git' without fetching
+    drive(&mut model, [press(KeyCode::Down)]).await;
+    assert_eq!(model.packages.selected, 1);
+    assert!(model.packages.active_package.is_none());
+
+    // Navigate with Up arrow: moves selection back to 'curl'
+    drive(&mut model, [press(KeyCode::Up)]).await;
+    assert_eq!(model.packages.selected, 0);
+    assert!(model.packages.active_package.is_none());
+
+    // Pressing Enter fetches and sets active package to curl and focuses
+    // Overview.
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.packages.active_package, Some("curl".parse().unwrap()));
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+}
+
+#[tokio::test]
+async fn package_overview_linked_bugs_navigation_and_details_popup() {
+    let mut model = Model::new();
+    let bug1: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    let bug2: b2p_app::domain::BugId = "bsc#1000002".parse().unwrap();
+    let link1 = b2p_app::domain::PackageLink::new(
+        bug1.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    let link2 = b2p_app::domain::PackageLink::new(
+        bug2.clone(),
+        "curl".parse().unwrap(),
+        jiff::Timestamp::now(),
+    );
+    model
+        .annotations
+        .entry(bug1)
+        .or_default()
+        .package_links
+        .push(link1);
+    model
+        .annotations
+        .entry(bug2)
+        .or_default()
+        .package_links
+        .push(link2);
+
+    // Open bug details to populate cache, then switch to Tab 4 and load curl
+    drive(
+        &mut model,
+        typing("bsc#1000001").into_iter().chain([enter()]),
+    )
+    .await;
+    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+    assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
+    assert_eq!(model.packages.selected_bug, 0);
+
+    // Navigate bugs in Overview with Down arrow
+    drive(&mut model, [press(KeyCode::Down)]).await;
+    assert_eq!(model.packages.selected_bug, 1);
+
+    // Press Enter on the selected bug to open the floating details popup
+    drive(&mut model, [enter()]).await;
+    assert_eq!(model.screen(), Screen::Details);
+    let details = model.details.as_ref().expect("details state");
+    assert!(details.as_popup);
+    assert!(!details.show_package_preview);
+    assert!(!details.is_preview_visible());
+
+    // Screen should render the bug details in popup overlay over Packages
+    let popup_view = screen(&model, 120, 50);
+    assert!(popup_view.contains("Bug bsc#1000002"));
+    // Package preview pane is not rendered
+    assert!(!popup_view.contains("Package preview"));
+
+    // Press Esc to close the popup and return to Packages screen
+    drive(&mut model, [esc()]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+    assert!(model.details.is_none());
+    assert_eq!(model.packages.active_package, Some("curl".parse().unwrap()));
+    assert_eq!(model.packages.selected_bug, 1);
 }
