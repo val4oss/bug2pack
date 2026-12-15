@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use b2p_app::{
-    AppError, BuildService, BuildStatus, ChangelogEntry, PackageInfo,
-    PackageSource, PackageVersion,
+    AppError, BuildService, BuildStatus, ChangelogEntry, OpenRequest,
+    PackageInfo, PackageSource, PackageVersion,
 };
 use b2p_domain::{Codestream, Package};
 
@@ -132,6 +132,7 @@ impl BuildService for FakeBuildService {
             version: p.version.clone(),
             devel_project: p.devel_project.clone(),
             changelog: p.changelog.clone(),
+            patches: p.patches.clone(),
         })
     }
 
@@ -158,7 +159,7 @@ impl BuildService for FakeBuildService {
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<Vec<String>, AppError> {
+    ) -> Result<Vec<OpenRequest>, AppError> {
         self.faults.gate().await?;
         let p = self
             .packages

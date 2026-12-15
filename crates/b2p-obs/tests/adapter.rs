@@ -60,6 +60,14 @@ fn fixture_runner() -> FakeOscRunner {
             include_str!("fixtures/curl.changes"),
         )
         .with_fixture(
+            "/source/openSUSE:Factory/curl",
+            include_str!("fixtures/directory.xml"),
+        )
+        .with_fixture(
+            "/source/openSUSE:Factory/curl/curl.spec",
+            include_str!("fixtures/curl.spec"),
+        )
+        .with_fixture(
             "/build/openSUSE:Factory/_result?package=curl&multibuild=1\
              &locallink=1",
             include_str!("fixtures/build_result.xml"),
@@ -76,7 +84,7 @@ fn fixture_runner() -> FakeOscRunner {
 }
 
 #[tokio::test]
-async fn package_source_reads_version_devel_and_changelog() {
+async fn package_source_reads_the_patches_of_the_specfile() {
     let runner = Arc::new(fixture_runner());
     let adapter = ObsAdapter::default_obs(runner);
     let pkg: Package = "curl".parse().unwrap();
@@ -95,6 +103,10 @@ async fn package_source_reads_version_devel_and_changelog() {
     assert_eq!(source.changelog.len(), 3);
     assert_eq!(source.changelog[0].author, "Alice Dev <alice@example.com>");
     assert!(source.changelog[0].text.contains("wcurl"));
+    assert_eq!(
+        source.patches,
+        ["curl-CVE-2024-1001.patch", "curl-fix-ftp.patch"]
+    );
 }
 
 #[tokio::test]
@@ -119,7 +131,7 @@ async fn build_status_reads_target_repositories_and_codes() {
 }
 
 #[tokio::test]
-async fn open_requests_reads_request_ids() {
+async fn open_requests_read_ids_and_descriptions() {
     let runner = Arc::new(fixture_runner());
     let adapter = ObsAdapter::default_obs(runner);
     let pkg: Package = "curl".parse().unwrap();
@@ -130,7 +142,26 @@ async fn open_requests_reads_request_ids() {
         .await
         .expect("open requests");
 
-    assert_eq!(requests, vec!["1001"]);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].id, "1001");
+    assert!(requests[0].description.contains("Update to 8.23.0"));
+    assert!(requests[0].description.contains("bsc#1000002"));
+    assert_eq!(requests[1].id, "1002");
+    assert!(requests[1].description.is_empty());
+}
+
+#[tokio::test]
+async fn a_package_without_specfile_has_no_patches() {
+    let runner = Arc::new(fixture_runner().with_error(
+        "/source/openSUSE:Factory/curl",
+        AppError::NotFound("no listing".into()),
+    ));
+    let adapter = ObsAdapter::default_obs(runner);
+    let pkg: Package = "curl".parse().unwrap();
+    let cs = Codestream::new("obs", "openSUSE:Factory");
+
+    let source = adapter.package_source(&pkg, &cs).await.expect("source");
+    assert!(source.patches.is_empty());
 }
 
 #[tokio::test]
@@ -174,7 +205,12 @@ async fn package_details_reads_changelog_builds_and_requests() {
     assert_eq!(details.codestream, cs);
     assert_eq!(details.changelog.len(), 3);
     assert_eq!(details.build_status.len(), 3);
-    assert_eq!(details.open_requests, vec!["1001"]);
+    assert_eq!(details.open_requests.len(), 2);
+    assert_eq!(details.open_requests[0].id, "1001");
+    assert_eq!(
+        details.patches,
+        ["curl-CVE-2024-1001.patch", "curl-fix-ftp.patch"]
+    );
 }
 
 #[tokio::test]
@@ -192,7 +228,12 @@ async fn package_info_combines_source_status_and_requests() {
     assert_eq!(info.devel_project.as_deref(), Some("devel:libraries:c_c++"));
     assert_eq!(info.changelog.len(), 3);
     assert_eq!(info.build_status.len(), 3);
-    assert_eq!(info.open_requests, vec!["1001"]);
+    assert_eq!(info.open_requests.len(), 2);
+    assert_eq!(info.open_requests[0].id, "1001");
+    assert_eq!(
+        info.patches,
+        ["curl-CVE-2024-1001.patch", "curl-fix-ftp.patch"]
+    );
 }
 
 #[tokio::test]
@@ -236,6 +277,10 @@ async fn port_contract_suite_passes() {
         package: "curl".parse().unwrap(),
         codestream: Codestream::new("obs", "openSUSE:Factory"),
         missing_package: "missing".parse().unwrap(),
+        patches: vec![
+            "curl-CVE-2024-1001.patch".into(),
+            "curl-fix-ftp.patch".into(),
+        ],
     };
     check_build_service(&adapter, &expectations).await;
 }

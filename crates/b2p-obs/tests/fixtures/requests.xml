@@ -1,10 +1,20 @@
-<collection matches="1">
+<collection matches="2">
   <request id="1001" creator="alice@example.com">
     <action type="submit">
       <source project="devel:libraries:c_c++" package="curl"/>
       <target project="openSUSE:Factory" package="curl"/>
     </action>
     <state name="review" who="bob@example.com" when="2026-10-15T09:00:00Z"/>
-    <description>Update to 8.23.0</description>
+    <title>Update curl to 8.23.0</title>
+    <description>Update to 8.23.0
+
+Fixes bsc#1000002 and the FTP protocol.</description>
+  </request>
+  <request id="1002" creator="carol@example.com">
+    <action type="submit">
+      <source project="home:carol:branches:openSUSE:Factory" package="curl"/>
+      <target project="openSUSE:Factory" package="curl"/>
+    </action>
+    <state name="new" who="carol@example.com" when="2026-10-16T10:00:00Z"/>
   </request>
 </collection>

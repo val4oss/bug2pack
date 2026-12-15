@@ -20,7 +20,7 @@ pub use cve::{Cve, ParseCveError};
 pub use package::{
     ChangelogEntry, ChangelogReference, Codestream, Package, ParsePackageError,
     ReferenceTarget, extract_changelog_references, extract_cves,
-    extract_references, parse_changes, suggest_package,
+    extract_references, parse_changes, parse_patch_names, suggest_package,
 };
 pub use role::{Role, RoleFilter};
 pub use search::{RecentSearch, SavedSearch, SearchQuery};

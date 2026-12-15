@@ -6,6 +6,11 @@
 
 ### Added
 
+- Patches of each Codestream in the Packages view: every file the specfile
+  names in a `Patch:` or `Patch<N>:` line, listed between the open requests
+  and the build status.
+- Open requests of a Codestream are listed one per line by ID, with the
+  description their author wrote once the box is expanded with `Enter`.
 - Selectable linked bugs list in the Package Overview box, navigable with
   arrow keys.
 - Floating Bug Details popup modal opened with `Enter` from the linked bugs list

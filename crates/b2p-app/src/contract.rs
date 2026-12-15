@@ -237,6 +237,8 @@ pub struct BuildServiceExpectations {
     pub codestream: Codestream,
     /// A Package that does not exist in that Codestream.
     pub missing_package: Package,
+    /// Patch files the specfile of `package` refers to, in order.
+    pub patches: Vec<String>,
 }
 
 /// Behaviour every [`BuildService`] must have.
@@ -266,6 +268,7 @@ pub async fn check_build_service(
     assert_eq!(source.package, e.package);
     assert_eq!(source.codestream, e.codestream);
     assert!(!source.version.is_empty(), "contract: empty source version");
+    assert_eq!(source.patches, e.patches, "contract: wrong patches");
 
     let ver = ok(
         service.package_version(&e.package, &e.codestream).await,
@@ -282,16 +285,28 @@ pub async fn check_build_service(
     assert_eq!(details.package, e.package);
     assert_eq!(details.codestream, e.codestream);
 
+    assert_eq!(
+        details.patches, e.patches,
+        "contract: the details carry the patches of the source"
+    );
+    assert_eq!(
+        info.patches, e.patches,
+        "contract: the info carries the patches of the source"
+    );
+    assert_eq!(
+        info.open_requests,
+        ok(
+            service.open_requests(&e.package, &e.codestream).await,
+            "open requests"
+        ),
+        "contract: the info carries the open requests of the service"
+    );
+
     let status = ok(
         service.build_status(&e.package, &e.codestream).await,
         "build status",
     );
     assert!(!status.is_empty(), "contract: build status is empty");
-
-    let _requests = ok(
-        service.open_requests(&e.package, &e.codestream).await,
-        "open requests",
-    );
 
     let missing = service
         .package_info(&e.missing_package, &e.codestream)

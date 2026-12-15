@@ -1473,6 +1473,9 @@ async fn packages_screen_overview_and_project_boxes() {
     assert!(shown.contains("openSUSE:Factory (OBS)"));
     assert!(shown.contains("Version:"));
     assert!(shown.contains("Open requests:"));
+    assert!(shown.contains("Patches:"));
+    assert!(shown.contains("curl-CVE-2024-1001.patch"));
+    assert!(shown.contains("curl-fix-ftp.patch"));
     assert!(shown.contains("Build status:"));
     assert!(shown.contains("Changelog:"));
     assert!(shown.contains("Referenced in Changelog:"));
@@ -1499,6 +1502,10 @@ async fn packages_screen_overview_and_project_boxes() {
     // Tap Enter on Project 0 to expand references
     drive(&mut model, [enter()]).await;
     assert!(model.packages.expanded_projects.contains(&factory_cs));
+    insta::assert_snapshot!(
+        "a_codestream_box_expanded",
+        screen(&model, 120, 45)
+    );
 
     // Tap Enter again to collapse
     drive(&mut model, [enter()]).await;
@@ -1512,6 +1519,17 @@ async fn packages_screen_overview_and_project_boxes() {
         model.packages.focus,
         crate::model::PackagesFocus::Project(update_cs)
     );
+
+    // That Codestream has an open request whose description stays hidden
+    // until its box is expanded.
+    drive(&mut model, [enter()]).await;
+    let ibs_shown = screen(&model, 120, 45);
+    assert!(ibs_shown.contains("req-100001"));
+    assert!(ibs_shown.contains("Update to 8.6.0, fixes bsc#1000002"));
+    drive(&mut model, [enter()]).await;
+    let ibs_collapsed = screen(&model, 120, 45);
+    assert!(ibs_collapsed.contains("req-100001"));
+    assert!(!ibs_collapsed.contains("Update to 8.6.0, fixes bsc#1000002"));
 
     // Tab wraps back to List
     drive(&mut model, [press(KeyCode::Tab)]).await;

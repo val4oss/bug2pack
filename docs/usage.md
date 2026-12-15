@@ -412,7 +412,16 @@ rounded boxes:
 2. **Project Boxes (per Codestream)**:
    Each configured Codestream has its own box with a 2-column layout:
    - **Left Column**:
-     - **Open Requests**: Active submit, delete, or maintenance requests.
+     - **Open Requests**: Active submit, delete, or maintenance requests,
+       one per line under the heading `Open requests`, the request ID in the
+       accent colour. Their descriptions stay hidden until the box is
+       expanded with `Enter`, which then shows the text each author wrote,
+       wrapped under the ID. `(none)` when the Codestream has no open
+       request.
+     - **Patches**: Every file the specfile names in a `Patch:` or
+       `Patch<N>:` line, in specfile order and as written (a specfile may
+       give a URL). A Package with several specfiles (`_multibuild`) shows
+       the patches of all of them. `(none)` when there is no patch.
      - **Build Status**: Active build status per repository and architecture
        (`succeeded`, `failed`, `broken`, `building`), with inactive targets
        (`excluded`, `disabled`) hidden.
@@ -430,8 +439,9 @@ rounded boxes:
   - On the Package list: fetch and load the chosen Package.
   - On the Package Overview: open the selected linked Bug in a floating
     Bug Details popup overlay (without package preview pane).
-  - On a Project box: expand or collapse the list of referenced CVEs and
-    Bugzilla bugs (showing up to 5 by default).
+  - On a Project box: expand or collapse the referenced CVEs and Bugzilla
+    bugs (showing up to 5 by default) and the descriptions of the open
+    requests.
 - `j` / `k` or `Down` / `Up`:
   - On the Package list: move cursor selection without fetching.
   - On Package Overview: navigate through the linked Bugs list.
@@ -577,7 +587,7 @@ Annotations can be managed on any selected Bug in **Results** and
 | Key | Action |
 |---|---|
 | `Tab` / `Shift-Tab` | Cycle focus through boxes one by one |
-| `Enter` on Project | Expand or collapse referenced CVEs and Bugzilla bugs |
+| `Enter` on Project | Expand or collapse references and request descriptions |
 | `j` / `k` or `↓` / `↑` | Move selection in list or scroll details |
 | `PageUp` / `PageDown` | Scroll package details and changelog |
 | `r` | Refresh package info from Build Services |

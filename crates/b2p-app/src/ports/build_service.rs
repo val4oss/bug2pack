@@ -19,6 +19,8 @@ pub struct PackageSource {
     pub devel_project: Option<String>,
     /// Changelog entries, newest first.
     pub changelog: Vec<ChangelogEntry>,
+    /// Patch files the specfile refers to, in specfile order.
+    pub patches: Vec<String>,
 }
 
 /// Version information for a Package in a Codestream.
@@ -64,8 +66,10 @@ pub struct PackageDetails {
     pub changelog: Vec<ChangelogEntry>,
     /// Build state per repository and architecture.
     pub build_status: Vec<BuildStatus>,
-    /// Identifiers of open requests against the Package.
-    pub open_requests: Vec<String>,
+    /// Requests against the Package that are still open.
+    pub open_requests: Vec<OpenRequest>,
+    /// Patch files the specfile refers to, in specfile order.
+    pub patches: Vec<String>,
 }
 
 impl PackageDetails {
@@ -76,7 +80,8 @@ impl PackageDetails {
         codestream: Codestream,
         changelog: Vec<ChangelogEntry>,
         build_status: Vec<BuildStatus>,
-        open_requests: Vec<String>,
+        open_requests: Vec<OpenRequest>,
+        patches: Vec<String>,
     ) -> Self {
         Self {
             package,
@@ -84,6 +89,27 @@ impl PackageDetails {
             changelog,
             build_status,
             open_requests,
+            patches,
+        }
+    }
+}
+
+/// A request against a Package that is not accepted or declined yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenRequest {
+    /// The Build Service's own identifier for the request.
+    pub id: String,
+    /// What the request asks for, as its author wrote it.
+    pub description: String,
+}
+
+impl OpenRequest {
+    /// Create a new [`OpenRequest`].
+    #[must_use]
+    pub fn new(id: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            description: description.into(),
         }
     }
 }
@@ -138,8 +164,10 @@ pub struct PackageInfo {
     pub devel_project: Option<String>,
     /// Build state per repository and architecture.
     pub build_status: Vec<BuildStatus>,
-    /// Identifiers of open requests against the Package.
-    pub open_requests: Vec<String>,
+    /// Requests against the Package that are still open.
+    pub open_requests: Vec<OpenRequest>,
+    /// Patch files the specfile refers to, in specfile order.
+    pub patches: Vec<String>,
 }
 
 impl PackageInfo {
@@ -148,7 +176,7 @@ impl PackageInfo {
     pub fn new(
         source: PackageSource,
         build_status: Vec<BuildStatus>,
-        open_requests: Vec<String>,
+        open_requests: Vec<OpenRequest>,
     ) -> Self {
         Self {
             package: source.package,
@@ -158,6 +186,7 @@ impl PackageInfo {
             devel_project: source.devel_project,
             build_status,
             open_requests,
+            patches: source.patches,
         }
     }
 
@@ -172,6 +201,7 @@ impl PackageInfo {
             devel_project: None,
             build_status: Vec::new(),
             open_requests: Vec::new(),
+            patches: Vec::new(),
         }
     }
 }
@@ -230,12 +260,12 @@ pub trait BuildService: Send + Sync {
         codestream: &Codestream,
     ) -> Result<Vec<BuildStatus>, AppError>;
 
-    /// Read open requests against the Package.
+    /// Read the requests against the Package that are still open.
     async fn open_requests(
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<Vec<String>, AppError>;
+    ) -> Result<Vec<OpenRequest>, AppError>;
 
     /// Read the Package details (changelog, build status, open requests).
     async fn package_details(
@@ -243,8 +273,8 @@ pub trait BuildService: Send + Sync {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageDetails, AppError> {
-        let (changelog, (build_status, open_requests)) = tokio::try_join!(
-            self.package_changelog(package, codestream),
+        let (source, (build_status, open_requests)) = tokio::try_join!(
+            self.package_source(package, codestream),
             async {
                 tokio::try_join!(
                     self.build_status(package, codestream),
@@ -255,9 +285,10 @@ pub trait BuildService: Send + Sync {
         Ok(PackageDetails::new(
             package.clone(),
             codestream.clone(),
-            changelog,
+            source.changelog,
             build_status,
             open_requests,
+            source.patches,
         ))
     }
 

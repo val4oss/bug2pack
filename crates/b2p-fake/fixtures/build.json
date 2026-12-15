@@ -37,7 +37,11 @@
           "state": "succeeded"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": [
+        "curl-CVE-2024-1001.patch",
+        "curl-fix-ftp.patch"
+      ]
     },
     {
       "package": "curl",
@@ -77,7 +81,13 @@
         }
       ],
       "open_requests": [
-        "req-100001"
+        {
+          "id": "req-100001",
+          "description": "Update to 8.6.0, fixes bsc#1000002"
+        }
+      ],
+      "patches": [
+        "curl-CVE-2024-1001.patch"
       ]
     },
     {
@@ -112,7 +122,10 @@
           "state": "succeeded"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": [
+        "curl-CVE-2023-9001.patch"
+      ]
     },
     {
       "package": "openssl-3",
@@ -146,7 +159,8 @@
           "state": "succeeded"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": []
     },
     {
       "package": "openssl-3",
@@ -180,7 +194,10 @@
           "state": "building"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": [
+        "openssl-CVE-2024-2001.patch"
+      ]
     },
     {
       "package": "openssl-3",
@@ -210,9 +227,16 @@
         }
       ],
       "open_requests": [
-        "req-100002",
-        "req-100003"
-      ]
+        {
+          "id": "req-100002",
+          "description": "Drop the obsolete compat subpackage"
+        },
+        {
+          "id": "req-100003",
+          "description": "Update to 1.5.1 for CVE-2024-2001"
+        }
+      ],
+      "patches": []
     },
     {
       "package": "zypper",
@@ -246,7 +270,8 @@
           "state": "succeeded"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": []
     },
     {
       "package": "zypper",
@@ -275,7 +300,8 @@
           "state": "building"
         }
       ],
-      "open_requests": []
+      "open_requests": [],
+      "patches": []
     }
   ]
 }

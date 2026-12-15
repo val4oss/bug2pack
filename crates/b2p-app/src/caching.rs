@@ -14,8 +14,8 @@ use jiff::{Span, Timestamp};
 use crate::AppError;
 use crate::ports::{
     BugTracker, BuildService, BuildStatus, Cache, CacheEntry, CacheKind,
-    ChangelogEntry, PackageDetails, PackageInfo, PackageSource, PackageVersion,
-    SearchHit, TrackerQuery,
+    ChangelogEntry, OpenRequest, PackageDetails, PackageInfo, PackageSource,
+    PackageVersion, SearchHit, TrackerQuery,
 };
 
 /// Time-to-live settings for each kind of cached data and privacy rules.
@@ -481,7 +481,7 @@ impl CachingBuildService {
         package: &Package,
         codestream: &Codestream,
         bypass_cache: bool,
-    ) -> Result<Vec<String>, AppError> {
+    ) -> Result<Vec<OpenRequest>, AppError> {
         let key = format!(
             "{}:{}:{}",
             self.inner.name(),
@@ -500,7 +500,7 @@ impl CachingBuildService {
             && let Some(entry) = &cached
             && is_fresh(entry.fetched_at, self.policy.build_ttl, now)
             && let Ok(requests) =
-                serde_json::from_slice::<Vec<String>>(&entry.payload)
+                serde_json::from_slice::<Vec<OpenRequest>>(&entry.payload)
         {
             return Ok(requests);
         }
@@ -525,7 +525,9 @@ impl CachingBuildService {
             Err(err) => {
                 if let Some(entry) = cached
                     && let Ok(stale_requests) =
-                        serde_json::from_slice::<Vec<String>>(&entry.payload)
+                        serde_json::from_slice::<Vec<OpenRequest>>(
+                            &entry.payload,
+                        )
                 {
                     return Ok(stale_requests);
                 }
@@ -748,8 +750,8 @@ impl CachingBuildService {
         codestream: &Codestream,
         bypass_cache: bool,
     ) -> Result<PackageDetails, AppError> {
-        let (changelog, (build_status, open_requests)) = tokio::try_join!(
-            self.package_changelog_internal(package, codestream, bypass_cache),
+        let (source, (build_status, open_requests)) = tokio::try_join!(
+            self.package_source_internal(package, codestream, bypass_cache),
             async {
                 tokio::try_join!(
                     self.build_status_internal(
@@ -768,9 +770,10 @@ impl CachingBuildService {
         Ok(PackageDetails::new(
             package.clone(),
             codestream.clone(),
-            changelog,
+            source.changelog,
             build_status,
             open_requests,
+            source.patches,
         ))
     }
 }
@@ -829,7 +832,7 @@ impl BuildService for CachingBuildService {
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<Vec<String>, AppError> {
+    ) -> Result<Vec<OpenRequest>, AppError> {
         self.open_requests_internal(package, codestream, false)
             .await
     }
@@ -1150,6 +1153,7 @@ mod tests {
                 version: "1.0.0".into(),
                 devel_project: None,
                 changelog: Vec::new(),
+                patches: vec!["curl-fix.patch".into()],
             })
         }
 
@@ -1170,9 +1174,9 @@ mod tests {
             &self,
             _pkg: &Package,
             _cs: &Codestream,
-        ) -> Result<Vec<String>, AppError> {
+        ) -> Result<Vec<OpenRequest>, AppError> {
             *self.request_calls.lock().unwrap() += 1;
-            Ok(vec!["1001".into()])
+            Ok(vec![OpenRequest::new("1001", "Update to 1.0.1")])
         }
     }
 
@@ -1218,7 +1222,9 @@ mod tests {
         // package_details hits cached changelog, status, and requests
         let details = caching.package_details(&pkg, &cs).await.unwrap();
         assert_eq!(details.build_status.len(), 1);
-        assert_eq!(details.open_requests, vec!["1001"]);
+        assert_eq!(details.open_requests[0].id, "1001");
+        assert_eq!(details.open_requests[0].description, "Update to 1.0.1");
+        assert_eq!(details.patches, vec!["curl-fix.patch"]);
         assert_eq!(*service.source_calls.lock().unwrap(), 2);
         assert_eq!(*service.status_calls.lock().unwrap(), 2);
         assert_eq!(*service.request_calls.lock().unwrap(), 2);
@@ -1260,7 +1266,7 @@ mod tests {
             &self,
             _pkg: &Package,
             _cs: &Codestream,
-        ) -> Result<Vec<String>, AppError> {
+        ) -> Result<Vec<OpenRequest>, AppError> {
             *self.request_calls.lock().unwrap() += 1;
             Ok(Vec::new())
         }

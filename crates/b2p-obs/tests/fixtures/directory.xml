@@ -1,0 +1,7 @@
+<directory name="curl" rev="42" vrev="42" srcmd5="d41d8cd98f00b204e9800998ecf8427e">
+  <entry name="curl-8.23.0.tar.xz" md5="a" size="1234" mtime="1789000000"/>
+  <entry name="curl.changes" md5="b" size="2345" mtime="1789000000"/>
+  <entry name="curl.spec" md5="c" size="3456" mtime="1789000000"/>
+  <entry name="curl-CVE-2024-1001.patch" md5="d" size="456" mtime="1789000000"/>
+  <entry name="curl-fix-ftp.patch" md5="e" size="567" mtime="1789000000"/>
+</directory>

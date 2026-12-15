@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use b2p_app::{
-    AppError, BuildService, BuildStatus, ChangelogEntry, PackageSource,
-    PackageVersion,
+    AppError, BuildService, BuildStatus, ChangelogEntry, OpenRequest,
+    PackageSource, PackageVersion,
 };
-use b2p_domain::{Codestream, Package, parse_changes};
+use b2p_domain::{Codestream, Package, parse_changes, parse_patch_names};
 
-use crate::dto::{CollectionDto, PackageMetaDto, ResultListDto, SourceInfoDto};
+use crate::dto::{
+    CollectionDto, DirectoryDto, PackageMetaDto, ResultListDto, SourceInfoDto,
+};
 use crate::runner::OscRunner;
 
 /// Default public openSUSE Build Service endpoint.
@@ -131,9 +133,10 @@ impl BuildService for ObsAdapter {
         package: &Package,
         codestream: &Codestream,
     ) -> Result<PackageSource, AppError> {
-        let (version_info, changelog) = tokio::try_join!(
+        let (version_info, changelog, patches) = tokio::try_join!(
             self.package_version(package, codestream),
             self.package_changelog(package, codestream),
+            self.patches(package, codestream),
         )?;
         Ok(PackageSource {
             package: version_info.package,
@@ -141,6 +144,7 @@ impl BuildService for ObsAdapter {
             version: version_info.version,
             devel_project: version_info.devel_project,
             changelog,
+            patches,
         })
     }
 
@@ -193,7 +197,7 @@ impl BuildService for ObsAdapter {
         &self,
         package: &Package,
         codestream: &Codestream,
-    ) -> Result<Vec<String>, AppError> {
+    ) -> Result<Vec<OpenRequest>, AppError> {
         let prj = &codestream.project;
         let pkg = package.as_str();
         let path = format!(
@@ -219,6 +223,58 @@ impl BuildService for ObsAdapter {
                     reason: format!("invalid XML from {path}: {e}"),
                 }
             })?;
-        Ok(col.requests.into_iter().map(|r| r.id).collect())
+        Ok(col
+            .requests
+            .into_iter()
+            .map(|r| OpenRequest::new(r.id, r.description.unwrap_or_default()))
+            .collect())
+    }
+}
+
+impl ObsAdapter {
+    /// The patch files the specfiles of a Package refer to.
+    ///
+    /// The directory listing names every source file, so a Package may hold
+    /// more than one specfile (`_multibuild`); each is read and their patches
+    /// are merged in order, without duplicates. A Package without a specfile
+    /// has no patches, which is not an error.
+    async fn patches(
+        &self,
+        package: &Package,
+        codestream: &Codestream,
+    ) -> Result<Vec<String>, AppError> {
+        let prj = &codestream.project;
+        let pkg = package.as_str();
+        let listing_path = format!("/source/{prj}/{pkg}");
+        let listing_xml =
+            match self.runner.run(&self.api_url, &listing_path).await {
+                Ok(xml) => xml,
+                Err(AppError::NotFound(_)) => return Ok(Vec::new()),
+                Err(e) => return Err(e),
+            };
+        let listing: DirectoryDto = quick_xml::de::from_str(&listing_xml)
+            .map_err(|e| AppError::Unreachable {
+                service: self.name.clone(),
+                reason: format!("invalid XML from {listing_path}: {e}"),
+            })?;
+
+        let mut patches: Vec<String> = Vec::new();
+        for entry in listing.entries {
+            if !entry.name.ends_with(".spec") {
+                continue;
+            }
+            let spec_path = format!("/source/{prj}/{pkg}/{}", entry.name);
+            let text = match self.runner.run(&self.api_url, &spec_path).await {
+                Ok(text) => text,
+                Err(AppError::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            for name in parse_patch_names(&text) {
+                if !patches.contains(&name) {
+                    patches.push(name);
+                }
+            }
+        }
+        Ok(patches)
     }
 }

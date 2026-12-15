@@ -1,4 +1,4 @@
-//! Packages view (tab 4): versions, devel projects, build status, and
+//! Packages view (tab 3): versions, devel projects, build status, and
 //! changelogs per Codestream for Packages carrying a Package Link.
 
 use b2p_app::BuildStatus;
@@ -9,11 +9,11 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::text::width as text_width;
+use super::text::{one_line, sanitize, width as text_width, wrap};
 use super::{BoxFrame, PRIMARY, boxed_section, panel};
 use crate::model::{Model, Zone};
 
-/// Render the Packages screen (tab 4).
+/// Render the Packages screen (tab 3).
 pub fn render(model: &Model, frame: &mut Frame, area: Rect) {
     if area.width < 10 || area.height < 4 {
         return;
@@ -513,27 +513,48 @@ fn render_codestream_box(
     let details_loading = !model.packages.details_loaded.contains(&key)
         && !model.packages.not_found.contains(&key)
         && !model.packages.errors.contains_key(&key);
+    let is_expanded = model.packages.expanded_projects.contains(cs);
+    let wrap_width = left_w.saturating_sub(6).max(10);
 
-    let req_spans = if details_loading {
-        vec![
-            Span::styled("Open requests: ", Style::new().bold()),
-            Span::styled(
-                format!("{} loading…", super::spinner(model)),
-                Style::new().fg(Color::Yellow),
-            ),
-        ]
+    left_lines.push(Line::styled("Open requests:", Style::new().bold()));
+    if details_loading {
+        left_lines.push(loading_line(model));
+    } else if info.open_requests.is_empty() {
+        left_lines.push(none_line());
     } else {
-        let req_text = if info.open_requests.is_empty() {
-            "none".to_owned()
-        } else {
-            info.open_requests.join(", ")
-        };
-        vec![
-            Span::styled("Open requests: ", Style::new().bold()),
-            Span::raw(req_text),
-        ]
-    };
-    left_lines.push(Line::from(req_spans));
+        for request in &info.open_requests {
+            left_lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    one_line(&request.id),
+                    Style::new().fg(PRIMARY).bold(),
+                ),
+            ]));
+            if is_expanded && !request.description.is_empty() {
+                for line in wrap(&sanitize(&request.description), wrap_width) {
+                    left_lines.push(Line::from(vec![
+                        Span::raw("    "),
+                        Span::raw(line),
+                    ]));
+                }
+            }
+        }
+    }
+    left_lines.push(Line::default());
+
+    left_lines.push(Line::styled("Patches:", Style::new().bold()));
+    if details_loading {
+        left_lines.push(loading_line(model));
+    } else if info.patches.is_empty() {
+        left_lines.push(none_line());
+    } else {
+        for patch in &info.patches {
+            left_lines.push(Line::from(vec![
+                Span::styled("  • ", Style::new().fg(Color::DarkGray)),
+                Span::raw(one_line(patch)),
+            ]));
+        }
+    }
     left_lines.push(Line::default());
 
     if details_loading {
@@ -592,7 +613,6 @@ fn render_codestream_box(
     ) = (Vec::new(), Vec::new());
     let (cves, bugs) =
         model.packages.references.get(&key).unwrap_or(&EMPTY_REFS);
-    let is_expanded = model.packages.expanded_projects.contains(cs);
     let mut right_lines = Vec::new();
     right_lines.push(Line::styled(
         "Referenced in Changelog:",
@@ -761,6 +781,19 @@ fn zip_columns(
         rows.push(Line::from(spans));
     }
     rows
+}
+
+/// A dim `(none)` under a heading, for a section with no entry.
+fn none_line() -> Line<'static> {
+    Line::styled("  (none)", Style::new().fg(Color::DarkGray))
+}
+
+/// A yellow `loading…` line under a heading, with the spinner running.
+fn loading_line(model: &Model) -> Line<'static> {
+    Line::from(vec![Span::styled(
+        format!("  {} loading…", super::spinner(model)),
+        Style::new().fg(Color::Yellow),
+    )])
 }
 
 fn render_build_status_line(bs: &BuildStatus) -> Line<'static> {

@@ -359,11 +359,23 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     keys; `Enter` opens the Bug details in a floating popup overlay without
     the package preview pane, allowing comments, replies, and field
     edits. `Esc` closes the popup and returns to the Packages view.
-  - One section per Codestream: version, devel project, build status per
-    repository and architecture, open requests, then the last changelog
-    entries with their Changelog References highlighted. A Codestream
-    that cannot be read says why (`osc` missing, instance unreachable,
-    Package not in the Codestream); the others are still shown.
+  - One section per Codestream: version, devel project, open requests,
+    the patch files of the specfile, build status per repository and
+    architecture, then the last changelog entries with their Changelog
+    References highlighted. A Codestream that cannot be read says why
+    (`osc` missing, instance unreachable, Package not in the Codestream);
+    the others are still shown.
+  - Open requests are listed by ID in the accent colour, one per line,
+    under the heading `Open requests` (`(none)` when there is none). Their
+    descriptions stay hidden until the section is expanded with `Enter`,
+    which also reveals every Changelog Reference of the right column;
+    wrapping keeps a description inside its column.
+  - Patches are the files the specfile names in a `Patch:` or `Patch<N>:`
+    line, in specfile order, as written (a SPEC file may give a URL), one
+    per line under `Patches` (`(none)` when the Package has none). Every
+    `*.spec` of the Package contributes, so `_multibuild` Packages show
+    all of them; the list is read from the Build Service, never computed
+    here.
   - Changelog References name Bugs: those with a Package Link to this
     Package are marked linked, the others are suggestions.
   - A suggestion is shown `suggested`; `L` on it adds the Package Link
@@ -480,12 +492,15 @@ their structure.
   `find_user(email)` tells whether an email is a known user of the tracker.
 - `BuildService`: one instance per Build Service (OBS, IBS), with one call
   per kind of data, so that each has its own cache TTL:
-  - `package_source(package, codestream)`: version, devel project and
-    changelog entries (TTL of Package versions and changelogs);
+  - `package_source(package, codestream)`: version, devel project,
+    changelog entries and the patch files named by the specfile (TTL of
+    Package versions and changelogs);
   - `build_status(package, codestream)`: state per repository and
     architecture (TTL of build status);
   - `open_requests(package, codestream)`: requests not yet accepted or
-    revoked (TTL of build status).
+    revoked, each with its ID and the description its author wrote (TTL of
+    build status). A Build Service that sends no description gives an
+    empty one.
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
   recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
@@ -553,7 +568,9 @@ or not it is cached or still fetchable.
   - Endpoints (to confirm with `scripts/spike-obs.sh`): version
     `/source/<prj>/<pkg>?view=info&parse=1`, devel project
     `/source/<prj>/<pkg>/_meta`, changelog
-    `/source/<prj>/<pkg>/<pkg>.changes?expand=1`, build status
+    `/source/<prj>/<pkg>/<pkg>.changes?expand=1`, patches
+    `/source/<prj>/<pkg>` (the listing names the `*.spec` files, each read
+    from `/source/<prj>/<pkg>/<spec>`), build status
     `/build/<prj>/_result?package=<pkg>`, open requests
     `/request?view=collection&project=<prj>&package=<pkg>`
     `&states=new,review,declined`.

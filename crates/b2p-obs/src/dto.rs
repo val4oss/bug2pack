@@ -68,6 +68,22 @@ pub struct StatusDto {
     pub code: String,
 }
 
+/// Source directory listing returned by `/source/<project>/<package>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct DirectoryDto {
+    /// One entry per source file.
+    #[serde(default, rename = "entry")]
+    pub entries: Vec<EntryDto>,
+}
+
+/// A source file inside a directory listing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct EntryDto {
+    /// File name, relative to the Package.
+    #[serde(rename = "@name")]
+    pub name: String,
+}
+
 /// Request collection returned by `/request?view=collection`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct CollectionDto {
@@ -82,4 +98,7 @@ pub struct RequestDto {
     /// Request identifier.
     #[serde(rename = "@id")]
     pub id: String,
+    /// What the request asks for, as its author wrote it.
+    #[serde(default)]
+    pub description: Option<String>,
 }

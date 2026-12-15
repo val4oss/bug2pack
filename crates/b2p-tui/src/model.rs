@@ -302,7 +302,7 @@ pub enum PackagesFocus {
     Project(Codestream),
 }
 
-/// State of the packages screen (tab 4).
+/// State of the packages screen (tab 3).
 #[derive(Debug, Clone, Default)]
 pub struct PackagesState {
     /// Index of the selected package in the list of linked packages.

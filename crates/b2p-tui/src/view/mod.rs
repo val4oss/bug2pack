@@ -302,7 +302,7 @@ pub(super) fn render_package_preview(
 
         all_lines.push(Line::default());
         all_lines.push(Line::styled(
-            "  Enter: Tab 4  ·  p: hide preview",
+            "  Enter: open in Packages  ·  p: hide preview",
             Style::new().fg(Color::DarkGray),
         ));
     }

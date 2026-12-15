@@ -39,16 +39,26 @@ async fn fake_bug_tracker_honours_the_contract() {
 
 #[tokio::test]
 async fn fake_build_service_honours_the_contract() {
-    for (instance, project) in [
-        ("obs", "openSUSE:Factory"),
-        ("ibs", "SUSE:SLE-15-SP6:Update"),
-    ] {
+    let cases: [(&str, &str, &[&str]); 2] = [
+        (
+            "obs",
+            "openSUSE:Factory",
+            &["curl-CVE-2024-1001.patch", "curl-fix-ftp.patch"],
+        ),
+        (
+            "ibs",
+            "SUSE:SLE-15-SP6:Update",
+            &["curl-CVE-2024-1001.patch"],
+        ),
+    ];
+    for (instance, project, patches) in cases {
         check_build_service(
             &FakeBuildService::bundled(instance),
             &BuildServiceExpectations {
                 package: "curl".parse().unwrap(),
                 codestream: Codestream::new(instance, project),
                 missing_package: "no-such-package".parse().unwrap(),
+                patches: patches.iter().map(|p| (*p).to_string()).collect(),
             },
         )
         .await;

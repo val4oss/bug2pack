@@ -19,8 +19,9 @@ pub use error::AppError;
 pub use handle::{App, AppHandle, Command, Event, RequestId, SendError};
 pub use ports::{
     AnnotationStore, BugTracker, BuildService, BuildStatus, Cache, CacheEntry,
-    CacheKind, ChangelogEntry, DraftStore, NoDraftStore, PackageDetails,
-    PackageInfo, PackageSource, PackageVersion, SearchHit, TrackerQuery,
+    CacheKind, ChangelogEntry, DraftStore, NoDraftStore, OpenRequest,
+    PackageDetails, PackageInfo, PackageSource, PackageVersion, SearchHit,
+    TrackerQuery,
 };
 pub use registry::{BuildServiceRegistry, TrackerRegistry};
 pub use update::{

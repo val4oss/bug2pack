@@ -250,6 +250,36 @@ fn parse_changes_date(s: &str) -> Option<Timestamp> {
     jiff::tz::TimeZone::UTC.to_timestamp(dt).ok()
 }
 
+// Pattern matching a patch tag in a specfile: `Patch:`, `Patch0:`, ...
+// The value is the file name, or a URL that names it.
+const PATCH_TAG_PATTERN: &str = r"(?i)^\s*Patch\d*\s*:\s*(\S.*?)\s*$";
+
+#[allow(clippy::expect_used, reason = "constant pattern, tested")]
+static PATCH_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(PATCH_TAG_PATTERN).expect("pattern valid"));
+
+/// Find the patch files a specfile refers to, once each, in specfile order.
+///
+/// A patch is a `Patch:` or `Patch<N>:` line; the value is kept as written,
+/// because a specfile may name a file or a URL and both tell which file the
+/// Package applies. Conditional sections are not evaluated: every line
+/// counts, whatever `%if` surrounds it.
+#[must_use]
+pub fn parse_patch_names(spec: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in spec.lines() {
+        let Some(caps) = PATCH_TAG.captures(line) else {
+            continue;
+        };
+        let Some(name) = caps.get(1) else { continue };
+        let name = name.as_str().trim();
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
 /// Parse the raw text of a `.changes` file into a list of [`ChangelogEntry`],
 /// newest first.
 #[must_use]
@@ -327,6 +357,35 @@ mod tests {
         for bad in ["", " ", "-curl", "a b", "a/b", "é"] {
             assert!(bad.parse::<Package>().is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn reads_patch_names_from_a_specfile() {
+        let spec = "Name:           curl\n\
+                    # Patch: not-a-patch-comment.patch\n\
+                    Patch0:         curl-CVE-2024-1001.patch\n\
+                    Patch1:\tcurl-CVE-2023-9001.patch\n\
+                    Patch:          curl-fix-ftp.patch\n\
+                    Patch42:        https://example.org/curl-Fix.patch\n\
+                    %patch0 -p1\n%patch1 -p1\n";
+        assert_eq!(
+            parse_patch_names(spec),
+            [
+                "curl-CVE-2024-1001.patch",
+                "curl-CVE-2023-9001.patch",
+                "curl-fix-ftp.patch",
+                "https://example.org/curl-Fix.patch",
+            ]
+        );
+    }
+
+    #[test]
+    fn patch_names_are_deduplicated_and_conditional_on_nothing() {
+        let spec = "Patch0: a.patch\n%if 0%{?sle_version}\n\
+                    Patch1: b.patch\n%endif\nPatch0: a.patch\n";
+        assert_eq!(parse_patch_names(spec), ["a.patch", "b.patch"]);
+        assert!(parse_patch_names("Name: curl\n").is_empty());
+        assert!(parse_patch_names("").is_empty());
     }
 
     #[test]

@@ -13,8 +13,8 @@ mod draft_store;
 pub use annotation_store::AnnotationStore;
 pub use bug_tracker::{BugTracker, SearchHit, TrackerQuery};
 pub use build_service::{
-    BuildService, BuildStatus, ChangelogEntry, PackageDetails, PackageInfo,
-    PackageSource, PackageVersion,
+    BuildService, BuildStatus, ChangelogEntry, OpenRequest, PackageDetails,
+    PackageInfo, PackageSource, PackageVersion,
 };
 pub use cache::{Cache, CacheEntry, CacheKind};
 pub use draft_store::{DraftStore, NoDraftStore};
