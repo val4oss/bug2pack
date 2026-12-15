@@ -15,8 +15,8 @@ pub enum Openness {
 /// Where a Bug stands in its tracker's workflow.
 ///
 /// Keeps the tracker's own word (`IN_PROGRESS`) next to the derived
-/// [`Openness`]. Rules, Groups and sorting rely on the latter. Each tracker
-/// adapter decides the mapping, because only it knows its workflow.
+/// [`Openness`]. Sorting and the split of the list rely on the latter. Each
+/// tracker adapter decides the mapping, because only it knows its workflow.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Status {
     native: String,

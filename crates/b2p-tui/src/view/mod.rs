@@ -6,7 +6,6 @@ mod bar;
 mod details;
 mod dialog;
 mod edit;
-mod groups;
 mod help;
 mod logo;
 mod packages;
@@ -357,7 +356,6 @@ pub fn view(model: &Model, frame: &mut Frame) {
                     details::render(model, frame, body);
                 }
             }
-            Screen::Groups => groups::render(model, frame, body),
             Screen::Packages => packages::render(model, frame, body),
         }
         bar::render(model, frame, bottom);
@@ -377,7 +375,6 @@ pub fn view(model: &Model, frame: &mut Frame) {
                     details::render(model, frame, frame.area());
                 }
             }
-            Screen::Groups => groups::render(model, frame, frame.area()),
             Screen::Packages => packages::render(model, frame, frame.area()),
         }
     }

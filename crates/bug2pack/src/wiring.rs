@@ -17,7 +17,6 @@ use b2p_store::{FileDraftStore, SqliteAnnotationStore, SqliteCache};
 use color_eyre::eyre::Result;
 
 use crate::config::ResolvedConfig;
-use crate::group_store::ConfigGroupStore;
 
 /// The Bug Tracker a bare number in the search box refers to.
 const DEFAULT_TRACKER: Tracker = Tracker::Bugzilla;
@@ -115,12 +114,7 @@ pub fn build(mock: bool, config: &ResolvedConfig) -> Result<App> {
     let app = App::new(Arc::new(registry), annotations, DEFAULT_TRACKER)
         .with_draft_store(drafts)
         .with_build_services(Arc::new(build_services));
-    Ok(match &config.config_path {
-        Some(path) => {
-            app.with_group_store(Arc::new(ConfigGroupStore::new(path.clone())))
-        }
-        None => app,
-    })
+    Ok(app)
 }
 
 #[cfg(test)]
@@ -172,8 +166,7 @@ mod tests {
             drafts_dir: dir.path().join("drafts"),
             search_default_role: None,
             saved_searches: Vec::new(),
-            groups: Vec::new(),
-            group_errors: Vec::new(),
+            config_errors: Vec::new(),
             build_services: Vec::new(),
             config_path: None,
         }

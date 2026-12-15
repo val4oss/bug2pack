@@ -47,8 +47,6 @@
   reloads.
 - Added bug URL to the Bug Preview fields list below Summary and before
   Status with a grey label, matching the Bug Details view.
-- Unified the bug list in the Groups view with the Results screen bug list,
-  reusing the same dynamic columns, cell styling, and selection marker.
 - Moved bug URL in Bug Details view to be a labeled field below the
   Summary and before Status with a grey label.
 - Unified box registration architecture across Bug Details and Package
@@ -61,12 +59,14 @@
 - Updated Note dialog popup size with scrolling and row wrapping for
   multi-line content.
 
-### Fixed
+### Removed
 
-- Support for empty collection comparisons (`= ""` and `!= ""`) on set
-  fields (`cve`, `tag`, `package`, `needinfo`) in Group rules.
-- Case-insensitive matching for `from` source saved search names in
-  Group configurations.
+- Groups and their Rule expression language, along with the Groups screen
+  and its `GroupStore` port. Saved Searches cover the same need, so the tab
+  bar now names three screens: Search, Results and Packages (see
+  [ADR 0004](docs/adr/0004-saved-searches-replace-groups.md)).
+- The `[[group]]` section of `config.toml`. A leftover section is ignored
+  and reported once at startup, pointing at `[[saved_search]]`.
 
 ## 0.4.0
 

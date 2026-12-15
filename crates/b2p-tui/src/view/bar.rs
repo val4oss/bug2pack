@@ -86,9 +86,7 @@ fn right_line(model: &Model) -> Line<'static> {
         spans.push(Span::raw(" "));
     }
     // A search shows its own message on the left.
-    if (!model.bug_requests.is_empty() || model.groups.loading)
-        && model.search.pending.is_none()
-    {
+    if (!model.bug_requests.is_empty()) && model.search.pending.is_none() {
         spans.push(Span::styled(
             format!("{} loading", spinner(model)),
             Style::new().fg(Color::Yellow),
@@ -132,9 +130,6 @@ fn hint(model: &Model) -> &'static str {
     if model.note_dialog.is_some() {
         return "Enter newline · Ctrl-Enter / Ctrl-S save · Esc cancel";
     }
-    if model.group_dialog.is_some() {
-        return "Tab field · Enter save · Esc cancel";
-    }
     if model.reply_picker.is_some() {
         return "j/k choose · Enter reply · Esc cancel";
     }
@@ -155,9 +150,6 @@ fn hint(model: &Model) -> &'static str {
             } else {
                 "j/k move · u update · c comment · / filter · Enter open"
             }
-        }
-        Screen::Groups => {
-            "j/k move · u update · c comment · a add · Enter open"
         }
         Screen::Packages => "j/k move · r refresh · Enter open · Esc back",
     }

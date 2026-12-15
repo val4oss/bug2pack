@@ -16,14 +16,11 @@ mod use_cases;
 pub use b2p_domain as domain;
 pub use caching::{CachePolicy, CachingBugTracker, CachingBuildService};
 pub use error::AppError;
-pub use handle::{
-    App, AppHandle, Command, Event, GroupBugs, RequestId, SendError,
-};
+pub use handle::{App, AppHandle, Command, Event, RequestId, SendError};
 pub use ports::{
     AnnotationStore, BugTracker, BuildService, BuildStatus, Cache, CacheEntry,
-    CacheKind, ChangelogEntry, DraftStore, GroupStore, NoDraftStore,
-    NoGroupStore, PackageDetails, PackageInfo, PackageSource, PackageVersion,
-    SearchHit, TrackerQuery,
+    CacheKind, ChangelogEntry, DraftStore, NoDraftStore, PackageDetails,
+    PackageInfo, PackageSource, PackageVersion, SearchHit, TrackerQuery,
 };
 pub use registry::{BuildServiceRegistry, TrackerRegistry};
 pub use update::{

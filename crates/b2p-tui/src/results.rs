@@ -85,7 +85,7 @@ pub enum Panel {
 }
 
 /// The field the list is split by: a display operation that groups the
-/// listed Bugs under headings. It is not a Group of the glossary.
+/// listed Bugs under headings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitBy {
     /// The tracker's native Status.

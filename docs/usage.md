@@ -18,12 +18,10 @@ using `b2p` for daily packaging and maintenance workflows.
 4. [Search View (Tab 1)](#search-view-tab-1)
 5. [Bugs Results View (Tab 2)](#bugs-results-view-tab-2)
 6. [Bug Details View](#bug-details-view)
-7. [Groups View (Tab 3)](#groups-view-tab-3)
-8. [Packages View (Tab 4)](#packages-view-tab-4)
-9. [Rule Expression Language](#rule-expression-language)
-10. [Local Annotations](#local-annotations)
-11. [Maintainer Workflows and Recipes](#maintainer-workflows-and-recipes)
-12. [Complete Keybinding Reference](#complete-keybinding-reference)
+7. [Packages View (Tab 3)](#packages-view-tab-3)
+8. [Local Annotations](#local-annotations)
+9. [Maintainer Workflows and Recipes](#maintainer-workflows-and-recipes)
+10. [Complete Keybinding Reference](#complete-keybinding-reference)
 
 Updating a Bug is described [here](#updating-a-bug).
 
@@ -46,10 +44,6 @@ Understanding the domain terminology helps you get the most out of `b2p`:
   - **Note**: Private multi-line text note stored locally, never published.
   - **Package Link**: Explicit link between a Bug and a source Package.
 - **Saved Search**: A named query sent upstream to a Bug Tracker.
-- **Group**: A named dynamic collection of Bugs populated automatically by
-  evaluating a **Rule** over candidates from Saved Searches and annotated Bugs.
-- **Rule**: A boolean condition over Bug fields and Annotations that determines
-  Group membership.
 
 ---
 
@@ -86,16 +80,6 @@ name = "Team Needinfo"
 query = "teammate@example.com"
 role = "needinfo"
 status = "open"
-
-# Dynamic Groups
-[[group]]
-name = "Open CVEs"
-rule = 'cve != "" & open'
-from = ["Assigned to me", "Core Security"]
-
-[[group]]
-name = "Urgent Bugs"
-rule = 'priority = "urgent" | severity = "critical"'
 
 # Build Service instances (OBS / IBS)
 [[build_service]]
@@ -139,12 +123,13 @@ b2p --config /path/cfg  # Load a specific configuration file
 The top row displays available views and their active state:
 
 ```text
- 1 Search │ 2 Bugs │ 3 Groups │ 4 Packages             1-4 switch tab
+ 1 Search │ 2 Bugs │ 3 Packages                       1-3 switch tab
 ```
 
 - **Switching Tabs**:
-  - Press `1`, `2`, `3`, or `4` when not editing a text input.
-  - Press `Alt+1` through `Alt+4` at any time, even from within inputs.
+  - Press `1`, `2` or `3` when not editing a text input.
+  - Press `Alt+1` through `Alt+3` at any time, even from within inputs.
+  - Other digits do nothing.
 - `2 Bugs` is dimmed when no search results have been loaded yet.
 
 ### Bottom Status Bar
@@ -161,7 +146,7 @@ keybinding and action valid on that screen. Press `Esc` or `q` to dismiss it.
 
 ### Text Editing and Cursor Navigation
 
-All text fields (search input, filters, Tag/Link/Note dialogs, Group modals)
+All text fields (search input, filters, Tag/Link/Note dialogs)
 share the unified text editor:
 - `Left` / `Right`: Move the cursor through the text.
 - `Home` / `Ctrl-A`: Jump to the start of the line.
@@ -275,7 +260,7 @@ When a search returns results, `b2p` opens the two-panel Results View.
 
 ## Bug Details View
 
-Opened by pressing `Enter` on any Bug in Results or Groups.
+Opened by pressing `Enter` on any Bug in Results.
 
 ### Sections
 
@@ -307,7 +292,7 @@ columns), the preview is hidden by default to keep the bug details legible.
 - `Tab` / `Shift-Tab`: Switch focus between boxes (Details, Comments, Notes,
   Activity, Packages), automatically scrolling off-screen boxes into view.
 - `p`: Toggle the package preview side panel on or off (wide terminals).
-- `Enter`: On a Bug with a Package Link, opens the Packages View (Tab 4)
+- `Enter`: On a Bug with a Package Link, opens the Packages View (Tab 3)
   for that Package (`Esc` returns).
 - `L`: Accept a suggested Package Link (e.g. from security summaries)
   and link it immediately.
@@ -318,15 +303,16 @@ columns), the preview is hidden by default to keep the bug details legible.
 - `c`: Add a Comment.
 - `r`: Reply: a list of the Comments asks which one.
 - `F5`: Re-fetch the Bug (`r` replies here).
-- `Esc` or `Backspace`: Return to the previous screen (Results or Groups).
+- `Esc` or `Backspace`: Return to the previous screen (Results).
 
 ---
 
 ## Updating a Bug
 
-`u` opens the update dialog on the selected Bug, from Results, Details or
-Groups. `c` adds a Comment only, and on the Details screen `r` lists the
-Comments so you choose the one to reply to. These are the only ways `b2p`
+`u` opens the update dialog on the selected Bug, from Results and Details,
+including the Bug popup over the Packages view. `c` adds a Comment only, and
+on the Details screen `r` lists the Comments so you choose the one to reply
+to. These are the only ways `b2p`
 writes to a Bug Tracker. They need an API key: in anonymous mode they refuse
 to open.
 
@@ -389,67 +375,14 @@ is removed when the update is written, or with `Ctrl-X`.
 
 ---
 
-## Groups View (Tab 3)
-
-The Groups View provides an automated dashboard grouping candidate Bugs by
-rules you define.
-
-### How Groups Work
-
-1. **Candidate Pool**: Candidates are collected from the results of configured
-   Saved Searches plus any Bug that carries a local Annotation (Tags, Notes,
-   Package Links).
-2. **Automatic Membership**: A Bug joins a Group whenever its fields or
-   Annotations satisfy the Group's **Rule**.
-3. **Overlapping**: A Bug can match and appear in multiple Groups.
-4. **Offline Retention**: If a tracker is unreachable, Bugs with local
-   Annotations remain visible in their Groups marked as *unavailable*.
-
-### Layout and Navigation
-
-- **Left Panel (Group List)**: Configured Groups with matching Bug counts.
-- **Right Panel (Group Bugs)**: Bugs matching the selected Group.
-- `Tab`: Switch focus between Group List and Bug List.
-- `j` / `k`: Select group or navigate bugs.
-- `Enter` on Bug List: Open the Bug in Details View.
-
-### Managing Groups in the TUI
-
-You can create, modify, and delete Groups directly within the TUI without
-editing `config.toml` manually:
-
-- **Add Group (`a` or `+`)**: Opens the Group Creation dialog.
-- **Edit Selected Group (`e`)**: Opens the Group Editor dialog.
-- **Delete Selected Group (`d` or `x`)**: Deletes the selected Group from
-  configuration after confirmation.
-
-### Group Modal Dialog
-
-The Group dialog provides three fields:
-
-1. **`Name`**: The display name of the Group.
-2. **`Rule`**: A Rule expression. Syntax validation runs automatically as you
-   type connector characters (`&`, `|`) and upon leaving the field. If an error
-   is detected, a descriptive error message highlights the 1-based column.
-3. **`From`**: Dropdown selector choosing candidate Saved Searches:
-   - Press `Space` or `Enter` on an option to toggle its checkbox `[X]`.
-   - If no searches are selected, candidates are drawn from all Saved Searches.
-- **Dialog Navigation**:
-  - `Tab` / `↓`: Move to the next field.
-  - `Shift-Tab` / `↑`: Move to the previous field.
-  - `Enter` on `Rule` or `From`: Validate and save the Group to `config.toml`.
-  - `Esc`: Cancel without saving.
-
----
-
-## Packages View (Tab 4)
+## Packages View (Tab 3)
 
 The Packages View connects source packages with Build Service instances (OBS
 and IBS) across configured Codestreams.
 
 ### Opening the Packages View
 
-- Press `4` or `Alt+4` to switch to Tab 4 at any time.
+- Press `3` or `Alt+3` to switch to Tab 3 at any time.
 - Press `Enter` on a Bug with a Package Link in the Details view to inspect that
   specific Package. Pressing `Esc` returns directly to Details.
 
@@ -510,82 +443,6 @@ rounded boxes:
 
 ---
 
-## Rule Expression Language
-
-Rules are expressions evaluated against Bug attributes and local Annotations.
-
-### Field References
-
-| Field | Aliases | Target | Type |
-|---|---|---|---|
-| `id` | - | Bug ID (e.g. `123456`) | Scalar |
-| `summary` | - | Bug summary text | Scalar |
-| `status` | - | Upstream status name | Scalar |
-| `open` | - | Status is Open (`true`/`false`) | Boolean |
-| `closed` | - | Status is Closed (`true`/`false`) | Boolean |
-| `priority` | - | Priority string | Scalar |
-| `severity` | - | Severity string | Scalar |
-| `assignee` | - | Assignee email | Scalar |
-| `reporter` | - | Reporter email | Scalar |
-| `deadline` | `dateline` | Deadline date string | Scalar |
-| `tag` | `tags` | Local Tags | Set |
-| `package` | `packages` | Local Package Links | Set |
-| `cve` | `cves` | CVE identifiers | Set |
-| `needinfo` | - | Needinfo requestee emails | Set |
-
-### Operators
-
-- **Exact Match (`=`)**:
-  - `status = "IN_PROGRESS"`
-  - `package = "curl"` (checks if the package set contains `"curl"`)
-- **Inequality (`!=`)**:
-  - `status != "RESOLVED"`
-  - `priority != "low"`
-- **Pattern Match (`~=` or `~`)**:
-  - Matches regex patterns or wildcard strings against scalar fields or set
-    elements:
-  - `summary ~= "^VUL-[0-9]"`
-  - `tags ~= "cve*"`
-- **Set Membership (`has`)**:
-  - `cve has "CVE-2024-1234"`
-  - `needinfo has "alice@example.com"`
-
-### Pattern Syntax and Wildcards
-
-- **Wildcard `*`**: Matches zero or more arbitrary characters (`curl*` matches
-  `curl`, `curl-mini`, `curl-devel`).
-- **Wildcard `?`**: Matches exactly one arbitrary character (`bsc#100000?`).
-- **Regex `^`**: Anchors matching to the beginning of the field (`^VUL-0`).
-- **Regex `$`**: Anchors matching to the end of the field (`update$`).
-
-### Logical Connectors and Grouping
-
-- **Conjunction**: `&`, `&&`, or `and`
-- **Disjunction**: `|`, `||`, or `or`
-- **Negation**: `not` or `!`
-- **Parentheses**: `(` and `)` for controlling precedence.
-
-### Rule Examples
-
-- Open security bugs:
-  ```text
-  cve != "" & open
-  ```
-- Urgent curl bugs:
-  ```text
-  package = "curl" & (priority = "urgent" | severity = "critical")
-  ```
-- Bugs with upcoming deadlines:
-  ```text
-  deadline != "" & not closed
-  ```
-- Tagged review items assigned to you:
-  ```text
-  tags has "review" & assignee = "maintainer@example.com"
-  ```
-
----
-
 ## Local Annotations
 
 Annotations enrich Bugs with private local knowledge. In accordance with
@@ -593,8 +450,8 @@ Annotations enrich Bugs with private local knowledge. In accordance with
 exclusively in `$XDG_DATA_HOME/b2p/annotations.db`. They are never published to
 the Bug Tracker and never lost on cache clears.
 
-Annotations can be managed on any selected Bug in **Results**, **Details**,
-or **Groups** screens.
+Annotations can be managed on any selected Bug in **Results** and
+**Details** screens.
 
 ### 1. Tags (`t`)
 
@@ -603,7 +460,7 @@ or **Groups** screens.
 - If the Tag already exists on the Bug, selecting it removes the Tag.
 - Press `Enter` to commit, or `Esc` to close.
 - Attached Tags appear as colored badges in previews and details, and can be
-  used in list splitting (`b`) and Group rules.
+  used in list splitting (`b`).
 
 ### 2. Notes (`n`)
 
@@ -622,8 +479,7 @@ or **Groups** screens.
 - Enter the source package name (e.g. `curl`, `shadow`).
 - If already linked, entering the name again removes the link.
 - Press `Enter` to confirm, or `Esc` to cancel.
-- Package Links feed list grouping (`b`), group candidate pooling, and Rule
-  evaluations (`package = "curl"`).
+- Package Links feed list grouping (`b`) and the Packages view.
 
 ---
 
@@ -640,8 +496,8 @@ or **Groups** screens.
 5. If a Bug concerns security:
    - Press `t` and add tag `cve`.
    - Press `l` and enter the affected package name (`curl`).
-6. Press `3` to switch to the Groups dashboard to see the Bug automatically
-   categorized under your `Open CVEs` group.
+6. Press `3` to switch to the Packages view and follow the Package the Bug
+   is linked to.
 
 ### Workflow 2: Focusing on a Specific Package
 
@@ -650,16 +506,6 @@ or **Groups** screens.
 3. For Bugs requiring action, attach a private note with `n` (e.g.
    `"Patched in Factory; waiting for submit request acceptance"`).
 4. Use `/` to filter the list instantly for specific terms like `crash`.
-
-### Workflow 3: Organizing Work with Custom Groups
-
-1. Switch to Groups with Tab `3`.
-2. Press `a` to create a new group:
-   - **Name**: `Needs Review`
-   - **Rule**: `tags has "review" & open`
-   - **From**: Check `Assigned to me` and `CC'd`.
-3. Press `Enter` to save.
-4. Any bug you tag with `review` immediately appears in this Group.
 
 ---
 
@@ -671,8 +517,7 @@ or **Groups** screens.
 |---|---|
 | `1` / `Alt+1` | Switch to Tab 1 (Search) |
 | `2` / `Alt+2` | Switch to Tab 2 (Bugs Results) |
-| `3` / `Alt+3` | Switch to Tab 3 (Groups) |
-| `4` / `Alt+4` | Switch to Tab 4 (Packages) |
+| `3` / `Alt+3` | Switch to Tab 3 (Packages) |
 | `?` / `F1` | Open Help overlay |
 | `Esc` | Close dialog / return to previous screen |
 | `q` / `Ctrl-C` | Quit `b2p` |
@@ -725,24 +570,9 @@ or **Groups** screens.
 | `c` | Add a Comment |
 | `r` | Reply: choose which Comment |
 | `F5` | Re-fetch the Bug |
-| `Esc` / `Backspace` | Return to Results or Groups |
+| `Esc` / `Backspace` | Return to Results |
 
-### Groups Screen (Tab 3)
-
-| Key | Action |
-|---|---|
-| `Tab` | Switch focus between Group List and Bug List |
-| `j` / `k` or `↓` / `↑` | Navigate groups or bugs |
-| `Enter` on Bug List | Open selected Bug in Details View |
-| `a` or `+` | Add a new Group |
-| `e` | Edit selected Group |
-| `d` or `x` | Delete selected Group |
-| `r` | Refresh candidate pools and re-evaluate rules |
-| `t` | Open Tag dialog on selected Bug |
-| `n` | Open Note dialog on selected Bug |
-| `l` | Open Package Link dialog on selected Bug |
-
-### Packages Screen (Tab 4)
+### Packages Screen (Tab 3)
 
 | Key | Action |
 |---|---|

@@ -1118,50 +1118,6 @@ async fn notes_can_be_added_and_saved_with_n_key() {
 }
 
 #[tokio::test]
-async fn groups_screen_navigation_and_details_open() {
-    use b2p_app::domain::Group;
-
-    let settings = Settings {
-        mock: true,
-        anonymous: false,
-        saved_searches: vec![SavedSearch::new(
-            "All curl bugs",
-            SearchQuery::Keywords("curl".into()),
-        )],
-        search_default_role: None,
-        groups: vec![Group {
-            name: "Open Bugs".into(),
-            rule: "open".parse().unwrap(),
-            from: None,
-        }],
-        config_errors: Vec::new(),
-        ..Default::default()
-    };
-    let mut model = Model::with_settings(settings);
-
-    // Search to get results, then switch to Groups with '3'
-    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
-    assert_eq!(model.screen(), Screen::Results);
-
-    drive(&mut model, [press(KeyCode::Char('3'))]).await;
-    assert_eq!(model.screen(), Screen::Groups);
-    assert_eq!(model.groups.groups.len(), 1);
-    assert_eq!(model.groups.groups[0].group.name, "Open Bugs");
-
-    // Move to Bugs panel with Tab
-    drive(&mut model, [press(KeyCode::Tab)]).await;
-    assert_eq!(model.groups.focus, crate::model::GroupsFocus::Bugs);
-
-    // Open selected bug in Details with Enter
-    drive(&mut model, [enter()]).await;
-    assert_eq!(model.screen(), Screen::Details);
-
-    // Go back with Esc
-    drive(&mut model, [esc()]).await;
-    assert_eq!(model.screen(), Screen::Groups);
-}
-
-#[tokio::test]
 async fn an_unavailable_bug_keeps_its_annotations_and_shows_unavailable() {
     use b2p_app::domain::{BugAnnotations, BugId, Tag};
 
@@ -1246,15 +1202,20 @@ async fn top_tab_bar_shows_available_tabs_and_switches_with_numbers() {
     let rendered = screen(&model, 100, 24);
     assert!(rendered.contains("1 Search"));
     assert!(rendered.contains("2 Bugs"));
-    assert!(rendered.contains("3 Groups"));
+    assert!(rendered.contains("3 Packages"));
+    assert!(!rendered.contains("Groups"));
 
     // Search for curl -> goes to Results (Tab 2)
     drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
     assert_eq!(model.screen(), Screen::Results);
 
-    // Switch to Tab 3 (Groups) with key '3'
+    // Switch to Tab 3 (Packages) with key '3'
     drive(&mut model, [press(KeyCode::Char('3'))]).await;
-    assert_eq!(model.screen(), Screen::Groups);
+    assert_eq!(model.screen(), Screen::Packages);
+
+    // `4` is not a tab any more and does nothing.
+    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    assert_eq!(model.screen(), Screen::Packages);
 
     // Switch to Tab 1 (Search) with key '1'
     drive(&mut model, [press(KeyCode::Char('1'))]).await;
@@ -1263,138 +1224,6 @@ async fn top_tab_bar_shows_available_tabs_and_switches_with_numbers() {
     // Switch back to Tab 2 (Bugs/Results) from Search input with Alt-2
     drive(&mut model, [alt_char('2')]).await;
     assert_eq!(model.screen(), Screen::Results);
-}
-
-#[tokio::test]
-async fn group_management_add_edit_delete_and_validation() {
-    let mut model = Model::new();
-    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
-    drive(&mut model, [press(KeyCode::Char('3'))]).await;
-    assert_eq!(model.screen(), Screen::Groups);
-
-    // Press 'a' to open Add Group dialog
-    drive(&mut model, [press(KeyCode::Char('a'))]).await;
-    assert!(model.group_dialog.is_some());
-
-    // Test moving with arrow keys inside text field
-    drive(&mut model, typing("Secur").into_iter()).await;
-    drive(&mut model, [press(KeyCode::Left), press(KeyCode::Left)]).await;
-    drive(&mut model, typing("XX").into_iter()).await;
-    assert_eq!(model.group_dialog.as_ref().unwrap().name.text(), "SecXXur");
-    drive(&mut model, [ctrl_char('u')]).await;
-
-    // Enter invalid rule: test syntax error with column position
-    drive(
-        &mut model,
-        typing("Security").into_iter().chain([press(KeyCode::Tab)]),
-    )
-    .await;
-    drive(
-        &mut model,
-        typing("summary ~= (").into_iter().chain([enter()]),
-    )
-    .await;
-    // Dialog stays open with error
-    assert!(model.group_dialog.is_some());
-    assert!(model.group_dialog.as_ref().unwrap().error.is_some());
-    let rendered = screen(&model, 100, 30);
-    assert!(rendered.contains("Error:"));
-
-    // Fix rule with valid syntax: summary ~ "^VUL"
-    drive(&mut model, [ctrl_char('u')]).await;
-    drive(
-        &mut model,
-        typing(r#"summary ~ "^VUL""#).into_iter().chain([enter()]),
-    )
-    .await;
-    // Dialog closes and group is added!
-    assert!(model.group_dialog.is_none());
-    assert_eq!(model.groups.groups.len(), 1);
-    assert_eq!(model.groups.groups[0].group.name, "Security");
-
-    // Press 'e' to edit selected group
-    drive(&mut model, [press(KeyCode::Char('e'))]).await;
-    assert!(model.group_dialog.is_some());
-    assert_eq!(model.group_dialog.as_ref().unwrap().name.text(), "Security");
-    // Change name to "CVE" and submit
-    drive(&mut model, [ctrl_char('u')]).await;
-    drive(
-        &mut model,
-        typing("CVE").into_iter().chain([enter(), enter()]),
-    )
-    .await;
-    assert!(model.group_dialog.is_none());
-    assert_eq!(model.groups.groups[0].group.name, "CVE");
-
-    // Press 'd' to delete selected group
-    drive(&mut model, [press(KeyCode::Char('d'))]).await;
-    assert!(model.groups.groups.is_empty());
-}
-
-#[tokio::test]
-async fn rule_syntax_wildcards_connectors_and_from_dropdown() {
-    let mut model = Model::new();
-    model.search.saved.push(b2p_app::domain::SavedSearch {
-        name: "My Bugs".into(),
-        query: b2p_app::domain::SearchQuery::Keywords("curl".into()),
-    });
-    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
-    drive(&mut model, [press(KeyCode::Char('3'))]).await;
-    assert_eq!(model.screen(), Screen::Groups);
-
-    // Open Add Group dialog
-    drive(&mut model, [press(KeyCode::Char('a'))]).await;
-    assert!(model.group_dialog.is_some());
-
-    // Type group name and press Enter to move to Rule
-    drive(&mut model, typing("Curl Bugs").into_iter().chain([enter()])).await;
-    assert_eq!(
-        model.group_dialog.as_ref().unwrap().field,
-        crate::model::GroupDialogField::Rule
-    );
-
-    // Type rule with ~= and wildcard * and & connector
-    drive(
-        &mut model,
-        typing(r#"summary ~= "curl*" & open"#).into_iter(),
-    )
-    .await;
-
-    // Press Tab to move to From field
-    drive(&mut model, [press(KeyCode::Tab)]).await;
-    assert_eq!(
-        model.group_dialog.as_ref().unwrap().field,
-        crate::model::GroupDialogField::From
-    );
-
-    // Press Space to open From dropdown
-    drive(&mut model, [press(KeyCode::Char(' '))]).await;
-    assert!(model.group_dialog.as_ref().unwrap().from_open);
-
-    // Press Down to move to "My Bugs" and Space to toggle
-    drive(
-        &mut model,
-        [press(KeyCode::Down), press(KeyCode::Char(' '))],
-    )
-    .await;
-    assert_eq!(
-        model.group_dialog.as_ref().unwrap().from_selected,
-        vec!["My Bugs".to_string()]
-    );
-
-    // Press Enter to close dropdown
-    drive(&mut model, [enter()]).await;
-    assert!(!model.group_dialog.as_ref().unwrap().from_open);
-
-    // Press Enter directly while focusing on From to validate and submit!
-    drive(&mut model, [enter()]).await;
-    assert!(model.group_dialog.is_none());
-    assert_eq!(model.groups.groups.len(), 1);
-    assert_eq!(model.groups.groups[0].group.name, "Curl Bugs");
-    assert_eq!(
-        model.groups.groups[0].group.from,
-        Some(vec!["My Bugs".to_string()])
-    );
 }
 
 #[tokio::test]
@@ -1439,8 +1268,8 @@ async fn packages_screen_navigation_and_details_open() {
     drive(&mut model, [esc()]).await;
     assert_eq!(model.screen(), Screen::Details);
 
-    // Pressing '4' directly switches to Packages screen
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    // Pressing '3' directly switches to Packages screen
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
     assert_eq!(model.screen(), Screen::Packages);
 }
 
@@ -1497,7 +1326,7 @@ async fn packages_screen_tab_switches_focus_between_list_and_details() {
     .await;
     assert_eq!(model.screen(), Screen::Details);
 
-    drive(&mut model, [press(KeyCode::Char('4'))]).await;
+    drive(&mut model, [press(KeyCode::Char('3'))]).await;
     assert_eq!(model.screen(), Screen::Packages);
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::List);
 
@@ -1624,10 +1453,10 @@ async fn packages_screen_overview_and_project_boxes() {
         .package_links
         .push(link);
 
-    // Open Details, then press 4 to switch to Packages screen and Enter to load
+    // Open Details, then press 3 to switch to Packages screen and Enter to load
     drive(&mut model, [enter()]).await;
     assert_eq!(model.screen(), Screen::Details);
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     let shown = screen(&model, 120, 45);
@@ -1838,7 +1667,7 @@ async fn two_phase_lazy_package_fetching_details_then_packages() {
     assert!(shown_details.contains("Package Overview · curl"));
     assert!(shown_details.contains("Codestreams & Versions:"));
 
-    // 2. Switch to Packages view (Tab 4)
+    // 2. Switch to Packages view (Tab 3)
     // request_info_for_package sends LoadPackageDetails (not LoadPackageInfo)
     let cmds = crate::update::request_info_for_package(&mut model, &pkg, false);
     assert!(cmds.iter().any(|c| matches!(
@@ -1853,7 +1682,7 @@ async fn two_phase_lazy_package_fetching_details_then_packages() {
     )));
 
     // Drive into packages screen and press Enter to load the package
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     // Now full details are loaded!
@@ -1891,13 +1720,13 @@ async fn package_details_boxes_are_selectable_with_mouse() {
         .package_links
         .push(link);
 
-    // Open bug details, then switch to Tab 4 (Packages) and press Enter to load
+    // Open bug details, then switch to Tab 3 (Packages) and press Enter to load
     drive(
         &mut model,
         typing("bsc#1000001").into_iter().chain([enter()]),
     )
     .await;
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     let whole = screen(&model, 120, 50);
@@ -1978,7 +1807,7 @@ async fn tab_and_backtab_navigate_boxes_in_packages_view() {
         typing("bsc#1000001").into_iter().chain([enter()]),
     )
     .await;
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     // Initial focus after Enter is Overview; switch focus back to List to
@@ -2070,8 +1899,8 @@ async fn package_overview_fetches_and_renders_summaries_of_all_linked_bugs() {
     .await;
     assert_eq!(model.screen(), Screen::Details);
 
-    // Switch to Tab 4 (Packages view) and press Enter to load package
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    // Switch to Tab 3 (Packages view) and press Enter to load package
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
 
     // Verify bug2 was fetched and both bug summaries appear in Overview
@@ -2112,7 +1941,7 @@ async fn packages_list_arrow_navigation_does_not_fetch_until_enter() {
         .package_links
         .push(link2);
 
-    // Switch to Packages tab (Tab 4)
+    // Switch to Packages tab (Tab 3)
     model.push(Screen::Packages);
     assert_eq!(model.screen(), Screen::Packages);
     // Nothing loaded initially
@@ -2164,13 +1993,13 @@ async fn package_overview_linked_bugs_navigation_and_details_popup() {
         .package_links
         .push(link2);
 
-    // Open bug details to populate cache, then switch to Tab 4 and load curl
+    // Open bug details to populate cache, then switch to Tab 3 and load curl
     drive(
         &mut model,
         typing("bsc#1000001").into_iter().chain([enter()]),
     )
     .await;
-    drive(&mut model, [press(KeyCode::Char('4')), enter()]).await;
+    drive(&mut model, [press(KeyCode::Char('3')), enter()]).await;
     assert_eq!(model.screen(), Screen::Packages);
     assert_eq!(model.packages.focus, crate::model::PackagesFocus::Overview);
     assert_eq!(model.packages.selected_bug, 0);

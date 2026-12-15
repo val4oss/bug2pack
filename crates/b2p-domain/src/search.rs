@@ -49,7 +49,7 @@ impl SearchQuery {
 /// A named query sent to a Bug Tracker; it decides which Bugs are fetched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedSearch {
-    /// Name shown to the Maintainer; Groups refer to it.
+    /// Name shown to the Maintainer.
     pub name: String,
     /// The query.
     pub query: SearchQuery,

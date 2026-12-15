@@ -1,7 +1,6 @@
 //! Binary `b2p`: configuration and wiring of the adapters.
 
 mod config;
-mod group_store;
 mod logging;
 mod wiring;
 
@@ -106,9 +105,8 @@ fn main() -> Result<()> {
             anonymous: cfg.is_anonymous(),
             saved_searches: cfg.saved_searches,
             search_default_role: cfg.search_default_role,
-            groups: cfg.groups,
             codestreams,
-            config_errors: cfg.group_errors,
+            config_errors: cfg.config_errors,
         },
     )?;
 

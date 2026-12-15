@@ -710,103 +710,6 @@ async fn handle_answers_annotation_commands() {
 }
 
 #[tokio::test]
-async fn handle_populates_groups_and_handles_overlaps_and_unavailable() {
-    use b2p_domain::{Group, Openness, SavedSearch, SearchQuery, Status};
-
-    let mut stub = Stub::new("bugzilla");
-    let mut b1 =
-        bug(BugId::Bugzilla(1), "VUL-0: CVE-2024-1234: curl: overflow");
-    b1.status = Status::new("NEW", Openness::Open);
-    stub.bugs.push(b1.clone());
-
-    let mut b2 = bug(BugId::Bugzilla(2), "VUL-0: CVE-2024-5678: curl: crash");
-    b2.status = Status::new("RESOLVED", Openness::Closed);
-    stub.bugs.push(b2.clone());
-
-    let mut b3 = bug(BugId::Bugzilla(3), "VUL-0: CVE-2024-9999: curl: leak");
-    b3.status = Status::new("NEW", Openness::Open);
-    stub.bugs.push(b3);
-
-    stub.hits = vec![
-        SearchHit {
-            bug: b1.clone(),
-            roles: vec![Role::Assignee],
-        },
-        SearchHit {
-            bug: b2.clone(),
-            roles: vec![Role::Assignee],
-        },
-    ];
-
-    let annotations = Arc::new(StubAnnotations::default());
-    annotations
-        .add_tag(&b2p_domain::Tag::new(BugId::Bugzilla(1), "urgent").unwrap())
-        .await
-        .unwrap();
-    annotations
-        .add_tag(&b2p_domain::Tag::new(BugId::Bugzilla(4), "urgent").unwrap())
-        .await
-        .unwrap();
-
-    let app = App::new(bugzilla(stub), annotations, Tracker::Bugzilla);
-    let mut handle = AppHandle::spawn(app);
-
-    let g1 = Group {
-        name: "CVE".into(),
-        rule: r#"summary ~ "^VUL-0: CVE" and open"#.parse().unwrap(),
-        from: Some(vec!["Assigned to me".into()]),
-    };
-    let g2 = Group {
-        name: "Urgent".into(),
-        rule: r#"tag has "urgent""#.parse().unwrap(),
-        from: None,
-    };
-
-    let saved = vec![SavedSearch::new(
-        "Assigned to me",
-        SearchQuery::Keywords("curl".into()),
-    )];
-
-    handle
-        .send(Command::PopulateGroups {
-            id: RequestId(10),
-            groups: vec![g1, g2],
-            saved_searches: saved,
-            bypass_cache: false,
-        })
-        .unwrap();
-
-    match handle.next_event().await {
-        Some(Event::GroupsPopulated { id, result }) => {
-            assert_eq!(id, RequestId(10));
-            let groups_bugs = result.unwrap();
-            assert_eq!(groups_bugs.len(), 2);
-
-            let cve_bugs = &groups_bugs[0];
-            assert_eq!(cve_bugs.group.name, "CVE");
-            assert_eq!(cve_bugs.hits.len(), 1);
-            assert_eq!(cve_bugs.hits[0].bug.id, BugId::Bugzilla(1));
-
-            let urgent_bugs = &groups_bugs[1];
-            assert_eq!(urgent_bugs.group.name, "Urgent");
-            let ids: Vec<_> =
-                urgent_bugs.hits.iter().map(|h| &h.bug.id).collect();
-            assert!(ids.contains(&&BugId::Bugzilla(1)));
-            assert!(ids.contains(&&BugId::Bugzilla(4)));
-
-            let b4 = urgent_bugs
-                .hits
-                .iter()
-                .find(|h| h.bug.id == BugId::Bugzilla(4))
-                .unwrap();
-            assert!(b4.bug.stale);
-            assert_eq!(b4.bug.summary, "(unavailable)");
-        }
-        other => panic!("unexpected event: {other:?}"),
-    }
-}
-
-#[tokio::test]
 async fn only_an_explicit_remove_command_deletes_annotations() {
     let mut stub = Stub::new("bugzilla");
     stub.bugs.push(bug(BugId::Bugzilla(1), "curl: overflow"));
@@ -825,16 +728,6 @@ async fn only_an_explicit_remove_command_deletes_annotations() {
             bug_id: BugId::Bugzilla(1),
         },
         Command::LoadAllAnnotations { id: RequestId(4) },
-        Command::PopulateGroups {
-            id: RequestId(5),
-            groups: Vec::new(),
-            saved_searches: Vec::new(),
-            bypass_cache: true,
-        },
-        Command::SaveGroups {
-            id: RequestId(6),
-            groups: Vec::new(),
-        },
     ];
     for command in others {
         handle.send(command).unwrap();

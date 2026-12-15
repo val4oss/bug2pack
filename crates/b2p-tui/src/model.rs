@@ -25,8 +25,6 @@ pub enum Screen {
     Results,
     /// One Bug in full, on the whole screen.
     Details,
-    /// Groups of Bugs defined by Rules.
-    Groups,
     /// Packages view showing build service status per Codestream.
     Packages,
 }
@@ -263,50 +261,6 @@ impl DetailsState {
     }
 }
 
-/// Which panel has focus on the groups screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum GroupsFocus {
-    /// The list of Groups on the left.
-    #[default]
-    Groups,
-    /// The list of Bugs in the selected Group.
-    Bugs,
-}
-
-/// State of the groups screen.
-#[derive(Debug, Clone, Default)]
-pub struct GroupsState {
-    /// Configured Groups and their matching Bugs.
-    pub groups: Vec<b2p_app::GroupBugs>,
-    /// Selected index in `groups`.
-    pub selected_group: usize,
-    /// Selected index in the bugs of the selected group.
-    pub selected_bug: usize,
-    /// Which panel currently has keyboard focus.
-    pub focus: GroupsFocus,
-    /// Scroll for bugs list.
-    pub scroll: Scroller,
-    /// Whether groups are being populated.
-    pub loading: bool,
-    /// Offset for table scrolling.
-    pub list_offset: Cell<usize>,
-}
-
-impl GroupsState {
-    /// Currently selected Group.
-    #[must_use]
-    pub fn selected_group(&self) -> Option<&b2p_app::GroupBugs> {
-        self.groups.get(self.selected_group)
-    }
-
-    /// Currently selected Hit in the selected Group.
-    #[must_use]
-    pub fn selected_hit(&self) -> Option<&b2p_app::SearchHit> {
-        self.selected_group()
-            .and_then(|g| g.hits.get(self.selected_bug))
-    }
-}
-
 /// State of the Tag dialog overlay.
 #[derive(Debug, Clone)]
 pub struct TagDialogState {
@@ -334,41 +288,6 @@ pub struct NoteDialogState {
     pub existing_created: Option<jiff::Timestamp>,
     /// The text input for typing the note.
     pub input: TextInput,
-}
-
-/// Which field in the Group dialog currently has focus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum GroupDialogField {
-    /// Group name field.
-    #[default]
-    Name,
-    /// Rule expression field.
-    Rule,
-    /// Optional Saved Search names ("from") field.
-    From,
-}
-
-/// State of the Group management dialog (add / edit).
-#[derive(Debug, Clone)]
-pub struct GroupDialogState {
-    /// Index in `model.groups.groups` if editing, or `None` if adding.
-    pub editing_index: Option<usize>,
-    /// Group name input.
-    pub name: TextInput,
-    /// Rule expression input.
-    pub rule: TextInput,
-    /// Selected Saved Search names, or empty for (all).
-    pub from_selected: Vec<String>,
-    /// Available options for From: `(all)` plus saved search names.
-    pub from_options: Vec<String>,
-    /// Currently highlighted index in the dropdown options list.
-    pub from_cursor: usize,
-    /// Whether the dropdown menu is currently open.
-    pub from_open: bool,
-    /// Currently focused field.
-    pub field: GroupDialogField,
-    /// Error message (e.g. syntax error with column), if any.
-    pub error: Option<String>,
 }
 
 /// Which box has focus on the packages screen.
@@ -497,11 +416,9 @@ pub struct Settings {
     pub saved_searches: Vec<b2p_app::domain::SavedSearch>,
     /// Configured default role filter.
     pub search_default_role: Option<Role>,
-    /// Configured Groups.
-    pub groups: Vec<b2p_app::domain::Group>,
     /// Configured Codestreams to query for Packages.
     pub codestreams: Vec<b2p_app::domain::Codestream>,
-    /// Errors encountered while parsing config (e.g. Group rules).
+    /// Errors encountered while parsing config (e.g. a bad Saved Search).
     pub config_errors: Vec<String>,
 }
 
@@ -695,8 +612,6 @@ pub struct Model {
     pub codestreams: Vec<b2p_app::domain::Codestream>,
     /// Annotations attached to Bugs, keyed by Bug ID.
     pub annotations: HashMap<BugId, b2p_app::domain::BugAnnotations>,
-    /// State of the groups screen.
-    pub groups: GroupsState,
     /// State of the packages screen.
     pub packages: PackagesState,
     /// Active Tag dialog overlay.
@@ -705,8 +620,6 @@ pub struct Model {
     pub package_dialog: Option<PackageDialogState>,
     /// Active Note dialog overlay.
     pub note_dialog: Option<NoteDialogState>,
-    /// Active Group management dialog overlay.
-    pub group_dialog: Option<GroupDialogState>,
     /// Active dialog to update a Bug.
     pub update_dialog: Option<crate::edit::UpdateDialog>,
     /// The list of Comments, to choose the one to reply to.
@@ -744,12 +657,10 @@ impl Model {
             offline_build_services: std::collections::BTreeSet::new(),
             codestreams: Vec::new(),
             annotations: HashMap::new(),
-            groups: GroupsState::default(),
             packages: PackagesState::default(),
             tag_dialog: None,
             package_dialog: None,
             note_dialog: None,
-            group_dialog: None,
             update_dialog: None,
             reply_picker: None,
             last_request: 0,
@@ -826,14 +737,6 @@ impl Model {
             model.notice = Some(Notice::error(err.clone()));
         }
         model.codestreams = settings.codestreams;
-        model.groups.groups = settings
-            .groups
-            .into_iter()
-            .map(|g| b2p_app::GroupBugs {
-                group: g,
-                hits: Vec::new(),
-            })
-            .collect();
         model
     }
 
@@ -843,7 +746,6 @@ impl Model {
     pub fn is_loading(&self) -> bool {
         self.search.pending.is_some()
             || !self.bug_requests.is_empty()
-            || self.groups.loading
             || !self.packages.pending.is_empty()
     }
 
@@ -866,9 +768,6 @@ impl Model {
                 .and_then(|r| r.selected_hit())
                 .map(|h| h.bug.id.clone()),
             Screen::Details => self.details.as_ref().map(|d| d.bug_id.clone()),
-            Screen::Groups => {
-                self.groups.selected_hit().map(|h| h.bug.id.clone())
-            }
             Screen::Packages => {
                 self.packages.active_package.as_ref().and_then(|pkg| {
                     let bugs = self.linked_bugs_for_package(pkg);

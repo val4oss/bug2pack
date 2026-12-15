@@ -1,8 +1,9 @@
 ---
 source: crates/b2p-tui/src/view/search.rs
+assertion_line: 450
 expression: "render(36, 14, |f| view(&model, f))"
 ---
-" 1 Search  │ 2 Bugs  │ 3 Groups  │ 4"
+" 1 Search  │ 2 Bugs  │ 3 Packages   "
 "                                    "
 "  ██▀▀█▄ ▄█▀▀█▄ ██▀▀█▄              "
 "  ██▄▄█▀    ▄█▀ ██▄▄█▀   bug2pack   "

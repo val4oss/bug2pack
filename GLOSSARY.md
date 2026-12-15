@@ -137,14 +137,3 @@ _Avoid_: Comment, memo
 A named query sent to a **Bug Tracker**; it decides which **Bugs** are
 fetched.
 _Avoid_: Section, filter, saved research
-
-**Group**:
-A named set of **Bugs** filled automatically by a **Rule**, drawn from the
-results of **Saved Searches** and from Bugs carrying an **Annotation**. A Bug
-may belong to several Groups.
-_Avoid_: Section, category, regroup
-
-**Rule**:
-A condition over a **Bug**'s fields and **Tags** that decides membership of
-a **Group**.
-_Avoid_: Auto rule, filter

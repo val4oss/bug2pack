@@ -6,32 +6,22 @@
 use std::sync::Arc;
 
 use b2p_domain::{
-    Bug, BugAnnotations, BugId, BugUpdate, Candidate, Codestream, Group, Note,
-    Openness, Package, PackageLink, Role, SavedSearch, Status, Tag, Tracker,
+    Bug, BugAnnotations, BugId, BugUpdate, Codestream, Note, Package,
+    PackageLink, Tag, Tracker,
 };
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::{
     AnnotationStore, AppError, Approval, DraftStore, EmailCheck, GetBug,
-    GroupStore, NoDraftStore, NoGroupStore, PackageDetails, PackageInfo,
-    PackageVersion, SearchBugs, SearchHit, SearchOutcome, TrackerRegistry,
-    UpdateBug, UpdateOutcome,
+    NoDraftStore, PackageDetails, PackageInfo, PackageVersion, SearchBugs,
+    SearchOutcome, TrackerRegistry, UpdateBug, UpdateOutcome,
 };
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
 /// answer to a request it has since replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestId(pub u64);
-
-/// A Group with the matching candidate Bugs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GroupBugs {
-    /// The Group.
-    pub group: Group,
-    /// Bugs matching the Group's rule and source criteria.
-    pub hits: Vec<SearchHit>,
-}
 
 /// What the TUI asks the application to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,17 +119,6 @@ pub enum Command {
         /// The Bug whose Annotations to load.
         bug_id: BugId,
     },
-    /// Populate groups from saved searches and annotated bugs.
-    PopulateGroups {
-        /// Request identifier.
-        id: RequestId,
-        /// The groups to populate.
-        groups: Vec<Group>,
-        /// Available saved searches.
-        saved_searches: Vec<SavedSearch>,
-        /// Whether to bypass cache.
-        bypass_cache: bool,
-    },
     /// Load all Annotations in the store.
     LoadAllAnnotations {
         /// Request identifier.
@@ -193,13 +172,6 @@ pub enum Command {
         id: RequestId,
         /// The Bug.
         bug_id: BugId,
-    },
-    /// Save groups to config file.
-    SaveGroups {
-        /// Request identifier.
-        id: RequestId,
-        /// The groups to save.
-        groups: Vec<Group>,
     },
     /// Read information about a Package in a Codestream.
     LoadPackageInfo {
@@ -506,13 +478,6 @@ pub enum Event {
         /// Loaded annotations.
         result: Result<BugAnnotations, AppError>,
     },
-    /// A [`Command::PopulateGroups`] finished.
-    GroupsPopulated {
-        /// Request identifier of the command.
-        id: RequestId,
-        /// Loaded groups and their matching bugs.
-        result: Result<Vec<GroupBugs>, AppError>,
-    },
     /// A [`Command::LoadAllAnnotations`] finished.
     AllAnnotationsLoaded {
         /// Request identifier of the command.
@@ -567,13 +532,6 @@ pub enum Event {
         /// Result.
         result: Result<(), AppError>,
     },
-    /// A [`Command::SaveGroups`] finished.
-    GroupsSaved {
-        /// Request identifier of the command.
-        id: RequestId,
-        /// Save result.
-        result: Result<(), AppError>,
-    },
     /// A [`Command::LoadPackageInfo`] finished.
     PackageInfoLoaded {
         /// Request identifier of the command.
@@ -618,8 +576,6 @@ pub struct App {
     pub search: SearchBugs,
     /// Local annotations and recent searches.
     pub annotations: Arc<dyn AnnotationStore>,
-    /// Where the Groups are saved.
-    pub group_store: Arc<dyn GroupStore>,
     /// Write changes to Bugs.
     pub update: UpdateBug,
     /// Where the update being written is kept.
@@ -644,7 +600,6 @@ impl App {
             search: SearchBugs::new(registry, default_tracker)
                 .with_annotations(Arc::clone(&annotations)),
             annotations,
-            group_store: Arc::new(NoGroupStore),
             build_services: Arc::new(crate::BuildServiceRegistry::new()),
         }
     }
@@ -656,13 +611,6 @@ impl App {
         registry: Arc<crate::BuildServiceRegistry>,
     ) -> Self {
         self.build_services = registry;
-        self
-    }
-
-    /// Set where Groups are saved.
-    #[must_use]
-    pub fn with_group_store(mut self, store: Arc<dyn GroupStore>) -> Self {
-        self.group_store = store;
         self
     }
 
@@ -812,17 +760,6 @@ impl App {
                 let result = self.annotations.annotations(&bug_id).await;
                 Event::AnnotationsLoaded { id, bug_id, result }
             }
-            Command::PopulateGroups {
-                id,
-                groups,
-                saved_searches,
-                bypass_cache,
-            } => {
-                let result = self
-                    .populate_groups(&groups, &saved_searches, bypass_cache)
-                    .await;
-                Event::GroupsPopulated { id, result }
-            }
             Command::LoadAllAnnotations { id } => {
                 let result = self.annotations.all_annotations().await;
                 Event::AllAnnotationsLoaded { id, result }
@@ -885,10 +822,6 @@ impl App {
                 );
                 let result = self.drafts.discard(&bug_id).await;
                 Event::DraftDiscarded { id, bug_id, result }
-            }
-            Command::SaveGroups { id, groups } => {
-                let result = self.group_store.save_groups(&groups).await;
-                Event::GroupsSaved { id, result }
             }
             Command::LoadPackageInfo {
                 id,
@@ -984,183 +917,6 @@ impl App {
                 }
             }
         }
-    }
-
-    async fn populate_groups(
-        &self,
-        groups: &[Group],
-        saved_searches: &[SavedSearch],
-        bypass_cache: bool,
-    ) -> Result<Vec<GroupBugs>, AppError> {
-        use std::collections::{HashMap, HashSet};
-
-        let mut candidates: HashMap<BugId, (Bug, Vec<Role>, HashSet<String>)> =
-            HashMap::new();
-
-        tracing::debug!(
-            groups_count = groups.len(),
-            saved_count = saved_searches.len(),
-            "AppHandle: populate_groups starting"
-        );
-
-        let needed_sources: Option<HashSet<String>> =
-            if groups.iter().any(|g| g.from.is_none()) {
-                None
-            } else {
-                let mut needed = HashSet::new();
-                for g in groups {
-                    if let Some(from) = &g.from {
-                        for s in from {
-                            needed.insert(s.to_lowercase());
-                        }
-                    }
-                }
-                Some(needed)
-            };
-
-        for saved in saved_searches {
-            if let Some(needed) = &needed_sources
-                && !needed.contains(&saved.name.to_lowercase())
-            {
-                tracing::debug!(
-                    saved_name = %saved.name,
-                    "AppHandle: skipping saved search not referenced by any \
-                     group"
-                );
-                continue;
-            }
-            tracing::debug!(
-                saved_name = %saved.name,
-                query = ?saved.query,
-                "AppHandle: running saved search for groups"
-            );
-            let outcome = if bypass_cache {
-                self.search.execute_query_fresh(&saved.query).await
-            } else {
-                self.search.execute_query(&saved.query).await
-            };
-            match outcome {
-                Ok(outcome) => {
-                    let hits = match outcome {
-                        SearchOutcome::Hits(h) => h.hits,
-                        SearchOutcome::Bug(b) => vec![SearchHit {
-                            bug: *b,
-                            roles: Vec::new(),
-                        }],
-                    };
-                    tracing::debug!(
-                        saved_name = %saved.name,
-                        hits_count = hits.len(),
-                        "AppHandle: saved search returned hits"
-                    );
-                    for hit in hits {
-                        let entry = candidates
-                            .entry(hit.bug.id.clone())
-                            .or_insert_with(|| {
-                                (
-                                    hit.bug.clone(),
-                                    hit.roles.clone(),
-                                    HashSet::new(),
-                                )
-                            });
-                        entry.2.insert(saved.name.clone());
-                        for role in hit.roles {
-                            if !entry.1.contains(&role) {
-                                entry.1.push(role);
-                            }
-                        }
-                    }
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        saved_name = %saved.name,
-                        error = %err,
-                        "AppHandle: saved search failed during group population"
-                    );
-                }
-            }
-        }
-
-        let annotated_ids = self.annotations.annotated_bugs().await?;
-        for id in annotated_ids {
-            if let std::collections::hash_map::Entry::Vacant(e) =
-                candidates.entry(id.clone())
-            {
-                let fetched = if bypass_cache {
-                    self.get_bug.execute_fresh(&id).await
-                } else {
-                    self.get_bug.execute(&id).await
-                };
-                let bug = match fetched {
-                    Ok(bug) => bug,
-                    Err(_) => {
-                        let mut b = Bug::new(
-                            id,
-                            "(unavailable)",
-                            Status::new("UNKNOWN", Openness::Open),
-                        );
-                        b.stale = true;
-                        b
-                    }
-                };
-                e.insert((bug, Vec::new(), HashSet::new()));
-            }
-        }
-
-        let mut group_hits: Vec<Vec<SearchHit>> =
-            vec![Vec::new(); groups.len()];
-
-        for (id, (bug, roles, sources)) in &candidates {
-            let ann =
-                self.annotations.annotations(id).await.unwrap_or_default();
-            let packages: Vec<Package> = ann
-                .package_links
-                .iter()
-                .map(|p| p.package.clone())
-                .collect();
-            let cand = Candidate {
-                bug,
-                tags: &ann.tags,
-                packages: &packages,
-            };
-
-            for (i, group) in groups.iter().enumerate() {
-                let source_allowed = !ann.is_empty()
-                    || sources.iter().any(|s| group.accepts_source(s));
-                let matches = group.matches(&cand);
-                tracing::debug!(
-                    group = %group.name,
-                    bug_id = %id,
-                    source_allowed = source_allowed,
-                    matches = matches,
-                    open = bug.status.is_open(),
-                    status = bug.status.native(),
-                    cves = ?bug.cves,
-                    sources = ?sources,
-                    "AppHandle: candidate evaluated for group"
-                );
-                if source_allowed && matches {
-                    group_hits[i].push(SearchHit {
-                        bug: bug.clone(),
-                        roles: roles.clone(),
-                    });
-                }
-            }
-        }
-
-        let mut result = Vec::new();
-        for (i, group) in groups.iter().enumerate() {
-            tracing::info!(
-                group = %group.name,
-                hits_count = group_hits[i].len(),
-                "AppHandle: group populated"
-            );
-            result.push(GroupBugs {
-                group: group.clone(),
-                hits: group_hits[i].clone(),
-            });
-        }
-        Ok(result)
     }
 }
 

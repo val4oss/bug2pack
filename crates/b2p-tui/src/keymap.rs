@@ -66,9 +66,7 @@ pub enum Action {
     TabSearch,
     /// Switch to Results screen (tab 2).
     TabResults,
-    /// Switch to Groups screen (tab 3).
-    TabGroups,
-    /// Switch to Packages screen (tab 4).
+    /// Switch to Packages screen (tab 3).
     TabPackages,
     /// Accept a suggested Package Link (`L`).
     AcceptSuggestion,
@@ -76,7 +74,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, for the help and for tests that check all of them.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 30] = [
         Self::Quit,
         Self::Back,
         Self::Up,
@@ -105,7 +103,6 @@ impl Action {
         Self::Comment,
         Self::TabSearch,
         Self::TabResults,
-        Self::TabGroups,
         Self::TabPackages,
         Self::AcceptSuggestion,
     ];
@@ -162,8 +159,7 @@ impl Keymap {
             (KeyCode::F(5), Action::Refresh),
             (KeyCode::Char('1'), Action::TabSearch),
             (KeyCode::Char('2'), Action::TabResults),
-            (KeyCode::Char('3'), Action::TabGroups),
-            (KeyCode::Char('4'), Action::TabPackages),
+            (KeyCode::Char('3'), Action::TabPackages),
             (KeyCode::Char('L'), Action::AcceptSuggestion),
         ];
         for (code, action) in keys {

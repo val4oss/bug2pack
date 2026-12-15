@@ -23,13 +23,12 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         Screen::Results => 2,
         Screen::Details => {
             if model.details.as_ref().is_some_and(|d| d.as_popup) {
-                4
+                3
             } else {
                 2
             }
         }
-        Screen::Groups => 3,
-        Screen::Packages => 4,
+        Screen::Packages => 3,
     };
     let bugs_available = model.results.is_some();
 
@@ -52,7 +51,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let (num1_s, text1_s) = tab_style(1, true);
     let (num2_s, text2_s) = tab_style(2, bugs_available);
     let (num3_s, text3_s) = tab_style(3, true);
-    let (num4_s, text4_s) = tab_style(4, true);
 
     let sep_s = Style::new().fg(Color::DarkGray);
 
@@ -67,21 +65,17 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
         Span::styled(" ", text2_s),
         Span::styled(" │ ", sep_s),
         Span::styled("3", num3_s),
-        Span::styled(" Groups", text3_s),
+        Span::styled(" Packages", text3_s),
         Span::styled(" ", text3_s),
-        Span::styled(" │ ", sep_s),
-        Span::styled("4", num4_s),
-        Span::styled(" Packages", text4_s),
-        Span::styled(" ", text4_s),
     ];
 
     let right_spans = vec![
-        Span::styled("1-4 switch tab", Style::new().fg(Color::DarkGray)),
+        Span::styled("1-3 switch tab", Style::new().fg(Color::DarkGray)),
         Span::styled(" ", Style::new()),
     ];
 
     let right_width = 16u16;
-    if area.width > right_width + 45 {
+    if area.width > right_width + 35 {
         let split = Layout::horizontal([
             Constraint::Fill(1),
             Constraint::Length(right_width),
@@ -101,9 +95,8 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
     let y = area.y;
     model.register(Rect::new(area.x + 1, y, 10, 1), "Search Tab", Zone::Plain);
     model.register(Rect::new(area.x + 14, y, 8, 1), "Bugs Tab", Zone::Plain);
-    model.register(Rect::new(area.x + 25, y, 10, 1), "Groups Tab", Zone::Plain);
     model.register(
-        Rect::new(area.x + 38, y, 12, 1),
+        Rect::new(area.x + 23, y, 10, 1),
         "Packages Tab",
         Zone::Plain,
     );

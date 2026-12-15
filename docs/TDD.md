@@ -5,9 +5,9 @@ architecture, components, data flow, and implementation details. It serves as a
 blueprint for developers and stakeholders to understand the system's structure
 and functionality.
 
-Domain vocabulary (Bug, Bug ID, Package, Codestream, Annotation, Group, Rule,
-...) is defined in [GLOSSARY.md](../GLOSSARY.md) and is used here with exactly
-that meaning. Architectural decisions and their reasons are recorded in
+Domain vocabulary (Bug, Bug ID, Package, Codestream, Annotation, Saved
+Search, ...) is defined in [GLOSSARY.md](../GLOSSARY.md) and is used here with
+exactly that meaning. Architectural decisions and their reasons are recorded in
 [docs/adr/](./adr/).
 
 ## Introduction & Objectives
@@ -77,13 +77,9 @@ are read on a dedicated thread and forwarded over a channel. The terminal is
 restored on every exit, including a panic. Key bindings are a table of
 `Action`s (`Keymap`), so they can be remapped from the config.
 
-A tab bar on the first row names the four main screens: Search, Results,
-Groups and Packages. `1` to `4`, `Alt+1` to `Alt+4` or a mouse click switch
-between them. A blank row separates it from the screen. In the Groups view the
-Maintainer adds (`a`), edits (`e`) and deletes (`d`) Groups in a dialog; the
-Rule is validated with its position when a connector is typed, when the
-field is left and on save, and the `From` field picks Saved Searches in a
-dropdown. Changes are saved through `GroupStore`.
+A tab bar on the first row names the three main screens: Search, Results
+and Packages. `1` to `3` or `Alt+1` to `Alt+3` switch between them; other
+digits do nothing. A blank row separates it from the screen.
 
 ### Clean Architecture
 
@@ -101,7 +97,7 @@ bug2pack/
 ├── rust-toolchain.toml
 ├── crates/
 │   ├── b2p-domain/         entities and value objects (Bug, BugId, Comment,
-│   │                       Package, Codestream, CVE, Annotation, Rule...);
+│   │                       Package, Codestream, CVE, Annotation...);
 │   │                       pure: no I/O, no async
 │   ├── b2p-app/            use cases + port traits
 │   │                       (BugTracker, BuildService, AnnotationStore, Cache)
@@ -130,8 +126,8 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 ### Storage
 
 - `$XDG_CONFIG_HOME/b2p/config.toml`: preferences, keymap, theme, tracker
-  settings, Build Service instances and their Codestreams, Saved Searches,
-  Groups and Rules. Hand-edited, dotfile-friendly.
+  settings, Build Service instances and their Codestreams, Saved Searches.
+  Hand-edited, dotfile-friendly.
 - `$XDG_DATA_HOME/b2p/annotations.db`: Annotations (Tags, Notes, Package
   Links) and recent searches. **Precious**: migrated carefully, never
   auto-deleted.
@@ -199,9 +195,7 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     ○ Open ○ Closed`). Filters search results by Bug openness (`Open` or
     `Closed`).
   - **Keywords**: anything else. Full-text search on the summary.
-  - Field qualifiers (`status:open tag:cve pkg:curl`) are for later; they will
-    reuse the Rule grammar
-    ([ADR 0003](./adr/0003-rule-expression-language.md)).
+  - Field qualifiers (`status:open tag:cve pkg:curl`) are for later.
 - Syntax examples
 - Recent searches
 - Saved Searches, including the built-ins *Assigned to me*, *Needinfo on me*,
@@ -211,8 +205,8 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
 
 - Left panel with the list of Bugs: Bug ID, priority, severity, Status,
   truncated summary, last update date, Tags.
-  - **Split by** a field (Status, Package, Tag, ...): a display operation,
-    not to be confused with a Group.
+  - **Split by** a field (Status, Package, Tag, ...): a display operation
+    that puts the listed Bugs under headings.
   - **Filter** (`/`): narrows the Bugs already displayed, locally and
     instantly; it never queries the Bug Tracker.
   - Sort by any column; default: last updated, most recent first.
@@ -249,7 +243,7 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
     text (U+202A to U+202E, U+2066 to U+2069) are shown as `�`, so a Comment
     cannot move the terminal or make `txt.exe` look like `exe.txt`; line and
     paragraph separators become newlines. This holds for every field, for
-    the names of groups, and for error messages in the status bar.
+    the split headings, and for error messages in the status bar.
   - A Private Comment shows `[private]` first on its header line. Text from
     a Bug Tracker is sanitised: control characters are shown as `�`.
   - The selected row has an arrow and a very light background; the priority
@@ -322,30 +316,13 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   that lists what is ignored and needs its own key (`y` or `Y`; `Enter`
   does not force); there is no flag or setting that forces. The use case
   needs an `Approval` value that only these dialogs build.
-- `u` opens the dialog from Results, Details and Groups. `c` opens it on a
+- `u` opens the dialog from Results and Details, including the Bug popup
+  over the Packages view. `c` opens it on a
   Comment only; on Details `r` lists the Comments to choose the one to reply
   to (`F5` re-fetches there). In the form, CC and Needinfo start with the
   current people, and the changes are the difference. `p` switches privacy.
   Without an API key it refuses to open and no request is sent; the
   Bugzilla adapter also refuses any write without a key (`ReadOnly`).
-
-### Group view
-
-- Shows Groups: named sets of Bugs filled automatically by a Rule.
-- A Group's candidates are the Bugs returned by Saved Searches plus every Bug
-  carrying an Annotation; a Group may restrict itself to some Saved Searches.
-  One-off searches never feed Groups.
-- Groups may overlap: a Bug can belong to several.
-- Groups and Rules are defined in `config.toml`, e.g.:
-
-  ```toml
-  [[group]]
-  name = "CVE"
-  rule = 'summary ~ "^VUL-0: CVE" and open'
-  from = ["Assigned to me"]   # optional
-  ```
-
-- Select a Bug to open its details view.
 
 ### Packages view
 
@@ -375,7 +352,7 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   ```
 
 - Details of the first version (Slice 7):
-  - Tab 4 lists the Packages that carry a Package Link, with the number of
+  - Tab 3 lists the Packages that carry a Package Link, with the number of
     Bugs linked to each; `Enter` opens one. A Package Link in the details
     of a Bug opens the same view; `Esc` goes back where it came from.
   - In the Package Overview box, linked Bugs are selectable with arrow
@@ -465,7 +442,7 @@ their structure.
     shows its old value.
   - Fields a tracker does not have are absent (`Option`).
 - **Status**: the tracker's native value plus a derived `Open | Closed`.
-  Rules, Groups and sorting rely on `Open | Closed`.
+  Sorting and the split of the list rely on `Open | Closed`.
   - SUSE Bugzilla: `NEW`, `CONFIRMED`, `IN_PROGRESS`, `REOPENED` and
     `NEEDINFO` are Open; `RESOLVED` and `VERIFIED` are Closed. The list and
     preview show them as a chip on a light background (`NEW` blue,
@@ -495,37 +472,6 @@ their structure.
   - **Note**: `(BugId, text, created, updated)`
   - **PackageLink**: `(BugId, Package)`
 - **SavedSearch**: name + query (Bug ID / email / keywords for now).
-- **Group**: name, Rule, optional list of source Saved Searches.
-- **Rule**: parsed expression tree of the grammar in
-  [ADR 0003](./adr/0003-rule-expression-language.md).
-
-#### Rule grammar
-
-```
-rule  := or
-or    := and { "or" and }
-and   := not { "and" not }
-not   := "not" not | atom
-atom  := "(" rule ")" | "open" | "closed"
-       | field ("=" | "!=" | "~") STRING
-       | setfield "has" STRING
-field    := id | summary | status | priority | severity | assignee
-          | reporter
-setfield := tag | package | cve | needinfo
-```
-
-- Keywords and field names are case-insensitive. Values are double-quoted
-  strings; a backslash escapes only `"` and `\`, so `"\d+"` is a regex.
-- `=`, `!=` and `has` ignore case; `~` is a regular expression (use `(?i)`
-  for case-insensitive). `id` values are normalised (`boo#1` is `bsc#1`).
-- `status` compares the tracker's native value; `open` and `closed` test
-  its Openness.
-- A missing field makes `=` and `~` false and `!=` true.
-- `tag` looks at the Maintainer's Tags (stored lower case), `package` at
-  Package Links, `cve` at the CVEs of the Bug, `needinfo` at the people
-  asked in Needinfo Requests.
-- Errors carry the 1-based column and the expected token. Nesting deeper
-  than 32 levels is an error.
 
 ### Ports (`b2p-app`)
 
@@ -543,10 +489,6 @@ setfield := tag | package | cve | needinfo
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
   recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
-- `GroupStore`: saves the Maintainer's Groups. The `b2p` binary implements
-  it over `config.toml`: only the `[[group]]` tables are replaced, every
-  other line is kept, and the file is written to a temporary file then
-  renamed, so a failure never leaves a half-written configuration.
 
 Application layer details:
 
@@ -704,7 +646,7 @@ The detailed, ordered plan with tasks and completion criteria is in
    2. **Real SUSE Bugzilla adapter** (read-only) + credentials
    3. **Cache**: TTL, stale marking, refresh
    4. **Saved Searches** + built-ins
-   5. **Annotations** (Tags, Notes, Package Links) + **Groups/Rules**
+   5. **Annotations** (Tags, Notes, Package Links)
    6. **Updates**: fields, Comments/Replies, Needinfo, collision detection,
       confirmation
    7. **Build Service** (OBS/IBS): Packages view, Changelog References,

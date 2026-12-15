@@ -1,4 +1,4 @@
-//! Overlays for Annotations: Tag, Package Link, Note, and Group dialogs.
+//! Overlays for Annotations: Tag, Package Link and Note dialogs.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
 use super::PRIMARY;
-use crate::model::{GroupDialogField, Model};
+use crate::model::Model;
 
 pub(super) fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let vertical = Layout::vertical([
@@ -218,133 +218,6 @@ pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
             )
             .dim(),
         );
-        frame.render_widget(Paragraph::new(lines), inner);
-    } else if let Some(grp_dlg) = &model.group_dialog {
-        let popup_width = 68.min(area.width.saturating_sub(2));
-        let inner_width = usize::from(popup_width.saturating_sub(2));
-
-        let err_lines = grp_dlg
-            .error
-            .as_deref()
-            .map(|err| wrap_error_lines(err, inner_width))
-            .unwrap_or_default();
-
-        let base_height = if grp_dlg.from_open {
-            11 + u16::try_from(grp_dlg.from_options.len()).unwrap_or(0)
-        } else {
-            11
-        };
-        let err_height = if err_lines.is_empty() {
-            0
-        } else {
-            1 + u16::try_from(err_lines.len()).unwrap_or(1)
-        };
-        let height = base_height + err_height;
-        let popup = centered(
-            area,
-            popup_width,
-            height.min(area.height.saturating_sub(2)),
-        );
-        frame.render_widget(Clear, popup);
-
-        let title = if grp_dlg.editing_index.is_some() {
-            " Edit Group "
-        } else {
-            " Add Group "
-        };
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(PRIMARY))
-            .title_style(Style::new().fg(PRIMARY).bold())
-            .title(title);
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
-
-        let label_style = |field: GroupDialogField| {
-            if grp_dlg.field == field {
-                Style::new().fg(PRIMARY).bold()
-            } else {
-                Style::new().fg(Color::DarkGray)
-            }
-        };
-
-        let mut name_line =
-            vec![Span::styled("Name: ", label_style(GroupDialogField::Name))];
-        name_line.extend(
-            grp_dlg.name.spans(grp_dlg.field == GroupDialogField::Name),
-        );
-
-        let mut rule_line =
-            vec![Span::styled("Rule: ", label_style(GroupDialogField::Rule))];
-        rule_line.extend(
-            grp_dlg.rule.spans(grp_dlg.field == GroupDialogField::Rule),
-        );
-
-        let from_text = if grp_dlg.from_selected.is_empty() {
-            "(all)".to_owned()
-        } else {
-            grp_dlg.from_selected.join(", ")
-        };
-        let from_style = if grp_dlg.field == GroupDialogField::From {
-            Style::new().fg(PRIMARY).bold()
-        } else {
-            Style::new().bold()
-        };
-        let arrow = if grp_dlg.from_open { "▲" } else { "▼" };
-        let from_line = vec![
-            Span::styled("From: ", label_style(GroupDialogField::From)),
-            Span::styled(format!("[ {from_text} ] {arrow}"), from_style),
-        ];
-
-        let mut lines = vec![
-            Line::from(name_line),
-            Line::default(),
-            Line::from(rule_line),
-            Line::default(),
-            Line::from(from_line),
-        ];
-
-        if grp_dlg.from_open {
-            lines.push(Line::default());
-            for (i, opt) in grp_dlg.from_options.iter().enumerate() {
-                let is_hovered = grp_dlg.from_cursor == i;
-                let is_checked = if i == 0 {
-                    grp_dlg.from_selected.is_empty()
-                } else {
-                    grp_dlg.from_selected.contains(opt)
-                };
-                let check = if is_checked { "[x] " } else { "[ ] " };
-                let prefix = if is_hovered { " ▸ " } else { "   " };
-                let item_style = if is_hovered {
-                    Style::new()
-                        .fg(PRIMARY)
-                        .bold()
-                        .bg(Color::Rgb(0x20, 0x40, 0x30))
-                } else if is_checked {
-                    Style::new().bold()
-                } else {
-                    Style::new().fg(Color::Gray)
-                };
-                lines.push(Line::from(vec![Span::styled(
-                    format!("{prefix}{check}{opt}"),
-                    item_style,
-                )]));
-            }
-        }
-
-        if !err_lines.is_empty() {
-            lines.push(Line::default());
-            lines.extend(err_lines);
-        }
-
-        lines.push(Line::default());
-        let hint_text = if grp_dlg.from_open {
-            "↑/↓: move · Space: toggle · Enter: done · Esc: close"
-        } else {
-            "Tab: field · Space on From: dropdown · Enter: save · Esc: cancel"
-        };
-        lines.push(Line::from(hint_text).dim());
-
         frame.render_widget(Paragraph::new(lines), inner);
     }
 }

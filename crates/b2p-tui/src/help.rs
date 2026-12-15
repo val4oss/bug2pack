@@ -94,8 +94,8 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
     use Action::{
         AcceptSuggestion, Back, Bottom, ClearSplit, Comment, Down, Filter,
         Help, Link, NextBug, NextPanel, Note, Open, PageDown, PageUp, PrevBug,
-        Quit, Refresh, ReverseSort, Sort, SplitBy, TabGroups, TabPackages,
-        TabResults, TabSearch, Tag, ToggleList, TogglePreview, Top, Up, Update,
+        Quit, ReverseSort, Sort, SplitBy, TabPackages, TabResults, TabSearch,
+        Tag, ToggleList, TogglePreview, Top, Up, Update,
     };
     let k = keymap;
     let mut sections = match screen {
@@ -176,28 +176,6 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[Back], "Go back"),
             ],
         )],
-        Screen::Groups => vec![section(
-            "Groups",
-            [
-                bound(k, &[Down, Up], "Move the selection"),
-                bound(k, &[NextPanel], "Switch between Groups and Bugs"),
-                bound(k, &[Open], "Open the selected Bug in full"),
-                fixed("a, +", "Add a new Group"),
-                fixed("e", "Edit selected Group"),
-                fixed("d, x", "Delete selected Group"),
-                bound(k, &[Tag], "Add or remove Tags"),
-                bound(k, &[Note], "Add or edit a local Note"),
-                bound(k, &[Link], "Add or remove Package Links"),
-                bound(k, &[Update], "Change fields, CC, Needinfo"),
-                bound(k, &[Comment], "Add a Comment"),
-                bound(k, &[TabSearch], "Switch to Search screen"),
-                bound(k, &[TabResults], "Switch to Results screen"),
-                bound(k, &[TabGroups], "Switch to Groups screen"),
-                bound(k, &[TabPackages], "Switch to Packages screen"),
-                bound(k, &[Refresh], "Re-evaluate and refresh Groups"),
-                bound(k, &[Back], "Go back"),
-            ],
-        )],
         Screen::Packages => vec![section(
             "Packages",
             [
@@ -207,7 +185,6 @@ pub fn sections(screen: Screen, keymap: &Keymap) -> Vec<HelpSection> {
                 bound(k, &[Open], "Open package"),
                 bound(k, &[TabSearch], "Switch to Search screen"),
                 bound(k, &[TabResults], "Switch to Results screen"),
-                bound(k, &[TabGroups], "Switch to Groups screen"),
                 bound(k, &[TabPackages], "Switch to Packages screen"),
                 bound(k, &[AcceptSuggestion], "Accept suggested Package Link"),
                 bound(k, &[Back], "Go back"),
@@ -245,7 +222,6 @@ mod tests {
             (Screen::Search, "Search"),
             (Screen::Results, "Results"),
             (Screen::Details, "Details"),
-            (Screen::Groups, "Groups"),
             (Screen::Packages, "Packages"),
         ] {
             let sections = sections(screen, &map);
@@ -316,7 +292,6 @@ mod tests {
             Screen::Search,
             Screen::Results,
             Screen::Details,
-            Screen::Groups,
             Screen::Packages,
         ]
         .into_iter()
@@ -353,12 +328,7 @@ mod tests {
     #[test]
     fn every_row_is_short_enough_for_a_small_terminal() {
         let map = Keymap::standard();
-        for screen in [
-            Screen::Search,
-            Screen::Results,
-            Screen::Details,
-            Screen::Groups,
-        ] {
+        for screen in [Screen::Search, Screen::Results, Screen::Details] {
             for section in sections(screen, &map) {
                 for row in section.rows {
                     assert!(row.keys.chars().count() <= 22, "{row:?}");

@@ -3,9 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use b2p_app::domain::{
-    Group, Role, Rule, SavedSearch, SearchQuery, StatusFilter, Tracker,
-};
+use b2p_app::domain::{Role, SavedSearch, SearchQuery, StatusFilter, Tracker};
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
@@ -34,9 +32,9 @@ pub struct Config {
     /// Saved Searches defined by the user.
     #[serde(default)]
     pub saved_search: Vec<SavedSearchConfig>,
-    /// Groups defined by the user.
+    /// Former `[[group]]` sections: kept only to warn about them.
     #[serde(default)]
-    pub group: Vec<GroupConfig>,
+    pub group: Vec<LegacyGroupConfig>,
     /// Build Service instances configured by the user.
     #[serde(default)]
     pub build_service: Vec<BuildServiceConfig>,
@@ -71,16 +69,15 @@ pub struct SavedSearchConfig {
     pub status: Option<String>,
 }
 
-/// A Group entry in `config.toml`.
+/// A former Group entry in `config.toml`.
+///
+/// Groups are gone (ADR 0004). Only the name is read, to say which entry
+/// is ignored; any other key is tolerated and dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-pub struct GroupConfig {
+pub struct LegacyGroupConfig {
     /// Name shown to the Maintainer.
-    pub name: String,
-    /// The rule expression string.
-    pub rule: String,
-    /// Names of the Saved Searches feeding the Group; `None` means all.
     #[serde(default)]
-    pub from: Option<Vec<String>>,
+    pub name: Option<String>,
 }
 
 /// Cache settings in `config.toml`.
@@ -162,10 +159,8 @@ pub struct ResolvedConfig {
     pub search_default_role: Option<Role>,
     /// Saved Searches (built-ins + user configured).
     pub saved_searches: Vec<SavedSearch>,
-    /// Groups defined by the user.
-    pub groups: Vec<Group>,
-    /// Config parsing errors (such as invalid Group rules).
-    pub group_errors: Vec<String>,
+    /// Config parsing errors (such as a bad Saved Search).
+    pub config_errors: Vec<String>,
     /// Build Service instances and their Codestreams.
     pub build_services: Vec<BuildServiceConfig>,
     /// Path to config.toml, if known.
@@ -357,15 +352,14 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         .as_deref()
         .and_then(parse_role);
 
-    let mut groups = Vec::new();
-    let mut group_errors = Vec::new();
+    let mut config_errors = Vec::new();
 
     for s in config.saved_search {
         let name = s.name.trim();
         if name.is_empty() {
             let msg = "Saved search: name cannot be empty".to_string();
             tracing::warn!("{msg}");
-            group_errors.push(msg);
+            config_errors.push(msg);
             continue;
         }
 
@@ -373,7 +367,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         let Some(classified) = classified else {
             let msg = format!("Saved search \"{name}\": query cannot be empty");
             tracing::warn!("{msg}");
-            group_errors.push(msg);
+            config_errors.push(msg);
             continue;
         };
 
@@ -386,7 +380,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
                      (expected assignee, reporter, cc, needinfo, all)"
                 );
                 tracing::warn!("{msg}");
-                group_errors.push(msg);
+                config_errors.push(msg);
             }
             parsed
         } else {
@@ -402,7 +396,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
                      (expected all, open, closed)"
                 );
                 tracing::warn!("{msg}");
-                group_errors.push(msg);
+                config_errors.push(msg);
             }
             parsed
         } else {
@@ -415,7 +409,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
                  for email queries"
             );
             tracing::warn!("{msg}");
-            group_errors.push(msg);
+            config_errors.push(msg);
         }
 
         let query = match (classified, role) {
@@ -431,7 +425,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
                          queries requires role to be set"
                     );
                     tracing::warn!("{msg}");
-                    group_errors.push(msg);
+                    config_errors.push(msg);
                 }
                 SearchQuery::Email(email)
             }
@@ -442,7 +436,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
                          an email query with role"
                     );
                     tracing::warn!("{msg}");
-                    group_errors.push(msg);
+                    config_errors.push(msg);
                 }
                 classified
             }
@@ -451,21 +445,18 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         saved_searches.push(SavedSearch::new(s.name, query));
     }
 
-    for g in config.group {
-        match g.rule.parse::<Rule>() {
-            Ok(rule) => {
-                groups.push(Group {
-                    name: g.name,
-                    rule,
-                    from: g.from,
-                });
-            }
-            Err(e) => {
-                let msg = format!("Group \"{}\": {e}", g.name);
-                tracing::warn!("{msg}");
-                group_errors.push(msg);
-            }
-        }
+    for g in &config.group {
+        let msg = match &g.name {
+            Some(name) => format!(
+                "[[group]] \"{name}\" is no longer supported; use a \
+                 [[saved_search]] instead"
+            ),
+            None => "[[group]] is no longer supported; use a [[saved_search]] \
+                     instead"
+                .to_string(),
+        };
+        tracing::warn!("{msg}");
+        config_errors.push(msg);
     }
 
     let build_services = if config.build_service.is_empty() {
@@ -489,8 +480,7 @@ pub fn load_from(path: Option<&Path>) -> Result<ResolvedConfig> {
         drafts_dir,
         search_default_role,
         saved_searches,
-        groups,
-        group_errors,
+        config_errors,
         build_services,
         config_path: path.map(Path::to_path_buf),
     })
@@ -719,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_groups_and_tolerates_rule_syntax_errors() {
+    fn a_leftover_group_is_ignored_with_a_warning() {
         let toml_str = r#"
             [[group]]
             name = "CVE"
@@ -727,19 +717,16 @@ mod tests {
             from = ["Assigned to me"]
 
             [[group]]
-            name = "Broken"
-            rule = 'summary ~ ('
+            rule = 'open'
         "#;
         let tmp = std::env::temp_dir().join("b2p_test_groups.toml");
         std::fs::write(&tmp, toml_str).unwrap();
 
         let cfg = load_from(Some(&tmp)).unwrap();
-        assert_eq!(cfg.groups.len(), 1);
-        assert_eq!(cfg.groups[0].name, "CVE");
-        assert_eq!(cfg.groups[0].from, Some(vec!["Assigned to me".into()]));
-        assert_eq!(cfg.group_errors.len(), 1);
-        assert!(cfg.group_errors[0].contains("Group \"Broken\""));
-        assert!(cfg.group_errors[0].contains("column"));
+        assert_eq!(cfg.config_errors.len(), 2);
+        assert!(cfg.config_errors[0].contains("[[group]] \"CVE\""));
+        assert!(cfg.config_errors[0].contains("[[saved_search]]"));
+        assert!(cfg.config_errors[1].contains("[[group]] is no longer"));
         let _ = std::fs::remove_file(tmp);
     }
 
@@ -845,11 +832,11 @@ mod tests {
         std::fs::write(&tmp, toml_str).unwrap();
 
         let cfg = load_from(Some(&tmp)).unwrap();
-        assert_eq!(cfg.group_errors.len(), 4);
-        assert!(cfg.group_errors[0].contains("unknown role"));
-        assert!(cfg.group_errors[1].contains("unknown status"));
-        assert!(cfg.group_errors[2].contains("only supported for email"));
-        assert!(cfg.group_errors[3].contains("requires role to be set"));
+        assert_eq!(cfg.config_errors.len(), 4);
+        assert!(cfg.config_errors[0].contains("unknown role"));
+        assert!(cfg.config_errors[1].contains("unknown status"));
+        assert!(cfg.config_errors[2].contains("only supported for email"));
+        assert!(cfg.config_errors[3].contains("requires role to be set"));
         let _ = std::fs::remove_file(tmp);
     }
 }

@@ -47,7 +47,7 @@ Active development. Supports real openSUSE/SUSE Bugzilla and Build Services
 `b2p --mock`).
 
 ```sh
-just mock        # search, list, preview, groups, and packages on fake data
+just mock        # search, list, preview, and packages on fake data
 just check       # format, lint, test, dependency rules, licenses
 ```
 
@@ -71,9 +71,6 @@ Search a Bug ID (`bsc#1000001`), an email (`alice@example.com`) or keywords
 
 ### Packages View
 ![Packages View](docs/img/05-package.png)
-
-### Groups View
-![Groups View](docs/img/06-group.png)
 
 ## Configuration
 

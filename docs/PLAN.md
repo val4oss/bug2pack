@@ -64,16 +64,13 @@ Goal: the Data Model of the TDD as pure Rust types with their rules.
 - `Package`, `Codestream`, `ChangelogReference`.
 - Annotations: `Tag`, `Note`, `PackageLink`.
 - `SearchQuery`: classify search box input as Bug ID, email or keywords.
-- `SavedSearch`, `Group`.
-- `Rule`: AST, parser and evaluator for the grammar of ADR 0003, with
-  clear error messages (position + expected token).
+- `SavedSearch`.
 - `ChangelogReference` extraction from changelog text: Bug IDs and CVEs.
 
 Done when:
 
 - Unit tests cover every parser with valid, invalid and edge-case inputs
   (e.g. `boo#1` → `bsc#1`, `gh#a/b#3`, `CVE-2024-123456`).
-- Rule examples from the TDD parse and evaluate as expected.
 - The crate has no dependency on async, I/O or other `b2p-*` crates.
 
 ## Phase 2: Application layer (`b2p-app`)
@@ -241,29 +238,22 @@ Done when:
 - Acceptance tests verify Tab navigation, role filtering on built-ins,
   and recent search recording and replay.
 
-## Slice 5: Annotations, Groups and Rules
+## Slice 5: Annotations
 
-Goal: the Maintainer organises Bugs with Tags, Notes, Package Links and
-Groups.
+Goal: the Maintainer organises Bugs with Tags, Notes and Package Links.
 
 - `b2p-store`: migrations for `tag`, `note`, `package_link`;
   `AnnotationStore` adapter.
 - TUI: add/remove Tags; Note editor **(D4)**; add/remove Package Links;
   Annotations shown in list, preview and details.
-- Groups: `[[group]]` in config with `rule` and optional `from`; Group
-  view; candidates are Saved Search results plus annotated Bugs.
-- Rule errors in config shown at startup with position, without
-  crashing.
 - Bugs that cannot be fetched keep their Annotations and show
   *unavailable*.
-- Added during the slice: top tab bar, in-TUI Group add/edit/delete saved
-  through the `GroupStore` port, richer Rule syntax (ADR 0003).
+- Added during the slice: top tab bar with Search, Results and Packages.
 
 Done when:
 
 - Tests: Annotations survive cache deletion; an unavailable Bug keeps its
-  Annotations; Group membership matches the TDD examples; overlapping
-  Groups work.
+  Annotations.
 - No code path deletes `annotations.db` or its rows without an explicit
   Maintainer action (reviewed and tested).
 
@@ -330,7 +320,7 @@ each ends with `just check` passing.
    Build Services by instance name; `AppHandle` commands and events to
    read a Package in every configured Codestream, each answer on its own;
    reachability per instance in the status bar; `--mock` on `b2p-fake`.
-5. **Packages view** **(D11)**: tab 4 listing the Packages carrying a
+5. **Packages view** **(D11)**: tab 3 listing the Packages carrying a
    Package Link; a section per Codestream (version, devel project, build
    status, open requests, last changelog entries with Changelog
    References); stale and unavailable marks; `r` refresh.
@@ -362,8 +352,8 @@ Done when:
 
 ## Later (not planned yet)
 
-Command palette, search field qualifiers (Rule grammar), CLI/MCP, SUSE
-Jira and GitHub Bug Trackers, sync of Annotations between machines.
+Command palette, search field qualifiers, CLI/MCP, SUSE Jira and GitHub
+Bug Trackers, sync of Annotations between machines.
 
 ## Decisions
 
@@ -404,7 +394,7 @@ All decided and reflected in the TDD, the glossary and `AGENTS.md`.
   versions and changelogs within days. Decided: one port call per kind of
   data (`package_source`, `build_status`, `open_requests`), each cached
   with its own TTL.
-- **D11, Reaching the Packages view**: Decided: a fourth tab listing the
+- **D11, Reaching the Packages view**: Decided: a third tab listing the
   Packages that carry a Package Link, and `Enter` on a Package Link in
   the Bug details.
 - **D12, Accepting a suggestion**: Decided: `L` on a suggested Package
