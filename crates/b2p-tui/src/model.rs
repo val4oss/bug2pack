@@ -279,6 +279,15 @@ pub struct PackageDialogState {
     pub input: TextInput,
 }
 
+/// State of the dialog that adds a Tracked Package.
+#[derive(Debug, Clone)]
+pub struct TrackDialogState {
+    /// The text input for typing a Package name.
+    pub input: TextInput,
+    /// Why the last attempt was refused, shown inside the dialog.
+    pub error: Option<String>,
+}
+
 /// State of the Note dialog overlay.
 #[derive(Debug, Clone)]
 pub struct NoteDialogState {
@@ -614,10 +623,18 @@ pub struct Model {
     pub annotations: HashMap<BugId, b2p_app::domain::BugAnnotations>,
     /// State of the packages screen.
     pub packages: PackagesState,
+    /// Packages the Maintainer tracks although no Bug links them.
+    pub tracked: Vec<Package>,
     /// Active Tag dialog overlay.
     pub tag_dialog: Option<TagDialogState>,
     /// Active Package Link dialog overlay.
     pub package_dialog: Option<PackageDialogState>,
+    /// Active dialog to add a Tracked Package.
+    pub track_dialog: Option<TrackDialogState>,
+    /// A Tracked Package whose removal awaits confirmation.
+    pub untrack_confirm: Option<Package>,
+    /// Whether the Codestreams are being asked about a Package to track.
+    pub track_pending: bool,
     /// Active Note dialog overlay.
     pub note_dialog: Option<NoteDialogState>,
     /// Active dialog to update a Bug.
@@ -658,9 +675,13 @@ impl Model {
             codestreams: Vec::new(),
             annotations: HashMap::new(),
             packages: PackagesState::default(),
+            tracked: Vec::new(),
             tag_dialog: None,
             package_dialog: None,
             note_dialog: None,
+            track_dialog: None,
+            untrack_confirm: None,
+            track_pending: false,
             update_dialog: None,
             reply_picker: None,
             last_request: 0,
@@ -747,6 +768,7 @@ impl Model {
         self.search.pending.is_some()
             || !self.bug_requests.is_empty()
             || !self.packages.pending.is_empty()
+            || self.track_pending
     }
 
     /// Whether the search screen has an active inline error.
@@ -802,7 +824,24 @@ impl Model {
                 *counts.entry(link.package.clone()).or_insert(0) += 1;
             }
         }
+        for package in &self.tracked {
+            counts.entry(package.clone()).or_insert(0);
+        }
         counts.into_iter().collect()
+    }
+
+    /// The Package the Packages list has selected, if any.
+    #[must_use]
+    pub fn selected_package(&self) -> Option<Package> {
+        let linked = self.linked_packages();
+        let index = self.packages.selected.min(linked.len().saturating_sub(1));
+        linked.get(index).map(|(package, _)| package.clone())
+    }
+
+    /// Is `package` tracked although no Bug links it?
+    #[must_use]
+    pub fn is_tracked(&self, package: &Package) -> bool {
+        self.tracked.contains(package)
     }
 
     /// Add a Tag to the local annotations cache.

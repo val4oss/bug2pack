@@ -1,11 +1,14 @@
-//! Read-only use cases of Slice 1: [`GetBug`] and [`SearchBugs`].
+//! Use cases: [`GetBug`], [`SearchBugs`] and [`TrackPackage`].
 
 use std::sync::Arc;
 
-use b2p_domain::{Bug, BugId, SearchQuery, StatusFilter, Tracker};
+use b2p_domain::{
+    Bug, BugId, Codestream, Package, SearchQuery, StatusFilter, Tracker,
+};
 
 use crate::{
-    AnnotationStore, AppError, SearchHit, TrackerQuery, TrackerRegistry,
+    AnnotationStore, AppError, BuildServiceRegistry, SearchHit, TrackerQuery,
+    TrackerRegistry,
 };
 
 /// Fetch one Bug from the Bug Tracker its Bug ID names.
@@ -337,5 +340,92 @@ impl SearchBugs {
             "SearchBugs: fan_out completed"
         );
         Ok(SearchOutcome::Hits(SearchHits { hits, unavailable }))
+    }
+}
+
+/// Add a Package to the Tracked Packages of the Maintainer.
+///
+/// A Tracked Package is a Package the Maintainer follows although no Bug
+/// links it, so it is listed in the Packages view like the ones that do.
+/// A typo would become a row that never loads, so the Package is only
+/// tracked once a configured Codestream has it.
+#[derive(Clone)]
+pub struct TrackPackage {
+    services: Arc<BuildServiceRegistry>,
+    annotations: Arc<dyn AnnotationStore>,
+}
+
+impl TrackPackage {
+    /// Build the use case over the Build Services and the annotations.
+    #[must_use]
+    pub fn new(
+        services: Arc<BuildServiceRegistry>,
+        annotations: Arc<dyn AnnotationStore>,
+    ) -> Self {
+        Self {
+            services,
+            annotations,
+        }
+    }
+
+    /// Track `package`, after checking the configured Codestreams.
+    ///
+    /// Every Codestream is asked in order and the first that has the
+    /// Package ends the search: that one is returned. A Codestream that
+    /// cannot be read is skipped, so one unreachable instance does not stop
+    /// the others; if none had the Package, the error of the first
+    /// unreachable Codestream is returned when there was one, so the
+    /// Maintainer learns why the check could not finish.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::InvalidInput`] when no Codestream is configured,
+    /// [`AppError::NotFound`] when no Codestream has the Package, or the
+    /// error of an unreachable Build Service.
+    pub async fn execute(
+        &self,
+        package: &Package,
+        codestreams: &[Codestream],
+    ) -> Result<Codestream, AppError> {
+        if codestreams.is_empty() {
+            return Err(AppError::InvalidInput(
+                "no Codestream is configured to check the Package against"
+                    .into(),
+            ));
+        }
+
+        let mut checked: Vec<String> = Vec::new();
+        let mut unreachable: Option<AppError> = None;
+        for codestream in codestreams {
+            checked.push(format!(
+                "{}:{}",
+                codestream.instance, codestream.project
+            ));
+            let service = match self.services.get(&codestream.instance) {
+                Ok(service) => service,
+                Err(e) => {
+                    unreachable.get_or_insert(e);
+                    continue;
+                }
+            };
+            match service.package_version(package, codestream).await {
+                Ok(_) => {
+                    self.annotations.add_tracked_package(package).await?;
+                    return Ok(codestream.clone());
+                }
+                Err(AppError::NotFound(_)) => {}
+                Err(e) => {
+                    unreachable.get_or_insert(e);
+                }
+            }
+        }
+
+        if let Some(e) = unreachable {
+            return Err(e);
+        }
+        Err(AppError::NotFound(format!(
+            "{package} (checked {})",
+            checked.join(", ")
+        )))
     }
 }

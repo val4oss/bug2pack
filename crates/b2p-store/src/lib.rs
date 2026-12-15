@@ -55,6 +55,13 @@ pub fn annotation_migrations() -> Migrations<'static> {
                 PRIMARY KEY (bug_id, package)
             );",
         ),
+        // Tracked Packages: Packages the Maintainer follows although no Bug
+        // links them. Precious, like every other table of this database.
+        M::up(
+            "CREATE TABLE tracked_package (
+                package TEXT NOT NULL PRIMARY KEY
+            );",
+        ),
     ])
 }
 
@@ -684,6 +691,104 @@ impl AnnotationStore for SqliteAnnotationStore {
                 "DELETE FROM package_link
                  WHERE bug_id = ?1 AND package = ?2;",
                 params![bug_id, package],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
+
+    async fn tracked_packages(&self) -> Result<Vec<Package>, AppError> {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT package FROM tracked_package
+                     ORDER BY package ASC;",
+                )
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+            let mut result = Vec::new();
+            for row in rows {
+                let name = row.map_err(|e| AppError::Unreachable {
+                    service: "annotations.db".into(),
+                    reason: e.to_string(),
+                })?;
+                if let Ok(package) = name.parse::<Package>() {
+                    result.push(package);
+                }
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
+
+    async fn add_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError> {
+        let conn = Arc::clone(&self.conn);
+        let name = package.as_str().to_owned();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "INSERT OR IGNORE INTO tracked_package (package)
+                 VALUES (?1);",
+                params![name],
+            )
+            .map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: e.to_string(),
+            })?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Unreachable {
+            service: "annotations.db".into(),
+            reason: format!("task join error: {e}"),
+        })?
+    }
+
+    async fn remove_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError> {
+        let conn = Arc::clone(&self.conn);
+        let name = package.as_str().to_owned();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| AppError::Unreachable {
+                service: "annotations.db".into(),
+                reason: format!("lock poisoned: {e}"),
+            })?;
+            conn.execute(
+                "DELETE FROM tracked_package WHERE package = ?1;",
+                params![name],
             )
             .map_err(|e| AppError::Unreachable {
                 service: "annotations.db".into(),

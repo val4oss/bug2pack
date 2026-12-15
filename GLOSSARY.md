@@ -110,6 +110,12 @@ A system that hosts **Codestreams** and builds their **Packages**; OBS and
 IBS are two instances of it.
 _Avoid_: OBS (when meaning the general concept)
 
+**Tracked Package**:
+A **Package** the **Maintainer** follows in the Packages view although no
+**Bug** links it. Kept only on the Maintainer's machine, like an
+**Annotation**, but attached to no Bug.
+_Avoid_: Watched package, favourite package, pinned package
+
 ### Annotations
 
 **Annotation**:

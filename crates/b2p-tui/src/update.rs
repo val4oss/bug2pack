@@ -21,7 +21,7 @@ use crate::keymap::Action;
 use crate::model::{
     DetailsFocus, DetailsState, HelpState, Model, NoteDialogState, Notice,
     PackageDialogState, PackagesFocus, Screen, SearchFocus, TagDialogState,
-    TextSelection, Zone,
+    TextSelection, TrackDialogState, Zone,
 };
 use crate::results::{Panel, ResultsState};
 use crate::view::is_email;
@@ -162,6 +162,12 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if model.note_dialog.is_some() {
         return on_note_dialog_key(model, key);
+    }
+    if model.track_dialog.is_some() {
+        return on_track_dialog_key(model, key);
+    }
+    if model.untrack_confirm.is_some() {
+        return on_untrack_key(model, key);
     }
     if model.reply_picker.is_some() {
         return crate::edit::on_picker_key(model, key);
@@ -1288,6 +1294,14 @@ fn on_packages_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             Vec::new()
         }
         Some(Action::TabPackages) => Vec::new(),
+        Some(Action::AddPackage) => {
+            model.track_dialog = Some(TrackDialogState {
+                input: TextInput::new(),
+                error: None,
+            });
+            Vec::new()
+        }
+        Some(Action::RemovePackage) => request_untrack(model),
         Some(Action::NextPanel) => {
             cycle_packages_focus(model, true);
             Vec::new()
@@ -1641,6 +1655,99 @@ fn on_note_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
 }
 
+/// `d`: stop tracking the selected Package, unless a Bug links it. The list
+/// owns the selection, so `d` acts only while it has the focus.
+fn request_untrack(model: &mut Model) -> Vec<Command> {
+    if model.packages.focus != PackagesFocus::List {
+        return Vec::new();
+    }
+    let Some(package) = model.selected_package() else {
+        return Vec::new();
+    };
+    let linked = model
+        .linked_packages()
+        .into_iter()
+        .find(|(p, _)| p == &package)
+        .map_or(0, |(_, count)| count);
+    if linked > 0 {
+        model.notice = Some(Notice::error(format!(
+            "{package} is linked to {linked} Bug{}; remove the Package Link \
+             in the Bug instead",
+            if linked == 1 { "" } else { "s" }
+        )));
+        return Vec::new();
+    }
+    if !model.is_tracked(&package) {
+        return Vec::new();
+    }
+    model.untrack_confirm = Some(package);
+    Vec::new()
+}
+
+/// Keys in the dialog that adds a Tracked Package.
+fn on_track_dialog_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Esc => {
+            model.track_dialog = None;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let Some(dialog) = model.track_dialog.as_mut() else {
+                return Vec::new();
+            };
+            let name = dialog.input.text().trim().to_owned();
+            if name.is_empty() {
+                return Vec::new();
+            }
+            let package: Package = match name.parse() {
+                Ok(package) => package,
+                Err(e) => {
+                    dialog.error = Some(e.to_string());
+                    return Vec::new();
+                }
+            };
+            if model.is_tracked(&package) {
+                model.track_dialog = None;
+                model.notice =
+                    Some(Notice::info(format!("{package} is already tracked")));
+                return Vec::new();
+            }
+            let id = model.next_request_id();
+            let codestreams = model.codestreams.clone();
+            model.track_pending = true;
+            vec![Command::TrackPackage {
+                id,
+                package,
+                codestreams,
+            }]
+        }
+        _ => {
+            if let Some(dialog) = model.track_dialog.as_mut() {
+                dialog.input.on_key(key);
+            }
+            Vec::new()
+        }
+    }
+}
+
+/// Keys of the question that stops tracking a Package.
+fn on_untrack_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    match key.code {
+        KeyCode::Char('y') | KeyCode::Char('Y') => {
+            let Some(package) = model.untrack_confirm.take() else {
+                return Vec::new();
+            };
+            let id = model.next_request_id();
+            vec![Command::UntrackPackage { id, package }]
+        }
+        KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') => {
+            model.untrack_confirm = None;
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
     match event {
         Event::SearchDone { id, result } => {
@@ -1911,6 +2018,72 @@ fn on_app_event(model: &mut Model, event: Event) -> Vec<Command> {
                 Err(e) => {
                     model.packages.not_found.remove(&key);
                     model.packages.errors.insert(key, e.to_string());
+                }
+            }
+            Vec::new()
+        }
+        Event::TrackedPackagesLoaded { result, .. } => {
+            match result {
+                Ok(mut packages) => {
+                    packages.sort();
+                    model.tracked = packages;
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageTracked {
+            package, result, ..
+        } => {
+            model.track_pending = false;
+            match result {
+                Ok(codestream) => {
+                    model.track_dialog = None;
+                    if !model.tracked.contains(&package) {
+                        model.tracked.push(package.clone());
+                        model.tracked.sort();
+                    }
+                    model.notice = Some(Notice::info(format!(
+                        "Tracking {package} ({})",
+                        codestream.project
+                    )));
+                    // Select it, so the Maintainer sees where it landed.
+                    if let Some(index) = model
+                        .linked_packages()
+                        .iter()
+                        .position(|(p, _)| p == &package)
+                    {
+                        model.packages.selected = index;
+                    }
+                }
+                Err(e) => {
+                    if let Some(dialog) = model.track_dialog.as_mut() {
+                        dialog.error = Some(e.to_string());
+                    } else {
+                        model.notice = Some(Notice::error(e.to_string()));
+                    }
+                }
+            }
+            Vec::new()
+        }
+        Event::PackageUntracked {
+            package, result, ..
+        } => {
+            match result {
+                Ok(()) => {
+                    model.tracked.retain(|p| p != &package);
+                    if model.packages.active_package.as_ref() == Some(&package)
+                    {
+                        model.packages.active_package = None;
+                    }
+                    model.notice = Some(Notice::info(format!(
+                        "Stopped tracking {package}"
+                    )));
+                }
+                Err(e) => {
+                    model.notice = Some(Notice::error(e.to_string()));
                 }
             }
             Vec::new()

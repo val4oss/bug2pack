@@ -17,7 +17,7 @@ fn empty_database_migrates_to_latest() {
     let version: i64 = conn
         .query_row("PRAGMA user_version;", [], |row| row.get(0))
         .expect("user_version");
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 
     // Verify all tables exist and can accept rows
     conn.execute(
@@ -51,6 +51,12 @@ fn empty_database_migrates_to_latest() {
     )
     .expect("insert row into package_link");
 
+    conn.execute(
+        "INSERT INTO tracked_package (package) VALUES (?1);",
+        rusqlite::params!["openssl"],
+    )
+    .expect("insert row into tracked_package");
+
     let count: i64 = conn
         .query_row("SELECT count(*) FROM recent_search;", [], |row| row.get(0))
         .expect("count rows");
@@ -71,7 +77,7 @@ fn data_persists_across_migrations() {
     )
     .expect("insert row");
 
-    // Migrate to latest (v2) (idempotent, no data loss)
+    // Migrate to latest (idempotent, no data loss)
     migrations.to_latest(&mut conn).expect("migrate to latest");
 
     let query: String = conn
@@ -81,10 +87,47 @@ fn data_persists_across_migrations() {
         .expect("query row");
     assert_eq!(query, "bsc#12345");
 
-    // Can insert into v2 tables after migration
+    // Can insert into the later tables after migration
     conn.execute(
         "INSERT INTO tag (bug_id, name) VALUES (?1, ?2);",
         rusqlite::params!["bsc#12345", "urgent"],
     )
     .expect("insert tag");
+
+    conn.execute(
+        "INSERT INTO tracked_package (package) VALUES (?1);",
+        rusqlite::params!["curl"],
+    )
+    .expect("insert tracked package");
+}
+
+#[test]
+fn a_version_2_database_keeps_its_annotations() {
+    let mut conn = Connection::open_in_memory().expect("open db");
+    let migrations = annotation_migrations();
+
+    migrations.to_version(&mut conn, 2).expect("migrate to v2");
+    conn.execute(
+        "INSERT INTO package_link (bug_id, package, created)
+         VALUES (?1, ?2, ?3);",
+        rusqlite::params!["bsc#7", "zypper", "2024-01-01T00:00:00Z"],
+    )
+    .expect("insert package link");
+
+    migrations.to_latest(&mut conn).expect("migrate to latest");
+
+    let package: String = conn
+        .query_row(
+            "SELECT package FROM package_link WHERE bug_id = 'bsc#7';",
+            [],
+            |row| row.get(0),
+        )
+        .expect("package link survives");
+    assert_eq!(package, "zypper");
+    let tracked: i64 = conn
+        .query_row("SELECT count(*) FROM tracked_package;", [], |row| {
+            row.get(0)
+        })
+        .expect("tracked_package exists");
+    assert_eq!(tracked, 0);
 }

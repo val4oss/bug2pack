@@ -43,6 +43,8 @@ Understanding the domain terminology helps you get the most out of `b2p`:
   - **Tag**: Short label (e.g. `cve`, `blocker`).
   - **Note**: Private multi-line text note stored locally, never published.
   - **Package Link**: Explicit link between a Bug and a source Package.
+- **Tracked Package**: A Package you follow in the Packages view although no
+  Bug links it.
 - **Saved Search**: A named query sent upstream to a Bug Tracker.
 
 ---
@@ -386,10 +388,19 @@ and IBS) across configured Codestreams.
 - Press `Enter` on a Bug with a Package Link in the Details view to inspect that
   specific Package. Pressing `Esc` returns directly to Details.
 
-### Left Panel: Linked Packages List
+### Left Panel: Packages List
 
 - Displays every source Package carrying at least one Package Link in your
-  local Annotations, sorted alphabetically with linked Bug counts.
+  local Annotations, plus your Tracked Packages, sorted alphabetically with
+  linked Bug counts (`tracked` when no Bug links it).
+- `a`: Add a Tracked Package. Type its name and press `Enter`: b2p asks the
+  configured Codestreams, in order, and only tracks the Package when one of
+  them has it. A name no Codestream has is refused, with the reason shown
+  in the dialog, and nothing is stored; an unreachable Build Service is
+  reported the same way.
+- `d`: Stop tracking the selected Package. A `y` question confirms it. A
+  Package a Bug links is refused: that row belongs to the Bug, so remove
+  the Package Link in the Bug with `l` instead.
 - `j` / `k` or `Down` / `Up`: Move the selection cursor to another Package
   without loading or fetching data.
 - `Enter`: Load the selected Package across all configured Codestreams and
@@ -588,6 +599,8 @@ Annotations can be managed on any selected Bug in **Results** and
 |---|---|
 | `Tab` / `Shift-Tab` | Cycle focus through boxes one by one |
 | `Enter` on Project | Expand or collapse references and request descriptions |
+| `a` | Add a Tracked Package by name |
+| `d` | Stop tracking the selected Package (asks for `y`) |
 | `j` / `k` or `↓` / `↑` | Move selection in list or scroll details |
 | `PageUp` / `PageDown` | Scroll package details and changelog |
 | `r` | Refresh package info from Build Services |

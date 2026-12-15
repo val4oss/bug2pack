@@ -27,7 +27,9 @@ pub use registry::{BuildServiceRegistry, TrackerRegistry};
 pub use update::{
     Approval, Collision, EmailCheck, EmailStatus, UpdateBug, UpdateOutcome,
 };
-pub use use_cases::{GetBug, SearchBugs, SearchHits, SearchOutcome};
+pub use use_cases::{
+    GetBug, SearchBugs, SearchHits, SearchOutcome, TrackPackage,
+};
 
 #[cfg(test)]
 mod tests;

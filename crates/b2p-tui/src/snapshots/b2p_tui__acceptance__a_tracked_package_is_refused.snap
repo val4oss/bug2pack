@@ -1,0 +1,29 @@
+---
+source: crates/b2p-tui/src/acceptance.rs
+assertion_line: 1598
+expression: shown
+---
+" 1 Search  │ 2 Bugs  │ 3 Packages                                1-3 switch tab "
+"╭ Packages ────────────────────────────────────────────────────────────────────╮"
+"│                                                                              │"
+"│  No Packages followed yet.                                                   │"
+"│                                                                              │"
+"│  Press 'a' to add a Package, or link one to a Bug with 'l'                   │"
+"│  in the Details view to follow its Codestreams, versions                     │"
+"│  and build status here.                                                      │"
+"│                                                                              │"
+"│         ╭ Track a Package ─────────────────────────────────────────╮         │"
+"│         │Package: curll█                                           │         │"
+"│         │                                                          │         │"
+"│         │Error: curll (checked obs:openSUSE:Factory) not found     │         │"
+"│         │                                                          │         │"
+"│         │Enter: track · Esc: close                                 │         │"
+"│         ╰──────────────────────────────────────────────────────────╯         │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"╰──────────────────────────────────────────────────────────────────────────────╯"
+"type a Package · Enter track · Esc close                                 F1 help"

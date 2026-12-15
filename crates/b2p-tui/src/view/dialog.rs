@@ -71,7 +71,70 @@ pub(super) fn wrap_error_lines(
 
 /// Render active overlay dialogs.
 pub(crate) fn render(model: &Model, frame: &mut Frame, area: Rect) {
-    if let Some(tag_dlg) = &model.tag_dialog {
+    if let Some(dialog) = &model.track_dialog {
+        let width = 60.min(area.width);
+        let inner_width = usize::from(width.saturating_sub(2));
+
+        let mut input_line =
+            vec![Span::styled("Package: ", Style::new().fg(PRIMARY).bold())];
+        input_line.extend(dialog.input.spans(true));
+
+        let mut lines = vec![Line::from(input_line), Line::default()];
+        if model.track_pending {
+            lines.push(Line::from(Span::styled(
+                format!("{} checking…", super::spinner(model)),
+                Style::new().fg(Color::Yellow),
+            )));
+        } else if let Some(error) = &dialog.error {
+            lines.extend(wrap_error_lines(error, inner_width));
+        } else {
+            lines.push(Line::styled(
+                "It must exist in one of the configured Codestreams.",
+                Style::new().fg(Color::DarkGray),
+            ));
+        }
+        lines.push(Line::default());
+        lines.push(Line::from("Enter: track · Esc: close").dim());
+
+        let height = u16::try_from(lines.len() + 2).unwrap_or(12);
+        let popup = centered(area, width, height.min(area.height));
+        frame.render_widget(Clear, popup);
+
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(PRIMARY))
+            .title_style(Style::new().fg(PRIMARY).bold())
+            .title(" Track a Package ");
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+        frame.render_widget(Paragraph::new(lines), inner);
+    } else if let Some(package) = &model.untrack_confirm {
+        let popup = centered(area, 60.min(area.width), 7.min(area.height));
+        frame.render_widget(Clear, popup);
+
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(PRIMARY))
+            .title_style(Style::new().fg(PRIMARY).bold())
+            .title(" Stop tracking ");
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+
+        let lines = vec![
+            Line::styled(
+                format!("Stop tracking {package}?"),
+                Style::new().bold(),
+            ),
+            Line::default(),
+            Line::styled(
+                "No Bug links it, so nothing else changes.",
+                Style::new().fg(Color::DarkGray),
+            ),
+            Line::default(),
+            Line::from("y: yes · n / Esc: no").dim(),
+        ];
+        frame.render_widget(Paragraph::new(lines), inner);
+    } else if let Some(tag_dlg) = &model.tag_dialog {
         let popup = centered(area, 60.min(area.width), 7.min(area.height));
         frame.render_widget(Clear, popup);
 

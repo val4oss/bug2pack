@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use crate::{
     AnnotationStore, AppError, Approval, DraftStore, EmailCheck, GetBug,
     NoDraftStore, PackageDetails, PackageInfo, PackageVersion, SearchBugs,
-    SearchOutcome, TrackerRegistry, UpdateBug, UpdateOutcome,
+    SearchOutcome, TrackPackage, TrackerRegistry, UpdateBug, UpdateOutcome,
 };
 
 /// Identifies a request; echoed in its [`Event`] so the TUI can ignore the
@@ -123,6 +123,27 @@ pub enum Command {
     LoadAllAnnotations {
         /// Request identifier.
         id: RequestId,
+    },
+    /// Load the Tracked Packages.
+    LoadTrackedPackages {
+        /// Request identifier.
+        id: RequestId,
+    },
+    /// Track a Package, after checking the configured Codestreams.
+    TrackPackage {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package to track.
+        package: Package,
+        /// The Codestreams to check it against, in order.
+        codestreams: Vec<Codestream>,
+    },
+    /// Stop tracking a Package.
+    UntrackPackage {
+        /// Request identifier.
+        id: RequestId,
+        /// The Package to forget.
+        package: Package,
     },
     /// Ask the Bug Tracker whether the emails an update writes are known.
     CheckEmails {
@@ -478,6 +499,31 @@ pub enum Event {
         /// Loaded annotations.
         result: Result<BugAnnotations, AppError>,
     },
+    /// A [`Command::LoadTrackedPackages`] finished.
+    TrackedPackagesLoaded {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Tracked Packages, by name.
+        result: Result<Vec<Package>, AppError>,
+    },
+    /// A [`Command::TrackPackage`] finished.
+    PackageTracked {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Package asked for.
+        package: Package,
+        /// The Codestream that has it, or why it could not be tracked.
+        result: Result<Codestream, AppError>,
+    },
+    /// A [`Command::UntrackPackage`] finished.
+    PackageUntracked {
+        /// Request identifier of the command.
+        id: RequestId,
+        /// The Package asked for.
+        package: Package,
+        /// Forget result.
+        result: Result<(), AppError>,
+    },
     /// A [`Command::LoadAllAnnotations`] finished.
     AllAnnotationsLoaded {
         /// Request identifier of the command.
@@ -576,6 +622,8 @@ pub struct App {
     pub search: SearchBugs,
     /// Local annotations and recent searches.
     pub annotations: Arc<dyn AnnotationStore>,
+    /// Track a Package the Maintainer follows.
+    pub track: TrackPackage,
     /// Write changes to Bugs.
     pub update: UpdateBug,
     /// Where the update being written is kept.
@@ -593,14 +641,19 @@ impl App {
         annotations: Arc<dyn AnnotationStore>,
         default_tracker: Tracker,
     ) -> Self {
+        let build_services = Arc::new(crate::BuildServiceRegistry::new());
         Self {
             get_bug: GetBug::new(Arc::clone(&registry)),
+            track: TrackPackage::new(
+                Arc::clone(&build_services),
+                Arc::clone(&annotations),
+            ),
             update: UpdateBug::new(Arc::clone(&registry)),
             drafts: Arc::new(NoDraftStore),
             search: SearchBugs::new(registry, default_tracker)
                 .with_annotations(Arc::clone(&annotations)),
             annotations,
-            build_services: Arc::new(crate::BuildServiceRegistry::new()),
+            build_services,
         }
     }
 
@@ -610,6 +663,10 @@ impl App {
         mut self,
         registry: Arc<crate::BuildServiceRegistry>,
     ) -> Self {
+        self.track = TrackPackage::new(
+            Arc::clone(&registry),
+            Arc::clone(&self.annotations),
+        );
         self.build_services = registry;
         self
     }
@@ -759,6 +816,37 @@ impl App {
             Command::LoadAnnotations { id, bug_id } => {
                 let result = self.annotations.annotations(&bug_id).await;
                 Event::AnnotationsLoaded { id, bug_id, result }
+            }
+            Command::LoadTrackedPackages { id } => {
+                let result = self.annotations.tracked_packages().await;
+                Event::TrackedPackagesLoaded { id, result }
+            }
+            Command::TrackPackage {
+                id,
+                package,
+                codestreams,
+            } => {
+                tracing::debug!(
+                    id = id.0,
+                    package = %package,
+                    codestreams = codestreams.len(),
+                    "AppHandle: TrackPackage command"
+                );
+                let result = self.track.execute(&package, &codestreams).await;
+                Event::PackageTracked {
+                    id,
+                    package,
+                    result,
+                }
+            }
+            Command::UntrackPackage { id, package } => {
+                let result =
+                    self.annotations.remove_tracked_package(&package).await;
+                Event::PackageUntracked {
+                    id,
+                    package,
+                    result,
+                }
             }
             Command::LoadAllAnnotations { id } => {
                 let result = self.annotations.all_annotations().await;

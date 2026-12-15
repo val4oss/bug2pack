@@ -1537,6 +1537,123 @@ async fn packages_screen_overview_and_project_boxes() {
 }
 
 #[tokio::test]
+async fn a_key_tracks_a_package_a_configured_codestream_has() {
+    let settings = Settings {
+        codestreams: vec![b2p_app::domain::Codestream::new(
+            "obs",
+            "openSUSE:Factory",
+        )],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+
+    // `Alt+3` opens the tab from the search box, where `3` would be typed.
+    drive(&mut model, [alt_char('3')]).await;
+    assert_eq!(model.screen(), Screen::Packages);
+    assert!(model.linked_packages().is_empty(), "nothing to list yet");
+
+    drive(&mut model, [press(KeyCode::Char('a'))]).await;
+    assert!(model.track_dialog.is_some(), "a opens the dialog");
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+
+    assert!(model.track_dialog.is_none(), "the dialog closes on success");
+    assert_eq!(model.tracked, vec!["curl".parse().unwrap()]);
+    let shown = screen(&model, 100, 30);
+    assert!(shown.contains("curl (tracked)"), "{shown}");
+
+    // Tracking a Package twice says so instead of adding it again.
+    drive(&mut model, [press(KeyCode::Char('a'))]).await;
+    drive(&mut model, typing("curl").into_iter().chain([enter()])).await;
+    assert!(model.track_dialog.is_none());
+    assert!(bar(&model).contains("already tracked"), "{}", bar(&model));
+    assert_eq!(model.tracked.len(), 1);
+}
+
+#[tokio::test]
+async fn a_typo_is_refused_and_the_dialog_says_why() {
+    let settings = Settings {
+        codestreams: vec![b2p_app::domain::Codestream::new(
+            "obs",
+            "openSUSE:Factory",
+        )],
+        ..Default::default()
+    };
+    let mut model = Model::with_settings(settings);
+    drive(&mut model, [alt_char('3')]).await;
+
+    drive(&mut model, [press(KeyCode::Char('a'))]).await;
+    drive(&mut model, typing("curll").into_iter().chain([enter()])).await;
+
+    assert!(model.track_dialog.is_some(), "the dialog stays open");
+    let error = model
+        .track_dialog
+        .as_ref()
+        .and_then(|d| d.error.clone())
+        .expect("the dialog shows the reason");
+    assert!(error.contains("curll"), "{error}");
+    assert!(model.tracked.is_empty(), "nothing was tracked");
+    let shown = screen(&model, 80, 24);
+    assert!(shown.contains("curll"), "{shown}");
+    assert!(shown.contains("not found"), "{shown}");
+    insta::assert_snapshot!("a_tracked_package_is_refused", shown);
+}
+
+#[tokio::test]
+async fn d_asks_before_it_stops_tracking_a_package() {
+    let mut model = Model::new();
+    model.tracked.push("curl".parse().unwrap());
+    model.push(Screen::Packages);
+
+    drive(&mut model, [press(KeyCode::Char('d'))]).await;
+    assert_eq!(
+        model.untrack_confirm,
+        Some("curl".parse().unwrap()),
+        "d asks first"
+    );
+    let asked = screen(&model, 80, 24);
+    assert!(asked.contains("Stop tracking curl?"), "{asked}");
+
+    // `n` keeps it.
+    drive(&mut model, [press(KeyCode::Char('n'))]).await;
+    assert!(model.untrack_confirm.is_none());
+    assert_eq!(model.tracked.len(), 1);
+
+    // `y` stops tracking it, and the list is empty again.
+    drive(&mut model, [press(KeyCode::Char('d'))]).await;
+    drive(&mut model, [press(KeyCode::Char('y'))]).await;
+    assert!(model.tracked.is_empty());
+    assert!(model.linked_packages().is_empty());
+    assert!(
+        screen(&model, 100, 30).contains("No Packages followed yet"),
+        "the empty state comes back"
+    );
+}
+
+#[tokio::test]
+async fn d_refuses_a_package_a_bug_links() {
+    let mut model = Model::new();
+    let bug_id: b2p_app::domain::BugId = "bsc#1000001".parse().unwrap();
+    model
+        .annotations
+        .entry(bug_id.clone())
+        .or_default()
+        .package_links
+        .push(b2p_app::domain::PackageLink::new(
+            bug_id,
+            "curl".parse().unwrap(),
+            jiff::Timestamp::now(),
+        ));
+    model.push(Screen::Packages);
+
+    drive(&mut model, [press(KeyCode::Char('d'))]).await;
+    assert!(model.untrack_confirm.is_none(), "no question is asked");
+    let bar = bar(&model);
+    assert!(bar.contains("curl is linked to 1 Bug"), "{bar}");
+    assert!(bar.contains("Package Link in the Bug"), "{bar}");
+    assert_eq!(model.linked_packages().len(), 1);
+}
+
+#[tokio::test]
 async fn packages_screen_not_found_package_vs_project_error() {
     let cs_factory =
         b2p_app::domain::Codestream::new("obs", "openSUSE:Factory");
@@ -2046,4 +2163,18 @@ async fn package_overview_linked_bugs_navigation_and_details_popup() {
     assert!(model.details.is_none());
     assert_eq!(model.packages.active_package, Some("curl".parse().unwrap()));
     assert_eq!(model.packages.selected_bug, 1);
+}
+
+#[tokio::test]
+async fn d_on_a_project_box_leaves_the_tracked_list_alone() {
+    let mut model = Model::new();
+    model.tracked.push("curl".parse().unwrap());
+    model.push(Screen::Packages);
+    model.packages.focus = crate::model::PackagesFocus::Project(
+        b2p_app::domain::Codestream::new("obs", "openSUSE:Factory"),
+    );
+
+    drive(&mut model, [press(KeyCode::Char('d'))]).await;
+    assert!(model.untrack_confirm.is_none());
+    assert_eq!(model.tracked.len(), 1, "the list owns the selection");
 }

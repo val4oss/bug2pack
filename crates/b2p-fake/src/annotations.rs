@@ -11,6 +11,8 @@ struct State {
     tags: Vec<Tag>,
     notes: Vec<Note>,
     links: Vec<PackageLink>,
+    /// Packages the Maintainer tracks although no Bug links them.
+    tracked: Vec<Package>,
     /// Each distinct query with the time it was last used.
     searches: Vec<(String, Timestamp)>,
 }
@@ -133,6 +135,31 @@ impl AnnotationStore for InMemoryAnnotationStore {
         crate::lock(&self.state)
             .links
             .retain(|l| !(&l.bug_id == bug && &l.package == package));
+        Ok(())
+    }
+
+    async fn tracked_packages(&self) -> Result<Vec<Package>, AppError> {
+        let mut tracked = crate::lock(&self.state).tracked.clone();
+        tracked.sort();
+        Ok(tracked)
+    }
+
+    async fn add_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError> {
+        let mut state = crate::lock(&self.state);
+        if !state.tracked.contains(package) {
+            state.tracked.push(package.clone());
+        }
+        Ok(())
+    }
+
+    async fn remove_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError> {
+        crate::lock(&self.state).tracked.retain(|p| p != package);
         Ok(())
     }
 

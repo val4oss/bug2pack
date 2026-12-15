@@ -130,6 +130,12 @@ fn hint(model: &Model) -> &'static str {
     if model.note_dialog.is_some() {
         return "Enter newline · Ctrl-Enter / Ctrl-S save · Esc cancel";
     }
+    if model.track_dialog.is_some() {
+        return "type a Package · Enter track · Esc close";
+    }
+    if model.untrack_confirm.is_some() {
+        return "y stop tracking · n / Esc keep it";
+    }
     if model.reply_picker.is_some() {
         return "j/k choose · Enter reply · Esc cancel";
     }
@@ -151,7 +157,9 @@ fn hint(model: &Model) -> &'static str {
                 "j/k move · u update · c comment · / filter · Enter open"
             }
         }
-        Screen::Packages => "j/k move · r refresh · Enter open · Esc back",
+        Screen::Packages => {
+            "j/k move · a add · d remove · Enter open · r refresh"
+        }
     }
 }
 

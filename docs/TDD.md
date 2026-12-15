@@ -129,8 +129,8 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   settings, Build Service instances and their Codestreams, Saved Searches.
   Hand-edited, dotfile-friendly.
 - `$XDG_DATA_HOME/b2p/annotations.db`: Annotations (Tags, Notes, Package
-  Links) and recent searches. **Precious**: migrated carefully, never
-  auto-deleted.
+  Links), Tracked Packages and recent searches. **Precious**: migrated
+  carefully, never auto-deleted.
 - `$XDG_CACHE_HOME/b2p/cache.db`: cached Bug Tracker and Build Service data.
   **Disposable**: can be deleted any time; recreated, not migrated, if its
   schema changes.
@@ -352,9 +352,20 @@ Future Bug Trackers are new `b2p-<tracker>` crates (e.g. `b2p-jira`,
   ```
 
 - Details of the first version (Slice 7):
-  - Tab 3 lists the Packages that carry a Package Link, with the number of
-    Bugs linked to each; `Enter` opens one. A Package Link in the details
-    of a Bug opens the same view; `Esc` goes back where it came from.
+  - Tab 3 lists the Packages that carry a Package Link and the Tracked
+    Packages (followed although no Bug links them), with the number of Bugs
+    linked to each (`tracked` for none); `Enter` opens one. A Package Link
+    in the details of a Bug opens the same view; `Esc` goes back where it
+    came from.
+  - `a` adds a Tracked Package: a dialog takes a name, and the configured
+    Codestreams are asked in order (the first that has the Package stops the
+    search). A Package no Codestream has is refused and nothing is stored,
+    so a typo cannot become a row that never loads; when a Build Service
+    cannot be reached the error says so and nothing is stored either. The
+    dialog stays open on a refusal and shows the reason.
+  - `d` stops tracking the selected Package, after a `y` confirmation. It
+    refuses, with the reason in the status bar, a Package a Bug links: that
+    row belongs to the Bug, and its Package Link is removed on the Bug.
   - In the Package Overview box, linked Bugs are selectable with arrow
     keys; `Enter` opens the Bug details in a floating popup overlay without
     the package preview pane, allowing comments, replies, and field
@@ -408,7 +419,8 @@ scrolls the preview and the details.
   `/` Filter, `?` help, `Enter` open, `Esc`/`q` back, `r` refresh).
 - `Tab` switches panel, `s` sorts, `S` reverses the sort, `b` splits (`B`
   unsplits), `p`/`P` hide the preview/list, `]`/`[` select the next or
-  previous Bug.
+  previous Bug. In the Packages view `a` adds a Tracked Package and `d`
+  stops tracking one.
 - Every binding can be remapped in `config.toml`.
 - In a text box (the search box, later the Filter and the editors),
   printable keys are typed, so `q` types a `q`. Editing keys (arrows, Home,
@@ -483,6 +495,10 @@ their structure.
   - **Tag**: `(BugId, name)`
   - **Note**: `(BugId, text, created, updated)`
   - **PackageLink**: `(BugId, Package)`
+- **TrackedPackage**: a Package the Maintainer follows although no Bug
+  links it; it is a Package name, kept with the Annotations because it is
+  local-only too (ADR 0001), but it is not an Annotation: it hangs on no
+  Bug.
 - **SavedSearch**: name + query (Bug ID / email / keywords for now).
 
 ### Ports (`b2p-app`)
@@ -502,8 +518,12 @@ their structure.
     build status). A Build Service that sends no description gives an
     empty one.
 - `AnnotationStore`: CRUD of Tags, Notes, Package Links, keyed by BugId;
-  recent searches.
+  Tracked Packages; recent searches.
 - `Cache`: get/put with timestamps per kind of data; reports staleness.
+- `TrackPackage` (use case): given a Package and the configured Codestreams,
+  asks each Build Service in order and stores the Package as a Tracked
+  Package once one has it; a Codestream that cannot be read is skipped, so
+  one unreachable instance does not block the others.
 
 Application layer details:
 
@@ -541,6 +561,7 @@ note         (id INTEGER PRIMARY KEY, bug_id TEXT, text TEXT,
               created TEXT, updated TEXT)
 package_link (bug_id TEXT, package TEXT, created TEXT,
               PRIMARY KEY (bug_id, package))
+tracked_package(package TEXT PRIMARY KEY)
 recent_search(id INTEGER PRIMARY KEY, query TEXT, used_at TEXT)
 ```
 

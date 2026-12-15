@@ -337,6 +337,7 @@ struct StubAnnotations {
     tags: Mutex<Vec<b2p_domain::Tag>>,
     notes: Mutex<Vec<b2p_domain::Note>>,
     links: Mutex<Vec<b2p_domain::PackageLink>>,
+    tracked: Mutex<Vec<b2p_domain::Package>>,
 }
 
 #[async_trait]
@@ -422,6 +423,28 @@ impl AnnotationStore for StubAnnotations {
     ) -> Result<(), AppError> {
         let mut list = self.links.lock().unwrap();
         list.retain(|l| !(&l.bug_id == bug && &l.package == package));
+        Ok(())
+    }
+    async fn tracked_packages(
+        &self,
+    ) -> Result<Vec<b2p_domain::Package>, AppError> {
+        Ok(self.tracked.lock().unwrap().clone())
+    }
+    async fn add_tracked_package(
+        &self,
+        package: &b2p_domain::Package,
+    ) -> Result<(), AppError> {
+        let mut list = self.tracked.lock().unwrap();
+        if !list.contains(package) {
+            list.push(package.clone());
+        }
+        Ok(())
+    }
+    async fn remove_tracked_package(
+        &self,
+        package: &b2p_domain::Package,
+    ) -> Result<(), AppError> {
+        self.tracked.lock().unwrap().retain(|p| p != package);
         Ok(())
     }
     async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError> {
@@ -751,4 +774,202 @@ async fn only_an_explicit_remove_command_deletes_annotations() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// A Build Service stub: knows which Packages each project has, or fails on
+/// demand.
+struct StubBuildService {
+    name: &'static str,
+    /// `(package, project)` pairs the service has.
+    known: Vec<(String, String)>,
+    fail: Option<AppError>,
+}
+
+impl StubBuildService {
+    fn has(&self, package: &b2p_domain::Package, project: &str) -> bool {
+        self.known
+            .iter()
+            .any(|(p, prj)| p == package.as_str() && prj == project)
+    }
+}
+
+#[async_trait]
+impl BuildService for StubBuildService {
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    async fn package_source(
+        &self,
+        package: &b2p_domain::Package,
+        codestream: &b2p_domain::Codestream,
+    ) -> Result<PackageSource, AppError> {
+        if let Some(e) = &self.fail {
+            return Err(e.clone());
+        }
+        if !self.has(package, &codestream.project) {
+            return Err(AppError::NotFound(format!(
+                "Package not found: {}/{}",
+                codestream.project, package
+            )));
+        }
+        Ok(PackageSource {
+            package: package.clone(),
+            codestream: codestream.clone(),
+            version: "1.0.0".into(),
+            devel_project: None,
+            changelog: Vec::new(),
+            patches: Vec::new(),
+        })
+    }
+
+    async fn build_status(
+        &self,
+        _package: &b2p_domain::Package,
+        _codestream: &b2p_domain::Codestream,
+    ) -> Result<Vec<BuildStatus>, AppError> {
+        Ok(Vec::new())
+    }
+
+    async fn open_requests(
+        &self,
+        _package: &b2p_domain::Package,
+        _codestream: &b2p_domain::Codestream,
+    ) -> Result<Vec<OpenRequest>, AppError> {
+        Ok(Vec::new())
+    }
+}
+
+fn tracking(
+    services: Vec<StubBuildService>,
+) -> (TrackPackage, Arc<StubAnnotations>) {
+    let annotations = Arc::new(StubAnnotations::default());
+    let mut registry = BuildServiceRegistry::new();
+    for service in services {
+        registry = registry
+            .with(service.name, Arc::new(service) as Arc<dyn BuildService>);
+    }
+    (
+        TrackPackage::new(
+            Arc::new(registry),
+            Arc::clone(&annotations) as Arc<_>,
+        ),
+        annotations,
+    )
+}
+
+fn curl() -> b2p_domain::Package {
+    "curl".parse().unwrap()
+}
+
+#[tokio::test]
+async fn tracking_checks_the_configured_codestreams_in_order() {
+    let (use_case, annotations) = tracking(vec![StubBuildService {
+        name: "obs",
+        known: vec![("curl".into(), "openSUSE:Factory".into())],
+        fail: None,
+    }]);
+    let codestreams = vec![
+        b2p_domain::Codestream::new("obs", "SUSE:SLE-15-SP6:Update"),
+        b2p_domain::Codestream::new("obs", "openSUSE:Factory"),
+    ];
+
+    let found = use_case
+        .execute(&curl(), &codestreams)
+        .await
+        .expect("curl is in the second Codestream");
+    assert_eq!(found.project, "openSUSE:Factory");
+    assert_eq!(annotations.tracked_packages().await.unwrap(), vec![curl()]);
+}
+
+#[tokio::test]
+async fn tracking_a_package_no_codestream_has_stores_nothing() {
+    let (use_case, annotations) = tracking(vec![StubBuildService {
+        name: "obs",
+        known: Vec::new(),
+        fail: None,
+    }]);
+    let codestreams =
+        vec![b2p_domain::Codestream::new("obs", "openSUSE:Factory")];
+
+    let err = use_case
+        .execute(&"curll".parse().unwrap(), &codestreams)
+        .await
+        .expect_err("a typo is refused");
+    assert!(matches!(err, AppError::NotFound(_)), "{err:?}");
+    assert!(
+        format!("{err}").contains("obs:openSUSE:Factory"),
+        "the error names what was checked: {err}"
+    );
+    assert!(annotations.tracked_packages().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tracking_skips_an_unreachable_instance_and_finds_the_package() {
+    let down = AppError::Unreachable {
+        service: "ibs".into(),
+        reason: "no VPN".into(),
+    };
+    let (use_case, annotations) = tracking(vec![
+        StubBuildService {
+            name: "ibs",
+            known: Vec::new(),
+            fail: Some(down),
+        },
+        StubBuildService {
+            name: "obs",
+            known: vec![("curl".into(), "openSUSE:Factory".into())],
+            fail: None,
+        },
+    ]);
+    let codestreams = vec![
+        b2p_domain::Codestream::new("ibs", "SUSE:SLE-15-SP6:Update"),
+        b2p_domain::Codestream::new("obs", "openSUSE:Factory"),
+    ];
+
+    let found = use_case
+        .execute(&curl(), &codestreams)
+        .await
+        .expect("obs answered even though ibs was down");
+    assert_eq!(found.instance, "obs");
+    assert_eq!(annotations.tracked_packages().await.unwrap(), vec![curl()]);
+}
+
+#[tokio::test]
+async fn tracking_reports_an_unreachable_service_rather_than_adding() {
+    let down = AppError::Unreachable {
+        service: "obs".into(),
+        reason: "timeout".into(),
+    };
+    let (use_case, annotations) = tracking(vec![StubBuildService {
+        name: "obs",
+        known: vec![("curl".into(), "openSUSE:Factory".into())],
+        fail: Some(down.clone()),
+    }]);
+
+    let err = use_case
+        .execute(
+            &curl(),
+            &[b2p_domain::Codestream::new("obs", "openSUSE:Factory")],
+        )
+        .await
+        .expect_err("cannot check");
+    assert_eq!(err, down);
+    assert!(annotations.tracked_packages().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tracking_without_codestreams_is_a_typed_error() {
+    let (use_case, annotations) = tracking(vec![StubBuildService {
+        name: "obs",
+        known: vec![("curl".into(), "openSUSE:Factory".into())],
+        fail: None,
+    }]);
+
+    let err = use_case
+        .execute(&curl(), &[])
+        .await
+        .expect_err("nothing to check against");
+    assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
+    assert!(annotations.tracked_packages().await.unwrap().is_empty());
 }

@@ -60,6 +60,21 @@ pub trait AnnotationStore: Send + Sync {
         })
     }
 
+    /// The Packages the Maintainer tracks although no Bug links them,
+    /// by name.
+    async fn tracked_packages(&self) -> Result<Vec<Package>, AppError>;
+    /// Track a Package; tracking a Package already tracked changes nothing.
+    async fn add_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError>;
+    /// Stop tracking a Package. It is never called for a Package that a
+    /// Bug links: that Package Link is removed on the Bug.
+    async fn remove_tracked_package(
+        &self,
+        package: &Package,
+    ) -> Result<(), AppError>;
+
     /// Every Bug that carries at least one Tag, Note or Package Link.
     async fn annotated_bugs(&self) -> Result<Vec<BugId>, AppError>;
 

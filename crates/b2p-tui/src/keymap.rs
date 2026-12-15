@@ -70,11 +70,15 @@ pub enum Action {
     TabPackages,
     /// Accept a suggested Package Link (`L`).
     AcceptSuggestion,
+    /// Add a Tracked Package (`a`).
+    AddPackage,
+    /// Remove a Tracked Package (`d`).
+    RemovePackage,
 }
 
 impl Action {
     /// Every action, for the help and for tests that check all of them.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 32] = [
         Self::Quit,
         Self::Back,
         Self::Up,
@@ -105,6 +109,8 @@ impl Action {
         Self::TabResults,
         Self::TabPackages,
         Self::AcceptSuggestion,
+        Self::AddPackage,
+        Self::RemovePackage,
     ];
 }
 
@@ -161,6 +167,8 @@ impl Keymap {
             (KeyCode::Char('2'), Action::TabResults),
             (KeyCode::Char('3'), Action::TabPackages),
             (KeyCode::Char('L'), Action::AcceptSuggestion),
+            (KeyCode::Char('a'), Action::AddPackage),
+            (KeyCode::Char('d'), Action::RemovePackage),
         ];
         for (code, action) in keys {
             keymap.bind(code, none, action);

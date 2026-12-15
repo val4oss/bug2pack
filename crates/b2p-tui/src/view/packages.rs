@@ -26,14 +26,18 @@ pub fn render(model: &Model, frame: &mut Frame, area: Rect) {
         frame.render_widget(block, area);
         let empty_msg = vec![
             Line::default(),
-            Line::styled("  No Packages linked yet.", Style::new().bold()),
+            Line::styled("  No Packages followed yet.", Style::new().bold()),
             Line::default(),
             Line::styled(
-                "  Link a Package to a Bug with 'l' in the Details view",
+                "  Press 'a' to add a Package, or link one to a Bug with 'l'",
                 Style::new().fg(Color::DarkGray),
             ),
             Line::styled(
-                "  to follow its Codestreams, versions and build status here.",
+                "  in the Details view to follow its Codestreams, versions",
+                Style::new().fg(Color::DarkGray),
+            ),
+            Line::styled(
+                "  and build status here.",
                 Style::new().fg(Color::DarkGray),
             ),
         ];
@@ -86,10 +90,10 @@ fn render_package_list(
         } else {
             Style::new().fg(Color::Gray)
         };
-        let count_str = if *count == 1 {
-            " (1 bug)".to_owned()
-        } else {
-            format!(" ({count} bugs)")
+        let count_str = match *count {
+            0 => " (tracked)".to_owned(),
+            1 => " (1 bug)".to_owned(),
+            n => format!(" ({n} bugs)"),
         };
         lines.push(Line::from(vec![
             Span::styled(prefix, style),

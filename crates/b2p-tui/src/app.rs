@@ -155,6 +155,12 @@ pub(crate) async fn event_loop<B: Backend>(
     {
         tracing::warn!(error = %e, "initial load_all_annotations not sent");
     }
+    let init_tracked = model.next_request_id();
+    if let Err(e) =
+        handle.send(b2p_app::Command::LoadTrackedPackages { id: init_tracked })
+    {
+        tracing::warn!(error = %e, "initial load_tracked_packages not sent");
+    }
 
     // Wakes the loop to turn the spinner; only listened to while loading, so
     // an idle terminal is not redrawn.

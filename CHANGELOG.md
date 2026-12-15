@@ -6,6 +6,10 @@
 
 ### Added
 
+- `a` in the Packages view adds a Tracked Package: a Package followed
+  although no Bug links it. Every configured Codestream is checked first, so
+  a Package none of them has is refused and nothing is stored; `d` stops
+  tracking one after a `y` confirmation, and refuses a Package a Bug links.
 - Patches of each Codestream in the Packages view: every file the specfile
   names in a `Patch:` or `Patch<N>:` line, listed between the open requests
   and the build status.

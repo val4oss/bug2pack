@@ -173,6 +173,52 @@ pub async fn check_annotation_store(store: &dyn AnnotationStore) {
     ok(store.remove_package_link(&one, &curl).await, "remove link");
     assert!(ok(store.package_links(&one).await, "list links").is_empty());
 
+    // Tracked Packages: idempotent, unaffected by Package Links, and never
+    // counted as an Annotation of a Bug.
+    assert!(
+        ok(store.tracked_packages().await, "list tracked").is_empty(),
+        "contract: a fresh store tracks no Package"
+    );
+    let openssl: Package = ok(
+        "openssl"
+            .parse()
+            .map_err(|e| AppError::InvalidInput(format!("{e}"))),
+        "Package",
+    );
+    ok(store.add_tracked_package(&openssl).await, "track a Package");
+    ok(
+        store.add_tracked_package(&openssl).await,
+        "track the same Package again",
+    );
+    ok(store.add_tracked_package(&curl).await, "track another");
+    let tracked = ok(store.tracked_packages().await, "list tracked");
+    assert_eq!(
+        tracked.len(),
+        2,
+        "contract: tracking a Package twice must not duplicate"
+    );
+    assert!(
+        tracked.windows(2).all(|w| w[0] <= w[1]),
+        "contract: tracked Packages come sorted"
+    );
+    ok(
+        store.remove_tracked_package(&openssl).await,
+        "stop tracking",
+    );
+    ok(
+        store.remove_tracked_package(&openssl).await,
+        "stop tracking twice",
+    );
+    assert_eq!(
+        ok(store.tracked_packages().await, "list tracked"),
+        vec![curl.clone()]
+    );
+    assert!(
+        ok(store.tracked_packages().await, "list tracked")
+            .iter()
+            .all(|p| p != &openssl)
+    );
+
     // Annotated bugs and annotations on a Bug.
     let ann = ok(store.annotations(&one).await, "annotations");
     assert_eq!(ann.notes.len(), 1);
