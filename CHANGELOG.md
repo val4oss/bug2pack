@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## 0.5.0
+
 ### Added
 
 - `a` in the Packages view adds a Tracked Package: a Package followed
